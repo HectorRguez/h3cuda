@@ -21,14 +21,15 @@ def test_knots_count():
 
 def test_render_options_variants():
     broll = render_options("broll")
-    assert "radial-warmup=4" in broll
+    assert "radial-warmup=0" in broll
     assert "spark-topk=0.12" in broll
     assert "spark-topk-late=0.08" in broll
     assert "step-cache=taylor" in broll
-    assert "vae-tileshare=6" in broll
+    assert "pv-tau=0.0" in broll
+    assert "vae-tileshare=0" in broll
 
     pres = render_options("presenter", checkpoint="/models/ref2va.safetensors")
     assert pres[0] == "checkpoint=/models/ref2va.safetensors"
     assert "step-cache=reuse+taylor" in pres
     assert "reuse-blocks=45" in pres
-    assert "vae-tileshare=6" in pres
+    assert "vae-tileshare=0" in pres

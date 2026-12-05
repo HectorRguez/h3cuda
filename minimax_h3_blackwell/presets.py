@@ -35,19 +35,16 @@ def frame_count(seconds: float, fps: int = DEFAULT_FPS) -> int:
 
 @dataclass(frozen=True)
 class RenderPreset:
-    """Sparse-attention, velocity-extrapolation, and 4-phase TileShare parameters."""
+    """Sparse-attention and velocity-extrapolation parameters (dense Step 0, untouched 36L VAE)."""
 
     spark: str = "on"
     spark_warmup: float = 0.125
     spark_topk: float = 0.12
     spark_topk_late: float = 0.08
-    radial_warmup: int = 4
     reblock_reuse_all: str = "on"
     taylor_skips: int = 3
     step_cache_alpha: float = 0.0
-    pv_tau: float = -9.0
     reuse_blocks_presenter: int = 45
-    vae_tileshare: int = 6
 
     def request_options(
         self,
@@ -65,7 +62,7 @@ class RenderPreset:
             f"spark-warmup={self.spark_warmup}",
             f"spark-topk={self.spark_topk}",
             f"spark-topk-late={self.spark_topk_late}",
-            f"radial-warmup={self.radial_warmup}",
+            "radial-warmup=0",
             f"reblock-reuse-all={self.reblock_reuse_all}",
         ])
 
@@ -82,8 +79,8 @@ class RenderPreset:
         opts.extend([
             f"taylor-skips={self.taylor_skips}",
             f"step-cache-alpha={self.step_cache_alpha}",
-            f"pv-tau={self.pv_tau}",
-            f"vae-tileshare={self.vae_tileshare}",
+            "pv-tau=0.0",
+            "vae-tileshare=0",
         ])
         return opts
 

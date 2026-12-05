@@ -23,7 +23,7 @@
   <rect x="324" y="82" width="148" height="100" rx="6" fill="#35a877" />
   <text x="398" y="104" text-anchor="middle" font-size="13" font-weight="800" fill="#0d1117">33B Omni DiT</text>
   <text x="398" y="121" text-anchor="middle" font-size="10.5" font-weight="600" fill="#0d1117" opacity="0.93">50 joint blocks · MM-RoPE</text>
-  <text x="398" y="137" text-anchor="middle" font-size="10.2" font-weight="500" fill="#0d1117" opacity="0.90">Radial Step-0 + Spark</text>
+  <text x="398" y="137" text-anchor="middle" font-size="10.2" font-weight="500" fill="#0d1117" opacity="0.90">Dense Step-0 + Spark</text>
   <text x="398" y="153" text-anchor="middle" font-size="10.2" font-weight="500" fill="#0d1117" opacity="0.90">Tile-INT8 SwiGLU</text>
   <text x="398" y="169" text-anchor="middle" font-size="10.2" font-weight="500" fill="#0d1117" opacity="0.90">VRAM CUDA Graphs</text>
   <rect x="490" y="82" width="96" height="100" rx="6" fill="#35a877" />
@@ -37,7 +37,7 @@
   <rect x="608" y="62" width="126" height="62" rx="6" fill="#c4922a" />
   <text x="671" y="83" text-anchor="middle" font-size="12" font-weight="800" fill="#0d1117">36L Video VAE</text>
   <text x="671" y="99" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0d1117" opacity="0.92">ConvRot-INT8</text>
-  <text x="671" y="114" text-anchor="middle" font-size="9.8" font-weight="500" fill="#0d1117" opacity="0.88">4-phase TileShare</text>
+  <text x="671" y="114" text-anchor="middle" font-size="9.8" font-weight="500" fill="#0d1117" opacity="0.88">Full untiled decoder</text>
   <rect x="608" y="136" width="126" height="64" rx="6" fill="#c4922a" />
   <text x="671" y="157" text-anchor="middle" font-size="12" font-weight="800" fill="#0d1117">Audio Decoder</text>
   <text x="671" y="173" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0d1117" opacity="0.92">Audio VAE + BigVGAN</text>
