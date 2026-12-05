@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "minimax-h3-tela"
+version = "0.1.0"
+description = "PyTorch-less CUDA inference container and Mode B orchestrator for MiniMax-H3 (powered by sfumato-ai/tela)"
+readme = "README.md"
+license = {file = "LICENSE"}
+requires-python = ">=3.10"
+dependencies = [
+    "httpx>=0.27.0",
+]
+
+[project.optional-dependencies]
+weights = [
+    "huggingface_hub[hf_transfer]>=0.25.0",
+    "numpy>=1.26.0",
+    "safetensors>=0.4.5",
+]
+dev = [
+    "pytest>=8.0",
+    "numpy>=1.26.0",
+    "safetensors>=0.4.5",
+]
+
+[project.scripts]
+minimax-h3-tela = "minimax_h3_tela.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/HectorRguez/minimax-h3-tela"
+Upstream = "https://github.com/sfumato-ai/tela"
+
+[tool.setuptools.packages.find]
+include = ["minimax_h3_tela*"]

@@ -1,0 +1,74 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -e ".[dev]"
+      - run: pytest -q
+
+  verify-patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify optimize.patch applies cleanly & passes perf_lint.py
+        run: |
+          git init /tmp/tela-check
+          cd /tmp/tela-check
+          git remote add origin https://github.com/sfumato-ai/tela.git
+          git fetch --depth 1 origin 3742e8015518069ebd9aeb69124507eaac7ec9d6
+          git checkout FETCH_HEAD
+          git apply "${GITHUB_WORKSPACE}/cpp/optimize.patch"
+          python3 scripts/perf_lint.py
+
+  notify-downstream:
+    needs: [test, verify-patch]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Trigger downstream deployment if configured
+        env:
+          DISPATCH_TOKEN: ${{ secrets.DOWNSTREAM_DISPATCH_TOKEN }}
+          DOWNSTREAM_REPO: ${{ vars.DOWNSTREAM_REPO }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${DISPATCH_TOKEN}" || -z "${DOWNSTREAM_REPO}" ]]; then
+            echo "Downstream dispatch not configured; skipping."
+            exit 0
+          fi
+
+          before="${{ github.event.before }}"
+          after="${{ github.sha }}"
+          if [[ -n "$before" && "$before" != "0000000000000000000000000000000000000000" ]] && git cat-file -e "${before}^{commit}" 2>/dev/null; then
+            changed="$(git diff --name-only "$before" "$after")"
+          else
+            changed="$(git diff-tree --no-commit-id --name-only -r "$after")"
+          fi
+
+          if ! echo "$changed" | grep -Eq '^(cpp/|minimax_h3_tela/|Dockerfile$|pyproject\.toml$)'; then
+            echo "No runtime files changed; skipping downstream dispatch."
+            exit 0
+          fi
+
+          echo "Dispatching h3-engine-updated (sha=${after})"
+          curl -fsS -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${DISPATCH_TOKEN}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${DOWNSTREAM_REPO}/dispatches" \
+            -d "{\"event_type\":\"h3-engine-updated\",\"client_payload\":{\"engine_sha\":\"${after}\"}}"

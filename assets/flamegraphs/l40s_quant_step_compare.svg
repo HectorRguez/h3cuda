@@ -1,0 +1,247 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="566" viewBox="0 0 1200 566">
+<style>text { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; } .mono { font-family: ui-monospace, Menlo, monospace; }</style>
+<rect width="1200" height="566" fill="#0b1120"/>
+<text x="24" y="32" fill="#f8fafc" font-size="18" font-weight="700">L40S (sm_89) GPU Kernel Breakdown — Quantization &amp; 4-Step Variants (5s FL2VA, Mode B)</text>
+<text x="24" y="53" fill="#94a3b8" font-size="12.5" class="mono">Hardware-exact CUPTI Activity API · Common GPU time axis (ms) showing MMA vs Attention vs Quant/Hadamard vs :branch LoRA vs VAE</text>
+<line x1="245.0" y1="64" x2="245.0" y2="472" stroke="#1e293b" stroke-width="1"/>
+<text x="245.0" y="488" fill="#64748b" font-size="11" text-anchor="middle" class="mono">0s</text>
+<line x1="355.7" y1="64" x2="355.7" y2="472" stroke="#1e293b" stroke-width="1"/>
+<text x="355.7" y="488" fill="#64748b" font-size="11" text-anchor="middle" class="mono">5s</text>
+<line x1="466.4" y1="64" x2="466.4" y2="472" stroke="#1e293b" stroke-width="1"/>
+<text x="466.4" y="488" fill="#64748b" font-size="11" text-anchor="middle" class="mono">10s</text>
+<line x1="577.1" y1="64" x2="577.1" y2="472" stroke="#1e293b" stroke-width="1"/>
+<text x="577.1" y="488" fill="#64748b" font-size="11" text-anchor="middle" class="mono">15s</text>
+<line x1="687.8" y1="64" x2="687.8" y2="472" stroke="#1e293b" stroke-width="1"/>
+<text x="687.8" y="488" fill="#64748b" font-size="11" text-anchor="middle" class="mono">20s</text>
+<line x1="798.5" y1="64" x2="798.5" y2="472" stroke="#1e293b" stroke-width="1"/>
+<text x="798.5" y="488" fill="#64748b" font-size="11" text-anchor="middle" class="mono">25s</text>
+<line x1="909.2" y1="64" x2="909.2" y2="472" stroke="#1e293b" stroke-width="1"/>
+<text x="909.2" y="488" fill="#64748b" font-size="11" text-anchor="middle" class="mono">30s</text>
+<line x1="1019.9" y1="64" x2="1019.9" y2="472" stroke="#1e293b" stroke-width="1"/>
+<text x="1019.9" y="488" fill="#64748b" font-size="11" text-anchor="middle" class="mono">35s</text>
+<text x="233" y="98" fill="#e2e8f0" font-size="13" font-weight="600" text-anchor="end">W4A8 8-step (:branch LoRA)</text>
+<g><title>W4A8 8-step (:branch LoRA) · DiT Linear (W4A8): 17.66s (45.5%)</title>
+<rect x="245.0" y="72" width="390.9" height="44" fill="#f59e0b" stroke="#0b1120" stroke-width="1" rx="2"/>
+<text x="440.5" y="98" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle" class="mono">17.7s</text>
+</g>
+<g><title>W4A8 8-step (:branch LoRA) · DiT Attention: 8.94s (23.0%)</title>
+<rect x="635.9" y="72" width="197.9" height="44" fill="#8b5cf6" stroke="#0b1120" stroke-width="1" rx="2"/>
+<text x="734.9" y="98" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle" class="mono">8.9s</text>
+</g>
+<g><title>W4A8 8-step (:branch LoRA) · LoRA :branch Tax: 2.19s (5.6%)</title>
+<rect x="833.8" y="72" width="48.4" height="44" fill="#ef4444" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<g><title>W4A8 8-step (:branch LoRA) · LoRA :branch / SVD BF16: 4.80s (12.4%)</title>
+<rect x="882.2" y="72" width="106.2" height="44" fill="#f97316" stroke="#0b1120" stroke-width="1" rx="2"/>
+<text x="935.4" y="98" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle" class="mono">4.8s</text>
+</g>
+<g><title>W4A8 8-step (:branch LoRA) · DiT Quant & Hadamard: 1.30s (3.4%)</title>
+<rect x="988.5" y="72" width="28.9" height="44" fill="#ec4899" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<g><title>W4A8 8-step (:branch LoRA) · DiT Quant & Norm: 0.39s (1.0%)</title>
+<rect x="1017.4" y="72" width="8.5" height="44" fill="#06b6d4" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<g><title>W4A8 8-step (:branch LoRA) · Video VAE: 3.54s (9.1%)</title>
+<rect x="1025.9" y="72" width="78.4" height="44" fill="#14b8a6" stroke="#0b1120" stroke-width="1" rx="2"/>
+<text x="1065.1" y="98" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle" class="mono">3.5s</text>
+</g>
+<g><title>W4A8 8-step (:branch LoRA) · Other / Text / Aux: 0.03s (0.1%)</title>
+<rect x="1104.3" y="72" width="1.0" height="44" fill="#64748b" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<text x="1113.0" y="98" fill="#f8fafc" font-size="12.5" font-weight="700" class="mono">38.84s</text>
+<text x="233" y="156" fill="#e2e8f0" font-size="13" font-weight="600" text-anchor="end">W4A8 8-step (Baked 0-branch)</text>
+<g><title>W4A8 8-step (Baked 0-branch) · DiT Linear (W4A8): 19.20s (57.2%)</title>
+<rect x="245.0" y="130" width="425.2" height="44" fill="#f59e0b" stroke="#0b1120" stroke-width="1" rx="2"/>
+<text x="457.6" y="156" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle" class="mono">19.2s</text>
+</g>
+<g><title>W4A8 8-step (Baked 0-branch) · DiT Linear (W4A4): 0.10s (0.3%)</title>
+<rect x="670.2" y="130" width="2.3" height="44" fill="#10b981" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<g><title>W4A8 8-step (Baked 0-branch) · DiT Attention: 9.26s (27.6%)</title>
+<rect x="672.4" y="130" width="205.0" height="44" fill="#8b5cf6" stroke="#0b1120" stroke-width="1" rx="2"/>
+<text x="774.9" y="156" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle" class="mono">9.3s</text>
+</g>
+<g><title>W4A8 8-step (Baked 0-branch) · LoRA :branch Tax: 0.00s (0.0%)</title>
+<rect x="877.4" y="130" width="1.0" height="44" fill="#ef4444" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<g><title>W4A8 8-step (Baked 0-branch) · LoRA :branch / SVD BF16: 0.01s (0.0%)</title>
+<rect x="877.4" y="130" width="1.0" height="44" fill="#f97316" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<g><title>W4A8 8-step (Baked 0-branch) · DiT Quant & Hadamard: 1.08s (3.2%)</title>
+<rect x="877.7" y="130" width="24.0" height="44" fill="#ec4899" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<g><title>W4A8 8-step (Baked 0-branch) · DiT Quant & Norm: 0.39s (1.2%)</title>
+<rect x="901.7" y="130" width="8.6" height="44" fill="#06b6d4" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<g><title>W4A8 8-step (Baked 0-branch) · Video VAE: 3.54s (10.5%)</title>
+<rect x="910.3" y="130" width="78.4" height="44" fill="#14b8a6" stroke="#0b1120" stroke-width="1" rx="2"/>
+<text x="949.5" y="156" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle" class="mono">3.5s</text>
+</g>
+<g><title>W4A8 8-step (Baked 0-branch) · Other / Text / Aux: 0.00s (0.0%)</title>
+<rect x="988.7" y="130" width="1.0" height="44" fill="#64748b" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<text x="996.7" y="156" fill="#f8fafc" font-size="12.5" font-weight="700" class="mono">33.59s</text>
+<text x="233" y="214" fill="#e2e8f0" font-size="13" font-weight="600" text-anchor="end">W4A4 8-step (:branch LoRA)</text>
+<g><title>W4A4 8-step (:branch LoRA) · DiT Linear (W4A4): 10.73s (33.9%)</title>
+<rect x="245.0" y="188" width="237.6" height="44" fill="#10b981" stroke="#0b1120" stroke-width="1" rx="2"/>
+<text x="363.8" y="214" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle" class="mono">10.7s</text>
+</g>
+<g><title>W4A4 8-step (:branch LoRA) · DiT Attention: 8.71s (27.5%)</title>
+<rect x="482.6" y="188" width="192.9" height="44" fill="#8b5cf6" stroke="#0b1120" stroke-width="1" rx="2"/>
+<text x="579.1" y="214" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle" class="mono">8.7s</text>
+</g>
+<g><title>W4A4 8-step (:branch LoRA) · LoRA :branch Tax: 2.20s (6.9%)</title>
+<rect x="675.6" y="188" width="48.7" height="44" fill="#ef4444" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<g><title>W4A4 8-step (:branch LoRA) · LoRA :branch / SVD BF16: 4.81s (15.2%)</title>
+<rect x="724.3" y="188" width="106.5" height="44" fill="#f97316" stroke="#0b1120" stroke-width="1" rx="2"/>
+<text x="777.5" y="214" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle" class="mono">4.8s</text>
+</g>
+<g><title>W4A4 8-step (:branch LoRA) · DiT Quant & Hadamard: 1.19s (3.7%)</title>
+<rect x="830.8" y="188" width="26.3" height="44" fill="#ec4899" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<g><title>W4A4 8-step (:branch LoRA) · DiT Quant & Norm: 0.38s (1.2%)</title>
+<rect x="857.0" y="188" width="8.5" height="44" fill="#06b6d4" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<g><title>W4A4 8-step (:branch LoRA) · Video VAE: 3.61s (11.4%)</title>
+<rect x="865.5" y="188" width="79.8" height="44" fill="#14b8a6" stroke="#0b1120" stroke-width="1" rx="2"/>
+<text x="905.4" y="214" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle" class="mono">3.6s</text>
+</g>
+<g><title>W4A4 8-step (:branch LoRA) · Other / Text / Aux: 0.03s (0.1%)</title>
+<rect x="945.3" y="188" width="1.0" height="44" fill="#64748b" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<text x="954.0" y="214" fill="#f8fafc" font-size="12.5" font-weight="700" class="mono">31.66s</text>
+<text x="233" y="272" fill="#e2e8f0" font-size="13" font-weight="600" text-anchor="end">INT8 8-step Mode B (Baseline)</text>
+<g><title>INT8 8-step Mode B (Baseline) · DiT Linear (INT8): 15.67s (52.0%)</title>
+<rect x="245.0" y="246" width="346.8" height="44" fill="#3b82f6" stroke="#0b1120" stroke-width="1" rx="2"/>
+<text x="418.4" y="272" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle" class="mono">15.7s</text>
+</g>
+<g><title>INT8 8-step Mode B (Baseline) · DiT Attention: 9.23s (30.7%)</title>
+<rect x="591.8" y="246" width="204.5" height="44" fill="#8b5cf6" stroke="#0b1120" stroke-width="1" rx="2"/>
+<text x="694.1" y="272" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle" class="mono">9.2s</text>
+</g>
+<g><title>INT8 8-step Mode B (Baseline) · LoRA :branch Tax: 0.00s (0.0%)</title>
+<rect x="796.3" y="246" width="1.0" height="44" fill="#ef4444" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<g><title>INT8 8-step Mode B (Baseline) · LoRA :branch / SVD BF16: 0.01s (0.0%)</title>
+<rect x="796.3" y="246" width="1.0" height="44" fill="#f97316" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<g><title>INT8 8-step Mode B (Baseline) · DiT Quant & Norm: 1.72s (5.7%)</title>
+<rect x="796.6" y="246" width="38.0" height="44" fill="#06b6d4" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<g><title>INT8 8-step Mode B (Baseline) · Video VAE: 3.48s (11.6%)</title>
+<rect x="834.7" y="246" width="77.2" height="44" fill="#14b8a6" stroke="#0b1120" stroke-width="1" rx="2"/>
+<text x="873.2" y="272" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle" class="mono">3.5s</text>
+</g>
+<g><title>INT8 8-step Mode B (Baseline) · Other / Text / Aux: 0.00s (0.0%)</title>
+<rect x="911.8" y="246" width="1.0" height="44" fill="#64748b" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<text x="919.8" y="272" fill="#f8fafc" font-size="12.5" font-weight="700" class="mono">30.12s</text>
+<text x="233" y="330" fill="#e2e8f0" font-size="13" font-weight="600" text-anchor="end">INT8 8-step + VAE INT4</text>
+<g><title>INT8 8-step + VAE INT4 · DiT Linear (INT8): 16.01s (53.7%)</title>
+<rect x="245.0" y="304" width="354.6" height="44" fill="#3b82f6" stroke="#0b1120" stroke-width="1" rx="2"/>
+<text x="422.3" y="330" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle" class="mono">16.0s</text>
+</g>
+<g><title>INT8 8-step + VAE INT4 · DiT Linear (W4A4): 0.38s (1.3%)</title>
+<rect x="599.6" y="304" width="8.5" height="44" fill="#10b981" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<g><title>INT8 8-step + VAE INT4 · DiT Attention: 9.41s (31.6%)</title>
+<rect x="608.1" y="304" width="208.4" height="44" fill="#8b5cf6" stroke="#0b1120" stroke-width="1" rx="2"/>
+<text x="712.3" y="330" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle" class="mono">9.4s</text>
+</g>
+<g><title>INT8 8-step + VAE INT4 · LoRA :branch Tax: 0.00s (0.0%)</title>
+<rect x="816.5" y="304" width="1.0" height="44" fill="#ef4444" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<g><title>INT8 8-step + VAE INT4 · LoRA :branch / SVD BF16: 0.02s (0.1%)</title>
+<rect x="816.5" y="304" width="1.0" height="44" fill="#f97316" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<g><title>INT8 8-step + VAE INT4 · DiT Quant & Norm: 1.39s (4.7%)</title>
+<rect x="816.8" y="304" width="30.8" height="44" fill="#06b6d4" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<g><title>INT8 8-step + VAE INT4 · Video VAE: 2.61s (8.8%)</title>
+<rect x="847.6" y="304" width="57.8" height="44" fill="#14b8a6" stroke="#0b1120" stroke-width="1" rx="2"/>
+<text x="876.5" y="330" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle" class="mono">2.6s</text>
+</g>
+<g><title>INT8 8-step + VAE INT4 · Other / Text / Aux: 0.00s (0.0%)</title>
+<rect x="905.4" y="304" width="1.0" height="44" fill="#64748b" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<text x="913.4" y="330" fill="#f8fafc" font-size="12.5" font-weight="700" class="mono">29.83s</text>
+<text x="233" y="388" fill="#e2e8f0" font-size="13" font-weight="600" text-anchor="end">INT8 4-step Turbo v1.3</text>
+<g><title>INT8 4-step Turbo v1.3 · DiT Linear (INT8): 12.76s (48.1%)</title>
+<rect x="245.0" y="362" width="282.5" height="44" fill="#3b82f6" stroke="#0b1120" stroke-width="1" rx="2"/>
+<text x="386.3" y="388" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle" class="mono">12.8s</text>
+</g>
+<g><title>INT8 4-step Turbo v1.3 · DiT Attention: 7.98s (30.1%)</title>
+<rect x="527.5" y="362" width="176.7" height="44" fill="#8b5cf6" stroke="#0b1120" stroke-width="1" rx="2"/>
+<text x="615.9" y="388" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle" class="mono">8.0s</text>
+</g>
+<g><title>INT8 4-step Turbo v1.3 · LoRA :branch Tax: 0.00s (0.0%)</title>
+<rect x="704.2" y="362" width="1.0" height="44" fill="#ef4444" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<g><title>INT8 4-step Turbo v1.3 · LoRA :branch / SVD BF16: 0.01s (0.1%)</title>
+<rect x="704.2" y="362" width="1.0" height="44" fill="#f97316" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<g><title>INT8 4-step Turbo v1.3 · DiT Quant & Norm: 1.72s (6.5%)</title>
+<rect x="704.6" y="362" width="38.0" height="44" fill="#06b6d4" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<g><title>INT8 4-step Turbo v1.3 · Video VAE: 3.50s (13.2%)</title>
+<rect x="742.6" y="362" width="77.4" height="44" fill="#14b8a6" stroke="#0b1120" stroke-width="1" rx="2"/>
+<text x="781.3" y="388" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle" class="mono">3.5s</text>
+</g>
+<g><title>INT8 4-step Turbo v1.3 · LoRA Fold (Load): 0.52s (2.0%)</title>
+<rect x="820.0" y="362" width="11.6" height="44" fill="#a855f7" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<g><title>INT8 4-step Turbo v1.3 · Other / Text / Aux: 0.00s (0.0%)</title>
+<rect x="831.6" y="362" width="1.0" height="44" fill="#64748b" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<text x="839.6" y="388" fill="#f8fafc" font-size="12.5" font-weight="700" class="mono">26.51s</text>
+<text x="233" y="446" fill="#e2e8f0" font-size="13" font-weight="600" text-anchor="end">W4A4 8-step (Baked 0-branch)</text>
+<g><title>W4A4 8-step (Baked 0-branch) · DiT Linear (W4A4): 11.54s (45.8%)</title>
+<rect x="245.0" y="420" width="255.5" height="44" fill="#10b981" stroke="#0b1120" stroke-width="1" rx="2"/>
+<text x="372.7" y="446" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle" class="mono">11.5s</text>
+</g>
+<g><title>W4A4 8-step (Baked 0-branch) · DiT Attention: 8.75s (34.7%)</title>
+<rect x="500.5" y="420" width="193.6" height="44" fill="#8b5cf6" stroke="#0b1120" stroke-width="1" rx="2"/>
+<text x="597.3" y="446" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle" class="mono">8.7s</text>
+</g>
+<g><title>W4A4 8-step (Baked 0-branch) · LoRA :branch Tax: 0.00s (0.0%)</title>
+<rect x="694.1" y="420" width="1.0" height="44" fill="#ef4444" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<g><title>W4A4 8-step (Baked 0-branch) · LoRA :branch / SVD BF16: 0.01s (0.1%)</title>
+<rect x="694.1" y="420" width="1.0" height="44" fill="#f97316" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<g><title>W4A4 8-step (Baked 0-branch) · DiT Quant & Hadamard: 1.04s (4.1%)</title>
+<rect x="694.4" y="420" width="23.1" height="44" fill="#ec4899" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<g><title>W4A4 8-step (Baked 0-branch) · DiT Quant & Norm: 0.38s (1.5%)</title>
+<rect x="717.5" y="420" width="8.5" height="44" fill="#06b6d4" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<g><title>W4A4 8-step (Baked 0-branch) · Video VAE: 3.48s (13.8%)</title>
+<rect x="726.0" y="420" width="77.0" height="44" fill="#14b8a6" stroke="#0b1120" stroke-width="1" rx="2"/>
+<text x="764.5" y="446" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle" class="mono">3.5s</text>
+</g>
+<g><title>W4A4 8-step (Baked 0-branch) · Other / Text / Aux: 0.00s (0.0%)</title>
+<rect x="803.1" y="420" width="1.0" height="44" fill="#64748b" stroke="#0b1120" stroke-width="1" rx="2"/>
+</g>
+<text x="811.1" y="446" fill="#f8fafc" font-size="12.5" font-weight="700" class="mono">25.21s</text>
+<rect x="24" y="510" width="12" height="12" rx="2" fill="#3b82f6"/>
+<text x="41" y="520" fill="#cbd5e1" font-size="11.5">DiT Linear (INT8)</text>
+<rect x="169.6" y="510" width="12" height="12" rx="2" fill="#f59e0b"/>
+<text x="186.6" y="520" fill="#cbd5e1" font-size="11.5">DiT Linear (W4A8)</text>
+<rect x="315.2" y="510" width="12" height="12" rx="2" fill="#10b981"/>
+<text x="332.2" y="520" fill="#cbd5e1" font-size="11.5">DiT Linear (W4A4)</text>
+<rect x="460.79999999999995" y="510" width="12" height="12" rx="2" fill="#8b5cf6"/>
+<text x="477.79999999999995" y="520" fill="#cbd5e1" font-size="11.5">DiT Attention</text>
+<rect x="579.1999999999999" y="510" width="12" height="12" rx="2" fill="#ef4444"/>
+<text x="596.1999999999999" y="520" fill="#cbd5e1" font-size="11.5">LoRA :branch Tax</text>
+<rect x="718.0" y="510" width="12" height="12" rx="2" fill="#f97316"/>
+<text x="735.0" y="520" fill="#cbd5e1" font-size="11.5">LoRA :branch / SVD BF16</text>
+<rect x="904.4" y="510" width="12" height="12" rx="2" fill="#ec4899"/>
+<text x="921.4" y="520" fill="#cbd5e1" font-size="11.5">DiT Quant &amp; Hadamard</text>
+<rect x="24" y="530" width="12" height="12" rx="2" fill="#06b6d4"/>
+<text x="41" y="540" fill="#cbd5e1" font-size="11.5">DiT Quant &amp; Norm</text>
+<rect x="162.8" y="530" width="12" height="12" rx="2" fill="#14b8a6"/>
+<text x="179.8" y="540" fill="#cbd5e1" font-size="11.5">Video VAE</text>
+<rect x="254.0" y="530" width="12" height="12" rx="2" fill="#a855f7"/>
+<text x="271.0" y="540" fill="#cbd5e1" font-size="11.5">LoRA Fold (Load)</text>
+</svg>

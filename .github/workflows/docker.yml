@@ -1,0 +1,69 @@
+name: Publish Docker image to GHCR
+
+on:
+  workflow_dispatch:
+    inputs:
+      cuda_arch:
+        description: "CUDA architectures (CMake CMAKE_CUDA_ARCHITECTURES)"
+        required: false
+        default: "120a-real"
+      tag:
+        description: "Primary arch tag (e.g. sm120, sm89, multi)"
+        required: false
+        default: "sm120"
+  release:
+    types: [published]
+
+concurrency:
+  group: docker-ghcr-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Free disk space for CUDA build
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost /usr/share/swift
+          df -h
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=${{ inputs.tag || 'sm120' }},enable=true
+            type=raw,value=latest,enable=${{ (inputs.tag || 'sm120') == 'sm120' }}
+            type=semver,pattern={{version}}
+            type=sha,prefix=sha-
+
+      - name: Build and push CUDA image (${{ inputs.cuda_arch || '120a-real' }})
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64
+          build-args: |
+            CUDA_ARCH=${{ inputs.cuda_arch || '120a-real' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ inputs.tag || 'sm120' }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.tag || 'sm120' }}

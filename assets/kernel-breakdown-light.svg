@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 260" width="896" height="260" role="img" aria-label="GPU kernel time drops from 157.0s on L40S Stock down to 35.8s on RTX PRO 6000 Track A and 32.5s on Track B.">
+  <title>CUPTI GPU kernel time breakdown across optimization stages from L40S Stock to RTX PRO 6000</title>
+  <defs></defs>
+  <style>text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; } .mono { font-family: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace; }</style>
+  <text x="0" y="16" font-size="11" font-weight="600" fill="#59636e">CUPTI GPU TIME BREAKDOWN (10s 1344×768 B-ROLL)</text>
+  <text x="896" y="16" text-anchor="end" font-size="11" font-weight="600" fill="#59636e">TOTAL GPU</text>
+  <text x="0" y="50" font-size="12" font-weight="700" fill="#1f2328">L40S · Stock Spark 0.20</text>
+  <rect x="248.0" y="38" width="148.3" height="17" rx="3" fill="#cf222e" />
+  <rect x="397.5" y="38" width="109.4" height="17" rx="3" fill="#bc4c00" />
+  <rect x="508.0" y="38" width="205.0" height="17" rx="3" fill="#0969da" />
+  <rect x="714.2" y="38" width="48.0" height="17" rx="3" fill="#8250df" />
+  <rect x="763.4" y="38" width="43.4" height="17" rx="3" fill="#1a7f37" />
+  <text x="896" y="51" text-anchor="end" class="mono" font-size="12" font-weight="700" fill="#1f2328">157.0 s</text>
+  <text x="0" y="88" font-size="12" font-weight="700" fill="#1f2328">L40S · opt_v4 Mode B</text>
+  <rect x="248.0" y="76" width="29.5" height="17" rx="3" fill="#cf222e" />
+  <rect x="278.7" y="76" width="38.7" height="17" rx="3" fill="#bc4c00" />
+  <rect x="318.6" y="76" width="121.9" height="17" rx="3" fill="#0969da" />
+  <rect x="441.7" y="76" width="26.6" height="17" rx="3" fill="#8250df" />
+  <rect x="469.5" y="76" width="26.6" height="17" rx="3" fill="#1a7f37" />
+  <text x="896" y="89" text-anchor="end" class="mono" font-size="12" font-weight="700" fill="#1f2328">69.9 s</text>
+  <text x="0" y="126" font-size="12" font-weight="700" fill="#1f2328">L40S · opt_v5b + LightVAE-12L</text>
+  <rect x="248.0" y="114" width="29.1" height="17" rx="3" fill="#cf222e" />
+  <rect x="278.3" y="114" width="38.0" height="17" rx="3" fill="#bc4c00" />
+  <rect x="317.6" y="114" width="119.4" height="17" rx="3" fill="#0969da" />
+  <rect x="438.1" y="114" width="17.3" height="17" rx="3" fill="#8250df" />
+  <rect x="456.7" y="114" width="9.5" height="17" rx="3" fill="#1a7f37" />
+  <text x="896" y="127" text-anchor="end" class="mono" font-size="12" font-weight="700" fill="#1f2328">61.5 s</text>
+  <text x="0" y="164" font-size="12" font-weight="700" fill="#1f2328">RTX PRO 6000 · Track A INT8 + 12L</text>
+  <rect x="248.0" y="152" width="15.2" height="17" rx="3" fill="#cf222e" />
+  <rect x="264.4" y="152" width="20.9" height="17" rx="3" fill="#bc4c00" />
+  <rect x="286.5" y="152" width="70.5" height="17" rx="3" fill="#0969da" />
+  <rect x="358.2" y="152" width="10.6" height="17" rx="3" fill="#8250df" />
+  <rect x="370.0" y="152" width="4.5" height="17" rx="3" fill="#1a7f37" />
+  <text x="896" y="165" text-anchor="end" class="mono" font-size="12" font-weight="700" fill="#1f2328">35.8 s</text>
+  <text x="0" y="202" font-size="12" font-weight="700" fill="#1f2328">RTX PRO 6000 · Track B NVFP4 + 12L</text>
+  <rect x="248.0" y="190" width="15.2" height="17" rx="3" fill="#cf222e" />
+  <rect x="264.4" y="190" width="20.9" height="17" rx="3" fill="#bc4c00" />
+  <rect x="286.5" y="190" width="57.7" height="17" rx="3" fill="#0969da" />
+  <rect x="345.4" y="190" width="11.6" height="17" rx="3" fill="#8250df" />
+  <rect x="358.2" y="190" width="4.5" height="17" rx="3" fill="#1a7f37" />
+  <text x="896" y="203" text-anchor="end" class="mono" font-size="12" font-weight="700" fill="#1f2328">32.5 s</text>
+  <rect x="248" y="236" width="10" height="10" rx="2" fill="#cf222e" />
+  <text x="262" y="245" font-size="10.5" fill="#59636e">Dense Attn</text>
+  <rect x="336.0" y="236" width="10" height="10" rx="2" fill="#bc4c00" />
+  <text x="350.0" y="245" font-size="10.5" fill="#59636e">Spark Sparse Attn</text>
+  <rect x="468.8" y="236" width="10" height="10" rx="2" fill="#0969da" />
+  <text x="482.8" y="245" font-size="10.5" fill="#59636e">DiT GEMM + SwiGLU</text>
+  <rect x="601.6" y="236" width="10" height="10" rx="2" fill="#8250df" />
+  <text x="615.6" y="245" font-size="10.5" fill="#59636e">Quant + Reblock + Memcpy</text>
+  <rect x="779.2" y="236" width="10" height="10" rx="2" fill="#1a7f37" />
+  <text x="793.2" y="245" font-size="10.5" fill="#59636e">Video VAE Decode</text>
+</svg>

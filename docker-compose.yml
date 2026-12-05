@@ -1,0 +1,26 @@
+services:
+  minimax-h3-tela:
+    build:
+      context: .
+      args:
+        # Default: 120a-real (RTX PRO 6000 Blackwell / RTX 5090, 0-PTX)
+        # Override: 89-real (L40S / RTX 4090), 90-real (H100), or "89-real;90-real;120a-real"
+        CUDA_ARCH: ${CUDA_ARCH:-120a-real}
+    ports:
+      - "8765:8765"
+    volumes:
+      - ./models:/models
+      - ./cache:/cache
+      - ./outputs:/outputs
+    environment:
+      TELA_MODELS: /models
+      TELA_CACHE: /cache
+      CUDA_CACHE_PATH: /cache/nv_compute_cache_sm120
+    command: ["serve", "--listen", "0.0.0.0:8765", "--partition", "fl2va", "--lightvae"]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
