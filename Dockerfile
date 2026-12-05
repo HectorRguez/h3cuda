@@ -19,7 +19,7 @@ RUN git init tela \
     && git fetch --depth 1 origin "${TELA_COMMIT}" \
     && git checkout FETCH_HEAD
 
-# Apply Blackwell sm_120a optimization patch (Tile-INT8 SwiGLU, warp-shuffle quantization, Spark CUDA Graphs, 0-PTX)
+# Apply Blackwell sm_120a optimization patch (2D TMA dense+Spark attention, Tile-INT8 SwiGLU, Step-2 & ViT CUDA Graphs, VRAM-resident VAE, streaming FFmpeg, 0-PTX)
 COPY cpp/optimize.patch /src/optimize.patch
 RUN cd /src/tela && git apply /src/optimize.patch
 

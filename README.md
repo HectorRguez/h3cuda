@@ -8,9 +8,9 @@ The goal of this project is B200-class warm throughput with fast cold boots at l
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=10" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=10" />
-    <img alt="Figure 1: 10s 1344x768 MiniMax-H3 warm and cold time-to-clip comparing B200 vLLM-Omni, L40S stock tela, RTX PRO 6000 stock tela, and RTX PRO 6000 minimax-h3-blackwell." src="assets/gpu-benchmarks-light.svg?v=10" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=11" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=11" />
+    <img alt="Figure 1: 10s 1344x768 MiniMax-H3 warm and cold time-to-clip comparing B200 vLLM-Omni, L40S stock tela, RTX PRO 6000 stock tela, and RTX PRO 6000 minimax-h3-blackwell." src="assets/gpu-benchmarks-light.svg?v=11" width="100%" />
   </picture>
 </p>
 
@@ -55,25 +55,25 @@ Two minimal schedule changes address the first bottleneck while keeping **stock 
 
 ## 4. Blackwell Kernel Optimizations
 
-Hardware CUPTI traces on RTX PRO 6000 (`sm_120a`) showed that the remaining non-GEMM overhead came from intermediate activation writes, quantization staging, and host-device copies. Figure 3 compares the GPU kernel breakdown for a 10 s `T2V` clip before and after our kernel patch (`cpp/optimize.patch`) on the identical 36-layer Video VAE.
+Hardware CUPTI traces on RTX PRO 6000 (`sm_120a`) showed that the remaining bottlenecks were `cp.async` global-to-shared memory loads and softmax/MMA stalls in dense and Spark attention, intermediate activation writes, partial CUDA Graph capture on Step 2, per-clip Video VAE weight uploads, and sequential post-decode H.264 encoding. Figure 3 compares the GPU kernel breakdown for a 10 s `T2V` clip before and after our kernel patch (`cpp/optimize.patch`) on the identical 36-layer Video VAE.
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/flamegraph-compare-dark.svg?v=5" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/flamegraph-compare-light.svg?v=5" />
-    <img alt="Figure 3: Proportional CUPTI hardware GPU flame graph on RTX PRO 6000 Blackwell for 10s T2V with the full 36-layer Video VAE." src="assets/flamegraph-compare-light.svg?v=5" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/flamegraph-compare-dark.svg?v=6" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/flamegraph-compare-light.svg?v=6" />
+    <img alt="Figure 3: Proportional CUPTI hardware GPU flame graph on RTX PRO 6000 Blackwell for 10s T2V with the full 36-layer Video VAE." src="assets/flamegraph-compare-light.svg?v=6" width="100%" />
   </picture>
 </p>
 
 <sub>Figure 3: Hardware CUPTI GPU kernel breakdown on RTX PRO 6000 for a 10 s `1344×768` `T2V` clip (identical 36-layer Video VAE). Interactive trace archived in [rtx6000_flamegraph_evolution.html](assets/flamegraphs/rtx6000_flamegraph_evolution.html).</sub>
 
-To remove these bottlenecks, we fuse SwiGLU activation with INT8 quantization directly in registers (cutting intermediate activation memory traffic nearly in half), move quantization rotations into warp shuffles instead of shared memory, keep reused sparse attention tables in VRAM so Steps 2, 4, and 7 replay as CUDA Graphs, and compile native `120a-real` binaries without virtual PTX while persisting the CUDA cache. Together, these changes shave **`1.75 s`** of pure GPU kernel time off every 10 s clip and eliminate the `+10–11 s` first-job JIT stall, bringing cold boot down to `6.9 s`.
+To remove these bottlenecks without changing output quality, we replace `cp.async` with hardware-swizzled **2D TMA (`mbarrier`)** loads plus double-buffered QK `ldmatrix` and interleaved `ex2`/FP8-PV pipelines across both dense and Spark attention (`−5.24 s` on attention alone), fuse SwiGLU activation with INT8 tile quantization in registers (using `DualSwiGLU128` on the Video VAE and L2-resident `DualSwiGLU256` on the DiT), move quantization rotations into warp shuffles, keep sparse routing tables and the 36-layer Video VAE weights resident in VRAM so **every sparse DiT step (including Step 2 `spark_reblock`) and the 36-layer ViT decoder replay inside CUDA Graphs**, overlap H.264 encoding with frame decode via a concurrent streaming FFmpeg pipe (`io_out ≈ 0 ms`), and compile native `120a-real` binaries without virtual PTX while persisting the CUDA cache. Together, these changes shave **`5.67 s`** of pure GPU kernel time plus **`~1.8 s`** of post-decode encoding latency off every 10 s clip and eliminate the `+10–11 s` first-job JIT stall, bringing cold boot to `6.9 s` and outperforming NVIDIA B200 (`vLLM-Omni`) across all three tasks.
 
 ## 5. Cost Comparison
 
 | Setup (`1344×768`, 10 s clip) | 10 s Time | $/sec of video | $/10 s clip |
 |---|---:|---:|---:|
-| **RTX PRO 6000 · `minimax-h3-blackwell`** | 68.9 s | **$0.0067** | **$0.067** |
+| **RTX PRO 6000 · `minimax-h3-blackwell`** | 64.8 s | **$0.0063** | **$0.063** |
 | RTX PRO 6000 · stock `tela` | 98.9 s | $0.0100 | $0.100 |
 | L40S · stock `tela` | 174.8 s | $0.0108 | $0.108 |
 | B200 · `vLLM-Omni` | 68.8 s | $0.0160 | $0.160 |
@@ -127,23 +127,23 @@ Side-by-side outputs (`1344×768`, 24 fps, identical prompts, reference inputs, 
 
 ### 10 s Text-to-Video (Cinematic Tracking Shot)
 
-| B200 · `vLLM-Omni` (`65.7 s`) | RTX PRO 6000 · `minimax-h3-blackwell` (`61.6 s`) |
+| B200 · `vLLM-Omni` (`65.7 s`) | RTX PRO 6000 · `minimax-h3-blackwell` (`59.1 s`) |
 |---|---|
-| ![B200 10s Kyoto rain alley preview](assets/samples/kyoto_b200_preview.webp?v=4) | ![RTX PRO 6000 10s Kyoto rain alley preview](assets/samples/kyoto_rtx6000_preview.webp?v=4) |
+| ![B200 10s Kyoto rain alley preview](assets/samples/kyoto_b200_preview.webp?v=4) | ![RTX PRO 6000 10s Kyoto rain alley preview](assets/samples/kyoto_rtx6000_preview.webp?v=5) |
 | [Full 1344×768 MP4 (18.9 MB)](assets/samples/kyoto_10s_b200_vllm_omni.mp4) | [Full 1344×768 MP4 (5.5 MB)](assets/samples/kyoto_10s_rtx6000_int8.mp4) |
 
 ### 5 s Image-to-Video (Animated Diagram · Text Preservation)
 
-| B200 · `vLLM-Omni` (`26.5 s`) | RTX PRO 6000 · `minimax-h3-blackwell` (`28.2 s`) |
+| B200 · `vLLM-Omni` (`26.5 s`) | RTX PRO 6000 · `minimax-h3-blackwell` (`25.1 s`) |
 |---|---|
-| ![B200 5s diagram preview](assets/samples/diagram_b200_preview.webp?v=4) | ![RTX PRO 6000 5s diagram preview](assets/samples/diagram_rtx6000_preview.webp?v=4) |
-| [Full 1344×768 MP4 (4.7 MB)](assets/samples/diagram_5s_b200_vllm_omni.mp4) | [Full 1344×768 MP4 (0.8 MB)](assets/samples/diagram_5s_rtx6000_int8.mp4) |
+| ![B200 5s diagram preview](assets/samples/diagram_b200_preview.webp?v=4) | ![RTX PRO 6000 5s diagram preview](assets/samples/diagram_rtx6000_preview.webp?v=5) |
+| [Full 1344×768 MP4 (4.7 MB)](assets/samples/diagram_5s_b200_vllm_omni.mp4) | [Full 1344×768 MP4 (0.7 MB)](assets/samples/diagram_5s_rtx6000_int8.mp4) |
 
 ### 10 s Reference-to-Video (English Forced-Audio Lip-Sync)
 
-| B200 · `vLLM-Omni` (`68.8 s`) | RTX PRO 6000 · `minimax-h3-blackwell` (`68.9 s`) |
+| B200 · `vLLM-Omni` (`68.8 s`) | RTX PRO 6000 · `minimax-h3-blackwell` (`64.8 s`) |
 |---|---|
-| ![B200 10s English Ref2VA preview](assets/samples/presenter_en_b200_preview.webp?v=4) | ![RTX PRO 6000 10s English Ref2VA preview](assets/samples/presenter_en_rtx6000_preview.webp?v=4) |
+| ![B200 10s English Ref2VA preview](assets/samples/presenter_en_b200_preview.webp?v=4) | ![RTX PRO 6000 10s English Ref2VA preview](assets/samples/presenter_en_rtx6000_preview.webp?v=5) |
 | [Full 1344×768 MP4 + English audio (7.4 MB)](assets/samples/presenter_en_10s_b200_vllm_omni.mp4) | [Full 1344×768 MP4 + 48 kHz English audio (2.5 MB)](assets/samples/presenter_en_10s_rtx6000_int8.mp4) |
 
 Figure 4 shows native 100%-zoom `280×280` pixel crops taken directly from the three sample outputs above comparing B200 `vLLM-Omni` against RTX PRO 6000 `minimax-h3-blackwell` on the identical full 36-layer Video VAE.
