@@ -4,7 +4,7 @@ Serving MiniMax-H3 on `vLLM-Omni` needs an NVIDIA B200 (`150 GiB` VRAM, `20+ GB`
 
 Bare-metal C++20/CUDA inference via [sfumato-ai/tela](https://github.com/sfumato-ai/tela) eliminates the Python ML stack and boots in seconds, enabling aggressive scale-down serving. Out of the box on an RTX PRO 6000, however, its warm throughput still trails B200.
 
-The goal of this project is faster-than-B200 throughput with fast cold boots at nearly **4× lower cost** (and **10–19× cheaper** than hosted H3 APIs), targeting an **RTX PRO 6000 Blackwell** across **every MiniMax-H3 task**.
+The goal of this project is faster-than-B200 throughput with fast cold boots, targeting an **RTX PRO 6000 Blackwell** across **every MiniMax-H3 task**.
 
 <p>
   <picture>
