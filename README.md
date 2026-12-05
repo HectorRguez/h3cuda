@@ -71,8 +71,6 @@ To remove these bottlenecks, we fuse SwiGLU activation with INT8 quantization di
 
 ## 5. Cost Comparison
 
-Table 1 compares our worst-case task — a **10 s `1344×768` `Ref2VA` lip-sync clip** with synchronized 48 kHz audio (8-bit weights, 8-step LightX2V v1.1, stock 2-dense-step Spark 20%, full untouched 36-layer Video VAE; `T2V` runs `11%` faster at `61.6 s` / `$0.060`) — against stock `tela`, B200 `vLLM-Omni`, and published pay-as-you-go hosted API rates at `768p`.
-
 | Setup (`1344×768`, 10 s clip) | 10 s Time | $/sec of video | $/10 s clip | Relative cost |
 |---|---:|---:|---:|---:|
 | **RTX PRO 6000 · `minimax-h3-blackwell`** | **`68.9 s`** | **`$0.0067`** | **`$0.067`** | **`1.0×`** |
