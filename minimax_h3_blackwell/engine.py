@@ -20,7 +20,7 @@ from minimax_h3_blackwell.presets import (
     VIDEO_VAE_LIGHT12L,
     Partition,
     RenderMode,
-    mode_b_options,
+    render_options,
 )
 
 
@@ -161,7 +161,7 @@ class H3Server:
         elif target_ckpt is None and mode in ("broll", "fl2va") and self.config.partition != "fl2va":
             target_ckpt = str(self.config.resolve_checkpoint("fl2va"))
 
-        options = mode_b_options(mode=mode, lightvae=self.config.lightvae, checkpoint=target_ckpt)
+        options = render_options(mode=mode, lightvae=self.config.lightvae, checkpoint=target_ckpt)
         if extra_options:
             options.extend(extra_options)
 

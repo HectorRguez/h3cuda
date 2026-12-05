@@ -1,9 +1,5 @@
-# Multi-stage CUDA 12.9 lean PyTorch-less runtime image for MiniMax-H3 on Blackwell (sm_120) & Ada (sm_89)
-# Override CUDA_ARCH for your target GPU generation:
-#   Blackwell sm_120 (RTX PRO 6000 / RTX 5090 / 5080, default, 0-PTX): --build-arg CUDA_ARCH=120a-real
-#   Ada sm_89 (NVIDIA L40S / L4 / RTX 4090, 0-PTX):                    --build-arg CUDA_ARCH=89-real
-#   Hopper sm_90 (NVIDIA H100):                                        --build-arg CUDA_ARCH=90-real
-#   Multi-arch (L40S + H100 + Blackwell sm_120):                       --build-arg CUDA_ARCH="89-real;90-real;120a-real"
+# Multi-stage CUDA 12.9 lean PyTorch-less runtime image for MiniMax-H3 on NVIDIA RTX Blackwell (sm_120)
+# Targets the Blackwell sm_120 family (RTX PRO 6000, RTX 5090, RTX PRO 5000/4500, RTX 5080) with zero-PTX 120a-real cubins.
 FROM nvidia/cuda:12.9.1-devel-ubuntu24.04 AS builder
 
 ARG CUDA_ARCH=120a-real
@@ -23,11 +19,11 @@ RUN git init tela \
     && git fetch --depth 1 origin "${TELA_COMMIT}" \
     && git checkout FETCH_HEAD
 
-# Apply Blackwell sm_120a / Ada sm_89 optimization patch (Radial Step-0, Tile-INT8 SwiGLU, Spark CUDA Graphs, 4-phase TileShare, LightVAE-12L, 0-PTX)
+# Apply Blackwell sm_120a optimization patch (Radial Step-0, Tile-INT8 SwiGLU, Spark CUDA Graphs, 4-phase TileShare, LightVAE-12L, 0-PTX)
 COPY cpp/optimize.patch /src/optimize.patch
 RUN cd /src/tela && git apply /src/optimize.patch
 
-# Build pure C++20/CUDA binary (zero PyTorch, zero Python ML runtime)
+# Build pure C++20/CUDA binary for Blackwell sm_120a (zero PyTorch, zero Python ML runtime)
 RUN cmake -S /src/tela/native -B /src/build -G Ninja \
       -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_CXX_COMPILER=g++-13 \
@@ -50,7 +46,7 @@ RUN mkdir -p /cuda-libs \
 FROM ubuntu:24.04 AS runtime
 
 LABEL org.opencontainers.image.source="https://github.com/HectorRguez/minimax-h3-blackwell" \
-      org.opencontainers.image.description="PyTorch-less Blackwell (sm_120) CUDA inference engine for MiniMax-H3 (T2V, I2V, Ref2VA audio+video)" \
+      org.opencontainers.image.description="PyTorch-less RTX Blackwell (sm_120) CUDA inference engine for MiniMax-H3 (T2V, I2V, Ref2VA audio+video)" \
       org.opencontainers.image.licenses="LicenseRef-Sfumato-Community-1.0 AND MIT"
 
 ENV DEBIAN_FRONTEND=noninteractive \

@@ -1,6 +1,6 @@
 import pytest
 
-from minimax_h3_blackwell.presets import KNOTS_8STEP_SHIFT6, frame_count, mode_b_options
+from minimax_h3_blackwell.presets import KNOTS_8STEP_SHIFT6, frame_count, render_options
 
 
 def test_frame_count_matches_h3_latent_grid():
@@ -18,18 +18,18 @@ def test_knots_count():
     assert knots == sorted(knots, reverse=True)
 
 
-def test_mode_b_options_variants():
-    broll = mode_b_options("broll", lightvae=True)
+def test_render_options_variants():
+    broll = render_options("broll", lightvae=True)
     assert "radial-warmup=4" in broll
     assert "spark-topk=0.12" in broll
     assert "spark-topk-late=0.08" in broll
     assert "step-cache=taylor" in broll
     assert "vae-tileshare=4" in broll
 
-    broll_36l = mode_b_options("broll", lightvae=False)
+    broll_36l = render_options("broll", lightvae=False)
     assert "vae-tileshare=6" in broll_36l
 
-    pres = mode_b_options("presenter", lightvae=True, checkpoint="/models/ref2va.safetensors")
+    pres = render_options("presenter", lightvae=True, checkpoint="/models/ref2va.safetensors")
     assert pres[0] == "checkpoint=/models/ref2va.safetensors"
     assert "step-cache=reuse+taylor" in pres
     assert "reuse-blocks=45" in pres

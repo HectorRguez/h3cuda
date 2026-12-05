@@ -1,36 +1,36 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 265" width="896" height="265" role="img" aria-label="RTX PRO 6000 stays strictly faster and cheaper than B200 vLLM-Omni at every batch size from N=1 to infinity.">
-  <title>Cumulative wall time and cumulative all-in Modal cost across 1 to 24 ten-second clips from cold start</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 265" width="896" height="265" role="img" aria-label="1x and 2x optimized RTX PRO 6000 stay strictly faster and cheaper than B200 vLLM-Omni across every batch size from N=1 to infinity.">
+  <title>Cumulative wall time and all-in cost over 1 to 24 ten-second clips: B200 vLLM-Omni vs stock tela vs optimized RTX PRO 6000</title>
   <defs></defs>
   <style>text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; } .mono { font-family: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace; }</style>
   <rect x="0" y="0" width="434" height="236" rx="8" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1" />
   <text x="14" y="22" font-size="12" font-weight="700" fill="#1f2328">Cumulative Wall Time vs N 10s Clips (from Cold)</text>
-  <text x="14" y="36" font-size="10" fill="#59636e">RTX PRO 6000 stays strictly faster than B200 for every N ≥ 1</text>
+  <text x="14" y="36" font-size="10" fill="#59636e">1× RTX PRO 6000 beats B200 for every N ≥ 1; 2× is 3.3× faster</text>
   <line x1="50" y1="206.0" x2="416" y2="206.0" stroke="#d0d7de" stroke-width="0.9" stroke-dasharray="2,2" />
   <text x="44" y="209.0" text-anchor="end" class="mono" font-size="9.5" fill="#59636e">0m</text>
   <line x1="50" y1="167.5" x2="416" y2="167.5" stroke="#d0d7de" stroke-width="0.9" stroke-dasharray="2,2" />
-  <text x="44" y="170.5" text-anchor="end" class="mono" font-size="9.5" fill="#59636e">8m</text>
+  <text x="44" y="170.5" text-anchor="end" class="mono" font-size="9.5" fill="#59636e">10m</text>
   <line x1="50" y1="129.0" x2="416" y2="129.0" stroke="#d0d7de" stroke-width="0.9" stroke-dasharray="2,2" />
-  <text x="44" y="132.0" text-anchor="end" class="mono" font-size="9.5" fill="#59636e">15m</text>
+  <text x="44" y="132.0" text-anchor="end" class="mono" font-size="9.5" fill="#59636e">20m</text>
   <line x1="50" y1="90.5" x2="416" y2="90.5" stroke="#d0d7de" stroke-width="0.9" stroke-dasharray="2,2" />
-  <text x="44" y="93.5" text-anchor="end" class="mono" font-size="9.5" fill="#59636e">23m</text>
+  <text x="44" y="93.5" text-anchor="end" class="mono" font-size="9.5" fill="#59636e">30m</text>
   <line x1="50" y1="52.0" x2="416" y2="52.0" stroke="#d0d7de" stroke-width="0.9" stroke-dasharray="2,2" />
-  <text x="44" y="55.0" text-anchor="end" class="mono" font-size="9.5" fill="#59636e">31m</text>
+  <text x="44" y="55.0" text-anchor="end" class="mono" font-size="9.5" fill="#59636e">40m</text>
   <text x="50.0" y="221" text-anchor="middle" class="mono" font-size="9.5" fill="#59636e">N=1</text>
   <text x="129.6" y="221" text-anchor="middle" class="mono" font-size="9.5" fill="#59636e">N=6</text>
   <text x="225.0" y="221" text-anchor="middle" class="mono" font-size="9.5" fill="#59636e">N=12</text>
   <text x="320.5" y="221" text-anchor="middle" class="mono" font-size="9.5" fill="#59636e">N=18</text>
   <text x="416.0" y="221" text-anchor="middle" class="mono" font-size="9.5" fill="#59636e">N=24</text>
-  <path d="M50.0,188.0 L65.9,182.8 L81.8,177.6 L97.7,172.5 L113.7,167.3 L129.6,162.2 L145.5,157.0 L161.4,151.9 L177.3,146.7 L193.2,141.5 L209.1,136.4 L225.0,131.2 L241.0,126.1 L256.9,120.9 L272.8,115.8 L288.7,110.6 L304.6,105.4 L320.5,100.3 L336.4,95.1 L352.3,90.0 L368.3,84.8 L384.2,79.7 L400.1,74.5 L416.0,69.3" fill="none" stroke="#cf222e" stroke-width="2.2" stroke-linecap="round" />
-  <circle cx="416.0" cy="69.3" r="3" fill="#cf222e" />
-  <path d="M50.0,199.2 L65.9,193.5 L81.8,187.8 L97.7,182.1 L113.7,176.5 L129.6,170.8 L145.5,165.1 L161.4,159.4 L177.3,153.7 L193.2,148.0 L209.1,142.4 L225.0,136.7 L241.0,131.0 L256.9,125.3 L272.8,119.6 L288.7,114.0 L304.6,108.3 L320.5,102.6 L336.4,96.9 L352.3,91.2 L368.3,85.5 L384.2,79.9 L400.1,74.2 L416.0,68.5" fill="none" stroke="#0969da" stroke-width="2.2" stroke-linecap="round" />
-  <circle cx="416.0" cy="68.5" r="3" fill="#0969da" />
-  <path d="M50.0,200.1 L65.9,195.9 L81.8,191.6 L97.7,187.4 L113.7,183.1 L129.6,178.9 L145.5,174.6 L161.4,170.4 L177.3,166.2 L193.2,161.9 L209.1,157.7 L225.0,153.4 L241.0,149.2 L256.9,145.0 L272.8,140.7 L288.7,136.5 L304.6,132.2 L320.5,128.0 L336.4,123.8 L352.3,119.5 L368.3,115.3 L384.2,111.0 L400.1,106.8 L416.0,102.6" fill="none" stroke="#8250df" stroke-width="2.2" stroke-linecap="round" />
-  <circle cx="416.0" cy="102.6" r="3" fill="#8250df" />
-  <path d="M50.0,202.3 L65.9,199.2 L81.8,196.1 L97.7,193.0 L113.7,189.9 L129.6,186.8 L145.5,183.7 L161.4,180.6 L177.3,177.5 L193.2,174.4 L209.1,171.3 L225.0,168.2 L241.0,165.1 L256.9,162.0 L272.8,158.9 L288.7,155.8 L304.6,152.7 L320.5,149.6 L336.4,146.5 L352.3,143.4 L368.3,140.3 L384.2,137.2 L400.1,134.1 L416.0,131.0" fill="none" stroke="#1a7f37" stroke-width="2.8" stroke-linecap="round" />
-  <circle cx="416.0" cy="131.0" r="3" fill="#1a7f37" />
+  <path d="M50.0,199.3 L65.9,193.6 L81.8,188.0 L97.7,182.3 L113.7,176.6 L129.6,170.9 L145.5,165.2 L161.4,159.5 L177.3,153.8 L193.2,148.1 L209.1,142.5 L225.0,136.8 L241.0,131.1 L256.9,125.4 L272.8,119.7 L288.7,114.0 L304.6,108.3 L320.5,102.6 L336.4,96.9 L352.3,91.3 L368.3,85.6 L384.2,79.9 L400.1,74.2 L416.0,68.5" fill="none" stroke="#bc4c00" stroke-width="2.2" stroke-dasharray="4,3" stroke-linecap="round" />
+  <circle cx="416.0" cy="68.5" r="3" fill="#bc4c00" />
+  <path d="M50.0,192.0 L65.9,188.0 L81.8,184.0 L97.7,180.0 L113.7,176.0 L129.6,172.0 L145.5,168.0 L161.4,164.0 L177.3,160.0 L193.2,156.0 L209.1,152.0 L225.0,148.0 L241.0,144.0 L256.9,140.0 L272.8,136.0 L288.7,132.0 L304.6,128.0 L320.5,124.0 L336.4,120.0 L352.3,116.0 L368.3,112.0 L384.2,108.0 L400.1,104.0 L416.0,100.0" fill="none" stroke="#cf222e" stroke-width="2.2" stroke-linecap="round" />
+  <circle cx="416.0" cy="100.0" r="3" fill="#cf222e" />
+  <path d="M50.0,203.1 L65.9,200.7 L81.8,198.3 L97.7,195.9 L113.7,193.5 L129.6,191.1 L145.5,188.7 L161.4,186.3 L177.3,183.9 L193.2,181.5 L209.1,179.1 L225.0,176.7 L241.0,174.3 L256.9,171.9 L272.8,169.5 L288.7,167.1 L304.6,164.7 L320.5,162.3 L336.4,159.9 L352.3,157.5 L368.3,155.1 L384.2,152.7 L400.1,150.2 L416.0,147.8" fill="none" stroke="#1a7f37" stroke-width="2.8" stroke-linecap="round" />
+  <circle cx="416.0" cy="147.8" r="3" fill="#1a7f37" />
+  <path d="M50.0,203.1 L65.9,203.1 L81.8,200.7 L97.7,200.7 L113.7,198.3 L129.6,198.3 L145.5,195.9 L161.4,195.9 L177.3,193.5 L193.2,193.5 L209.1,191.1 L225.0,191.1 L241.0,188.7 L256.9,188.7 L272.8,186.3 L288.7,186.3 L304.6,183.9 L320.5,183.9 L336.4,181.5 L352.3,181.5 L368.3,179.1 L384.2,179.1 L400.1,176.7 L416.0,176.7" fill="none" stroke="#1b7c83" stroke-width="2.2" stroke-dasharray="5,3" stroke-linecap="round" />
+  <circle cx="416.0" cy="176.7" r="3" fill="#1b7c83" />
   <rect x="462" y="0" width="434" height="236" rx="8" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1" />
   <text x="476" y="22" font-size="12" font-weight="700" fill="#1f2328">Cumulative All-In Cost ($) vs N 10s Clips</text>
-  <text x="476" y="36" font-size="10" fill="#59636e">RTX PRO 6000 saves $2.95 per 24 clips vs B200 ($0.90 vs $3.85)</text>
+  <text x="476" y="36" font-size="10" fill="#59636e">Saves $2.95 per 24 clips vs B200 ($0.90 vs $3.85)</text>
   <line x1="512" y1="206.0" x2="878" y2="206.0" stroke="#d0d7de" stroke-width="0.9" stroke-dasharray="2,2" />
   <text x="506" y="209.0" text-anchor="end" class="mono" font-size="9.5" fill="#59636e">$0.00</text>
   <line x1="512" y1="167.5" x2="878" y2="167.5" stroke="#d0d7de" stroke-width="0.9" stroke-dasharray="2,2" />
@@ -48,18 +48,18 @@
   <text x="878.0" y="221" text-anchor="middle" class="mono" font-size="9.5" fill="#59636e">N=24</text>
   <path d="M512.0,187.9 L527.9,182.7 L543.8,177.5 L559.7,172.3 L575.7,167.1 L591.6,161.9 L607.5,156.7 L623.4,151.5 L639.3,146.3 L655.2,141.1 L671.1,136.0 L687.0,130.8 L703.0,125.6 L718.9,120.4 L734.8,115.2 L750.7,110.0 L766.6,104.8 L782.5,99.6 L798.4,94.4 L814.3,89.3 L830.3,84.1 L846.2,78.9 L862.1,73.7 L878.0,68.5" fill="none" stroke="#cf222e" stroke-width="2.2" stroke-linecap="round" />
   <circle cx="878.0" cy="68.5" r="3" fill="#cf222e" />
-  <path d="M512.0,202.7 L527.9,200.4 L543.8,198.0 L559.7,195.7 L575.7,193.3 L591.6,191.0 L607.5,188.6 L623.4,186.3 L639.3,184.0 L655.2,181.6 L671.1,179.3 L687.0,176.9 L703.0,174.6 L718.9,172.2 L734.8,169.9 L750.7,167.5 L766.6,165.2 L782.5,162.8 L798.4,160.5 L814.3,158.1 L830.3,155.8 L846.2,153.4 L862.1,151.1 L878.0,148.7" fill="none" stroke="#8250df" stroke-width="2.2" stroke-linecap="round" />
-  <circle cx="878.0" cy="148.7" r="3" fill="#8250df" />
-  <path d="M512.0,204.3 L527.9,202.8 L543.8,201.4 L559.7,199.9 L575.7,198.5 L591.6,197.0 L607.5,195.6 L623.4,194.1 L639.3,192.7 L655.2,191.2 L671.1,189.8 L687.0,188.4 L703.0,186.9 L718.9,185.5 L734.8,184.0 L750.7,182.6 L766.6,181.1 L782.5,179.7 L798.4,178.2 L814.3,176.8 L830.3,175.3 L846.2,173.9 L862.1,172.4 L878.0,171.0" fill="none" stroke="#0969da" stroke-width="2.2" stroke-dasharray="4,3" stroke-linecap="round" />
-  <circle cx="878.0" cy="171.0" r="3" fill="#0969da" />
+  <path d="M512.0,202.2 L527.9,199.0 L543.8,195.8 L559.7,192.6 L575.7,189.4 L591.6,186.2 L607.5,183.0 L623.4,179.8 L639.3,176.6 L655.2,173.4 L671.1,170.2 L687.0,167.0 L703.0,163.8 L718.9,160.6 L734.8,157.4 L750.7,154.2 L766.6,151.0 L782.5,147.8 L798.4,144.6 L814.3,141.4 L830.3,138.2 L846.2,135.0 L862.1,131.7 L878.0,128.5" fill="none" stroke="#bc4c00" stroke-width="2.2" stroke-dasharray="4,3" stroke-linecap="round" />
+  <circle cx="878.0" cy="128.5" r="3" fill="#bc4c00" />
   <path d="M512.0,204.4 L527.9,203.1 L543.8,201.8 L559.7,200.5 L575.7,199.2 L591.6,197.9 L607.5,196.6 L623.4,195.3 L639.3,194.0 L655.2,192.7 L671.1,191.3 L687.0,190.0 L703.0,188.7 L718.9,187.4 L734.8,186.1 L750.7,184.8 L766.6,183.5 L782.5,182.2 L798.4,180.9 L814.3,179.6 L830.3,178.2 L846.2,176.9 L862.1,175.6 L878.0,174.3" fill="none" stroke="#1a7f37" stroke-width="2.8" stroke-linecap="round" />
   <circle cx="878.0" cy="174.3" r="3" fill="#1a7f37" />
-  <line x1="124" y1="254" x2="138" y2="254" stroke="#cf222e" stroke-width="2.6" />
-  <text x="143" y="258" font-size="10.5" fill="#59636e">1× B200 vLLM-Omni ($8.38/hr)</text>
-  <line x1="326.0" y1="254" x2="340.0" y2="254" stroke="#8250df" stroke-width="2.6" />
-  <text x="345.0" y="258" font-size="10.5" fill="#59636e">1× H100 ($4.61/hr)</text>
-  <line x1="468.0" y1="254" x2="482.0" y2="254" stroke="#0969da" stroke-width="2.4" stroke-dasharray="4,2" />
-  <text x="487.0" y="258" font-size="10.5" fill="#59636e">1× L40S sm_89 ($2.12/hr)</text>
-  <line x1="646.0" y1="254" x2="660.0" y2="254" stroke="#1a7f37" stroke-width="2.6" />
-  <text x="665.0" y="258" font-size="10.5" fill="#59636e">1× RTX PRO 6000 sm_120 ($3.52/hr)</text>
+  <path d="M512.0,204.2 L527.9,202.9 L543.8,201.6 L559.7,200.3 L575.7,199.0 L591.6,197.7 L607.5,196.3 L623.4,195.0 L639.3,193.7 L655.2,192.4 L671.1,191.1 L687.0,189.8 L703.0,188.5 L718.9,187.2 L734.8,185.9 L750.7,184.6 L766.6,183.2 L782.5,181.9 L798.4,180.6 L814.3,179.3 L830.3,178.0 L846.2,176.7 L862.1,175.4 L878.0,174.1" fill="none" stroke="#1b7c83" stroke-width="2.2" stroke-dasharray="5,3" stroke-linecap="round" />
+  <circle cx="878.0" cy="174.1" r="3" fill="#1b7c83" />
+  <line x1="62" y1="254" x2="76" y2="254" stroke="#cf222e" stroke-width="2.6" />
+  <text x="81" y="258" font-size="10.2" fill="#59636e">1× B200 vLLM-Omni ($8.38/hr)</text>
+  <line x1="251.6" y1="254" x2="265.6" y2="254" stroke="#bc4c00" stroke-width="2.4" stroke-dasharray="4,2" />
+  <text x="270.6" y="258" font-size="10.2" fill="#59636e">1× RTX PRO 6000 Stock tela ($3.64/hr)</text>
+  <line x1="492.5" y1="254" x2="506.5" y2="254" stroke="#1a7f37" stroke-width="2.6" />
+  <text x="511.5" y="258" font-size="10.2" fill="#59636e">1× RTX PRO 6000 Ours ($3.52/hr)</text>
+  <line x1="699.2" y1="254" x2="713.2" y2="254" stroke="#1b7c83" stroke-width="2.4" stroke-dasharray="4,2" />
+  <text x="718.2" y="258" font-size="10.2" fill="#59636e">2× RTX PRO 6000 Ours ($7.04/hr)</text>
 </svg>

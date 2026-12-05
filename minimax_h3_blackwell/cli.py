@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from minimax_h3_blackwell.engine import H3Server, ServerConfig
-from minimax_h3_blackwell.presets import DEFAULT_HEIGHT, DEFAULT_WIDTH, frame_count, mode_b_options
+from minimax_h3_blackwell.presets import DEFAULT_HEIGHT, DEFAULT_WIDTH, frame_count, render_options
 from minimax_h3_blackwell.weights import convert_lightvae_to_convrot_int8, prepare_weights
 
 
@@ -90,8 +90,8 @@ def _cmd_convert_lightvae(args: argparse.Namespace) -> int:
 def _cmd_info(_: argparse.Namespace) -> int:
     payload = {
         "engine_bin": os.environ.get("TELA_BIN", "/opt/tela/bin/tela"),
-        "mode_b_broll_lightvae": mode_b_options("broll", lightvae=True),
-        "mode_b_presenter_lightvae": mode_b_options("presenter", lightvae=True),
+        "options_broll_lightvae": render_options("broll", lightvae=True),
+        "options_presenter_lightvae": render_options("presenter", lightvae=True),
         "frames_5s": frame_count(5.0),
         "frames_10s": frame_count(10.0),
         "recommended_modal_burst": {"gpu": "RTX-PRO-6000", "cpu": 4, "memory_mib": 8192},
@@ -104,7 +104,7 @@ def _cmd_info(_: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="minimax-h3-blackwell",
-        description="PyTorch-less Blackwell (sm_120) CUDA inference engine for MiniMax-H3",
+        description="PyTorch-less RTX Blackwell (sm_120) CUDA inference engine for MiniMax-H3",
     )
     sub = p.add_subparsers(dest="command", required=True)
 
@@ -113,7 +113,7 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--cache-dir", default=os.environ.get("TELA_CACHE", "/cache"))
         sp.add_argument("--engine-bin", default=os.environ.get("TELA_BIN", "/opt/tela/bin/tela"))
 
-    p_srv = sub.add_parser("serve", help="Launch the native CUDA HTTP server with locked Mode B flags")
+    p_srv = sub.add_parser("serve", help="Launch the native CUDA HTTP server")
     add_common(p_srv)
     p_srv.add_argument("--partition", choices=("fl2va", "ref2va"), default="fl2va")
     p_srv.add_argument("--lightvae", action=argparse.BooleanOptionalAction, default=True)
@@ -152,7 +152,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_lv.add_argument("--no-swap-w1", action="store_true")
     p_lv.set_defaults(func=_cmd_convert_lightvae)
 
-    p_info = sub.add_parser("info", help="Show locked Mode B preset configuration")
+    p_info = sub.add_parser("info", help="Show default preset configuration")
     p_info.set_defaults(func=_cmd_info)
 
     return p

@@ -1,36 +1,71 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 178" width="896" height="178" role="img" aria-label="End-to-end zero-PyTorch pipeline supporting T2V, I2V/FL2VA, and Ref2VA lip-sync across RTX 5090 and RTX PRO 6000.">
-  <title>PyTorch-less Blackwell sm_120 MiniMax-H3 CUDA inference pipeline</title>
-  <defs></defs>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 306" width="896" height="306" role="img" aria-label="Official-style MiniMax-H3 omni architecture mapped onto CPU and RTX Blackwell sm_120 GPU with 32 GB RTX 5090 and 96 GB RTX PRO 6000 VRAM layouts.">
+  <title>MiniMax-H3 Omni-Modal pipeline on RTX Blackwell sm_120: CPU inputs, Qwen3-VL + Token Refiner, 33B Joint DiT loop, 12L LightVAE + BigVGAN, and FFmpeg mux</title>
+  <defs><marker id="arr-dark" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M1,1.5 L9,5 L1,8.5 Z" fill="#9198a1" /></marker></defs>
   <style>text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; } .mono { font-family: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace; }</style>
-  <rect x="0" y="20" width="140" height="96" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1" />
-  <text x="70.0" y="46" text-anchor="middle" font-size="12.5" font-weight="700" fill="#e6edf3">Host Container</text>
-  <text x="70.0" y="70" text-anchor="middle" font-size="11" fill="#9198a1">2–4 CPU · 4–8 GiB RAM</text>
-  <text x="70.0" y="90" text-anchor="middle" font-size="10" fill="#9198a1">Zero PyTorch · ~1.1 GB img</text>
-  <line x1="143" y1="68" x2="157" y2="68" stroke="#9198a1" stroke-width="1.5" />
-  <polygon points="157,64 161,68 157,72" fill="#9198a1" />
-  <rect x="162" y="20" width="165" height="96" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1" />
-  <text x="244.5" y="46" text-anchor="middle" font-size="12.5" font-weight="700" fill="#e6edf3">Qwen3-VL 32B</text>
-  <text x="244.5" y="70" text-anchor="middle" font-size="11" fill="#9198a1">INT8 ConvRot</text>
-  <text x="244.5" y="90" text-anchor="middle" font-size="10" fill="#9198a1">0.44 s prompt encode</text>
-  <line x1="330" y1="68" x2="344" y2="68" stroke="#9198a1" stroke-width="1.5" />
-  <polygon points="344,64 348,68 344,72" fill="#9198a1" />
-  <rect x="349" y="20" width="240" height="96" rx="10" fill="#142620" stroke="#3fb984" stroke-width="1.5" />
-  <text x="469.0" y="46" text-anchor="middle" font-size="12.5" font-weight="700" fill="#e6edf3">33B DiT (50 Blocks · Mode B)</text>
-  <text x="469.0" y="70" text-anchor="middle" font-size="11" fill="#3fb984">Radial Step-0 · Spark Reblock</text>
-  <text x="469.0" y="90" text-anchor="middle" font-size="10" fill="#9198a1">TaylorSeer 3-skip · Tile-INT8 · Graphs</text>
-  <line x1="592" y1="68" x2="606" y2="68" stroke="#9198a1" stroke-width="1.5" />
-  <polygon points="606,64 610,68 606,72" fill="#9198a1" />
-  <rect x="611" y="20" width="160" height="96" rx="10" fill="#142620" stroke="#3fb984" stroke-width="1.5" />
-  <text x="691.0" y="46" text-anchor="middle" font-size="12.5" font-weight="700" fill="#e6edf3">LightVAE-12L</text>
-  <text x="691.0" y="70" text-anchor="middle" font-size="11" fill="#3fb984">ConvRot-INT8 · 38.7 dB</text>
-  <text x="691.0" y="90" text-anchor="middle" font-size="10" fill="#9198a1">4-phase TileShare · 1.6 s</text>
-  <line x1="774" y1="68" x2="788" y2="68" stroke="#9198a1" stroke-width="1.5" />
-  <polygon points="788,64 792,68 788,72" fill="#9198a1" />
-  <rect x="793" y="20" width="103" height="96" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1" />
-  <text x="844.5" y="46" text-anchor="middle" font-size="12.5" font-weight="700" fill="#e6edf3">Output MP4</text>
-  <text x="844.5" y="70" text-anchor="middle" font-size="11" fill="#9198a1">T2V · I2V · Ref2VA</text>
-  <text x="844.5" y="90" text-anchor="middle" font-size="10" fill="#9198a1">1344×768 + 48 kHz</text>
-  <rect x="0" y="132" width="896" height="36" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1" />
-  <text x="14" y="154" font-size="11.5" font-weight="600" fill="#e6edf3">Blackwell sm_120 VRAM Fit:</text>
-  <text x="200" y="154" font-size="11.5" fill="#9198a1">RTX 5090 (32 GB): 27.5 GiB single model (0 stream) · RTX PRO 6000 (96 GB): 50.8 GiB dual-model co-resident (0 ms swap)</text>
+  <rect x="142" y="14" width="606" height="202" rx="10" fill="#122021" stroke="#245d48" stroke-width="1.3" />
+  <text x="155" y="34" font-size="11.5" font-weight="800" fill="#3fb984" letter-spacing="0.7">GPU · RTX BLACKWELL (sm_120a · 0-PTX)</text>
+  <text x="2" y="56" font-size="11.5" font-weight="800" fill="#9198a1" letter-spacing="0.7">CPU · 4–8 GiB</text>
+  <text x="768" y="56" font-size="11.5" font-weight="800" fill="#9198a1" letter-spacing="0.7">CPU</text>
+  <rect x="0" y="66" width="122" height="108" rx="7" fill="#161b22" stroke="#484f58" stroke-width="1.2" />
+  <text x="61" y="92" text-anchor="middle" font-size="12.5" font-weight="700" fill="#e6edf3">Inputs</text>
+  <text x="61" y="112" text-anchor="middle" font-size="10.8" fill="#9198a1">Text prompt</text>
+  <text x="61" y="128" text-anchor="middle" font-size="10.8" fill="#9198a1">Ref / 1st frame</text>
+  <text x="61" y="144" text-anchor="middle" font-size="10.8" fill="#9198a1">48 kHz audio</text>
+  <text x="61" y="162" text-anchor="middle" font-size="9.5" fill="#3fb984">T2V · I2V · Ref2VA</text>
+  <rect x="156" y="62" width="144" height="62" rx="6" fill="#161b22" stroke="#484f58" stroke-width="1.2" />
+  <text x="228" y="83" text-anchor="middle" font-size="12" font-weight="700" fill="#e6edf3">Qwen3-VL 32B</text>
+  <text x="228" y="99" text-anchor="middle" font-size="10.2" fill="#9198a1">INT8 · Layer 50 states</text>
+  <text x="228" y="114" text-anchor="middle" font-size="10" fill="#3fb984">→ Token Refiner (0.44 s)</text>
+  <rect x="156" y="136" width="144" height="64" rx="6" fill="#161b22" stroke="#484f58" stroke-width="1.2" />
+  <text x="228" y="157" text-anchor="middle" font-size="12" font-weight="700" fill="#e6edf3">Media Encoders</text>
+  <text x="228" y="173" text-anchor="middle" font-size="10.2" fill="#9198a1">H3 Video VAE (24 ch)</text>
+  <text x="228" y="188" text-anchor="middle" font-size="10.2" fill="#9198a1">Audio VAE (32 ch) · once</text>
+  <rect x="324" y="82" width="148" height="100" rx="6" fill="#35a877" />
+  <text x="398" y="104" text-anchor="middle" font-size="13" font-weight="800" fill="#0d1117">33B Omni DiT</text>
+  <text x="398" y="121" text-anchor="middle" font-size="10.5" font-weight="600" fill="#0d1117" opacity="0.93">50 joint blocks · MM-RoPE</text>
+  <text x="398" y="137" text-anchor="middle" font-size="10.2" font-weight="500" fill="#0d1117" opacity="0.90">Radial Step-0 + Spark</text>
+  <text x="398" y="153" text-anchor="middle" font-size="10.2" font-weight="500" fill="#0d1117" opacity="0.90">Tile-INT8 SwiGLU</text>
+  <text x="398" y="169" text-anchor="middle" font-size="10.2" font-weight="500" fill="#0d1117" opacity="0.90">VRAM CUDA Graphs</text>
+  <rect x="490" y="82" width="96" height="100" rx="6" fill="#35a877" />
+  <text x="538" y="107" text-anchor="middle" font-size="12" font-weight="800" fill="#0d1117">Flow</text>
+  <text x="538" y="123" text-anchor="middle" font-size="12" font-weight="800" fill="#0d1117">Solver</text>
+  <text x="538" y="143" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0d1117" opacity="0.92">Euler +</text>
+  <text x="538" y="158" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0d1117" opacity="0.92">TaylorSeer</text>
+  <text x="538" y="173" text-anchor="middle" font-size="9.5" font-weight="500" fill="#0d1117" opacity="0.88">5+3 steps</text>
+  <path d="M538,80 L538,63 Q538,55 530,55 L406,55 Q398,55 398,63 L398,78" fill="none" stroke="#9198a1" stroke-width="1.6" marker-end="url(#arr-dark)" />
+  <text x="468" y="48" text-anchor="middle" font-size="10.8" font-weight="700" fill="#9198a1">8-step denoising loop</text>
+  <rect x="608" y="62" width="126" height="62" rx="6" fill="#c4922a" />
+  <text x="671" y="83" text-anchor="middle" font-size="12" font-weight="800" fill="#0d1117">12L LightVAE</text>
+  <text x="671" y="99" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0d1117" opacity="0.92">ConvRot-INT8 · 1.5 s</text>
+  <text x="671" y="114" text-anchor="middle" font-size="9.8" font-weight="500" fill="#0d1117" opacity="0.88">4-phase TileShare</text>
+  <rect x="608" y="136" width="126" height="64" rx="6" fill="#c4922a" />
+  <text x="671" y="157" text-anchor="middle" font-size="12" font-weight="800" fill="#0d1117">Audio Decoder</text>
+  <text x="671" y="173" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0d1117" opacity="0.92">Audio VAE + BigVGAN</text>
+  <text x="671" y="188" text-anchor="middle" font-size="9.8" font-weight="500" fill="#0d1117" opacity="0.88">Synced stereo / 48 kHz</text>
+  <rect x="766" y="66" width="130" height="108" rx="7" fill="#161b22" stroke="#484f58" stroke-width="1.2" />
+  <text x="831" y="98" text-anchor="middle" font-size="12.5" font-weight="700" fill="#e6edf3">FFmpeg Mux</text>
+  <text x="831" y="118" text-anchor="middle" font-size="10.8" fill="#9198a1">1344×768 24 fps</text>
+  <text x="831" y="134" text-anchor="middle" font-size="10.8" fill="#9198a1">H.264 + AAC</text>
+  <text x="831" y="152" text-anchor="middle" font-size="10.5" font-weight="600" fill="#3fb984">→ Output MP4</text>
+  <path d="M122,93 L152,93" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr-dark)" />
+  <path d="M122,155 L152,155" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr-dark)" />
+  <path d="M300,93 L312,93 L312,118 L320,118" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr-dark)" />
+  <path d="M300,168 L312,168 L312,146 L320,146" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr-dark)" />
+  <path d="M472,132 L486,132" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr-dark)" />
+  <path d="M586,118 L596,118 L596,93 L604,93" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr-dark)" />
+  <path d="M586,146 L596,146 L596,168 L604,168" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr-dark)" />
+  <path d="M734,93 L750,93 L750,108 L762,108" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr-dark)" />
+  <path d="M734,168 L750,168 L750,136 L762,136" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr-dark)" />
+  <rect x="0" y="232" width="896" height="68" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1" />
+  <text x="14" y="253" font-size="11.5" font-weight="700" fill="#e6edf3">RTX Blackwell (sm_120) VRAM Layout — Zero PyTorch, Zero Block Streaming:</text>
+  <text x="14" y="274" font-size="10.5" font-weight="600" fill="#9198a1">RTX 5090 (32 GiB)</text>
+  <rect x="150" y="264" width="260" height="12" rx="4" fill="#30363d" />
+  <rect x="150" y="264" width="223" height="12" rx="4" fill="#4c9aff" />
+  <text x="156" y="273.5" font-size="9" font-weight="700" fill="#ffffff">Single model: 27.5 / 32 GiB (50/50 resident)</text>
+  <text x="436" y="274" font-size="10.5" font-weight="600" fill="#e6edf3">RTX PRO 6000 (96 GiB)</text>
+  <rect x="594" y="264" width="288" height="12" rx="4" fill="#30363d" />
+  <rect x="594" y="264" width="150" height="12" rx="4" fill="#3fb984" />
+  <text x="600" y="273.5" font-size="9" font-weight="700" fill="#ffffff">FL2VA + Ref2VA: 50.8 GiB</text>
+  <text x="750" y="273.5" font-size="9" font-weight="600" fill="#9198a1">47 GiB free (0 ms swap)</text>
+  <text x="14" y="292" font-size="9.8" fill="#9198a1">Host container RAM: only 4 GiB required (vs 64–128 GiB on PyTorch/vLLM-Omni) · Cold boot: 6.9 s (4c/8G) · Image size: ~1.1 GB</text>
 </svg>

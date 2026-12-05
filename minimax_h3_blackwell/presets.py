@@ -1,4 +1,4 @@
-"""Locked Mode B inference presets and MiniMax-H3 schedule constants (8-bit INT8)."""
+"""Default MiniMax-H3 Blackwell inference preset and schedule constants (8-bit INT8)."""
 from __future__ import annotations
 
 import math
@@ -38,8 +38,8 @@ def frame_count(seconds: float, fps: int = DEFAULT_FPS) -> int:
 
 
 @dataclass(frozen=True)
-class ModeBPreset:
-    """Verified Mode B sparse-attention, TaylorSeer, and TileShare parameters."""
+class RenderPreset:
+    """Sparse-attention, TaylorSeer, and 4-phase TileShare parameters."""
 
     spark: str = "on"
     spark_warmup: float = 0.125
@@ -93,14 +93,14 @@ class ModeBPreset:
         return opts
 
 
-MODE_B = ModeBPreset()
+DEFAULT_PRESET = RenderPreset()
 
 
-def mode_b_options(
+def render_options(
     mode: RenderMode = "broll",
     *,
     lightvae: bool = True,
     checkpoint: str | None = None,
 ) -> list[str]:
-    """Return the locked Mode B options for a render mode."""
-    return MODE_B.request_options(mode=mode, lightvae=lightvae, checkpoint=checkpoint)
+    """Return the default inference options for a render mode."""
+    return DEFAULT_PRESET.request_options(mode=mode, lightvae=lightvae, checkpoint=checkpoint)

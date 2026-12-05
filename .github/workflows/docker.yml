@@ -2,15 +2,6 @@ name: Publish Docker image to GHCR
 
 on:
   workflow_dispatch:
-    inputs:
-      cuda_arch:
-        description: "CUDA architectures (CMake CMAKE_CUDA_ARCHITECTURES)"
-        required: false
-        default: "120a-real"
-      tag:
-        description: "Primary arch tag (e.g. sm120, sm89, multi)"
-        required: false
-        default: "sm120"
   release:
     types: [published]
 
@@ -50,20 +41,20 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
-            type=raw,value=${{ inputs.tag || 'sm120' }},enable=true
-            type=raw,value=latest,enable=${{ (inputs.tag || 'sm120') == 'sm120' }}
+            type=raw,value=sm120,enable=true
+            type=raw,value=latest,enable=true
             type=semver,pattern={{version}}
             type=sha,prefix=sha-
 
-      - name: Build and push CUDA image (${{ inputs.cuda_arch || '120a-real' }})
+      - name: Build and push Blackwell sm_120a image
         uses: docker/build-push-action@v6
         with:
           context: .
           push: true
           platforms: linux/amd64
           build-args: |
-            CUDA_ARCH=${{ inputs.cuda_arch || '120a-real' }}
+            CUDA_ARCH=120a-real
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=${{ inputs.tag || 'sm120' }}
-          cache-to: type=gha,mode=max,scope=${{ inputs.tag || 'sm120' }}
+          cache-from: type=gha,scope=sm120
+          cache-to: type=gha,mode=max,scope=sm120
