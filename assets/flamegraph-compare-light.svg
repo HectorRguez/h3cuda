@@ -1,86 +1,60 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 408" width="896" height="408" role="img" aria-label="Proportional RTX PRO 6000 Blackwell CUPTI flame graph showing DiT GEMM, SwiGLU, Spark/Dense attention, quantization, and 1.5s LightVAE-12L.">
-  <title>Measured CUPTI GPU flame graph on NVIDIA RTX PRO 6000 Blackwell for 10s T2V/FL2VA and Ref2VA</title>
-  <defs></defs>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 276" width="896" height="276" role="img" aria-label="Proportional RTX PRO 6000 Blackwell CUPTI GPU flame graph comparing T2V before and after kernel fusion and 12-layer LightVAE.">
+  <title>Measured CUPTI GPU flame graph on NVIDIA RTX PRO 6000 Blackwell for 10s T2V</title>
   <style>text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; } .mono { font-family: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace; }</style>
-  <text x="0" y="13" font-size="10.5" font-weight="600" fill="#59636e">CUPTI HARDWARE GPU FLAME GRAPH ON RTX PRO 6000 BLACKWELL (0 s → 46 s, 10s 1344×768)</text>
-  <line x1="0.0" y1="22" x2="0.0" y2="376" stroke="#d0d7de" stroke-width="0.9" stroke-dasharray="2,3" />
-  <text x="0.0" y="394" text-anchor="start" class="mono" font-size="10" fill="#59636e">0 s</text>
-  <line x1="194.8" y1="22" x2="194.8" y2="376" stroke="#d0d7de" stroke-width="0.9" stroke-dasharray="2,3" />
-  <text x="194.8" y="394" text-anchor="middle" class="mono" font-size="10" fill="#59636e">10 s</text>
-  <line x1="389.6" y1="22" x2="389.6" y2="376" stroke="#d0d7de" stroke-width="0.9" stroke-dasharray="2,3" />
-  <text x="389.6" y="394" text-anchor="middle" class="mono" font-size="10" fill="#59636e">20 s</text>
-  <line x1="584.3" y1="22" x2="584.3" y2="376" stroke="#d0d7de" stroke-width="0.9" stroke-dasharray="2,3" />
-  <text x="584.3" y="394" text-anchor="middle" class="mono" font-size="10" fill="#59636e">30 s</text>
-  <line x1="779.1" y1="22" x2="779.1" y2="376" stroke="#d0d7de" stroke-width="0.9" stroke-dasharray="2,3" />
-  <text x="779.1" y="394" text-anchor="middle" class="mono" font-size="10" fill="#59636e">40 s</text>
-  <line x1="896.0" y1="22" x2="896.0" y2="376" stroke="#d0d7de" stroke-width="0.9" stroke-dasharray="2,3" />
-  <text x="896.0" y="394" text-anchor="end" class="mono" font-size="10" fill="#59636e">46 s</text>
-  <text x="0" y="40" font-size="12" font-weight="700" fill="#1f2328">1 · T2V / FL2VA 10s — Pre-Fusion sm_120 + 36L ViT3D VAE</text>
-  <text x="896" y="40" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#59636e">39.39 s GPU</text>
-  <rect x="0.0" y="48" width="765.7" height="22" rx="3" fill="#8c959f" />
-  <text x="5.0" y="62.5" font-size="10" font-weight="600" fill="#ffffff">T2V / FL2VA 10s · Pre-Fusion sm_120 + 36L VAE — 39.39 s GPU</text>
-  <rect x="0.0" y="72" width="407.0" height="22" rx="3" fill="#0969da" />
-  <text x="5.0" y="86.5" font-size="10" font-weight="600" fill="#ffffff">DiT GEMM + SwiGLU (20.97 s)</text>
-  <rect x="408.5" y="72" width="268.9" height="22" rx="3" fill="#cf222e" />
-  <text x="413.5" y="86.5" font-size="10" font-weight="600" fill="#ffffff">DiT Attention (13.88 s)</text>
-  <rect x="678.8" y="72" width="86.7" height="22" rx="3" fill="#8250df" />
-  <text x="683.8" y="86.5" font-size="10" font-weight="600" fill="#ffffff">Quant + Spar…</text>
-  <rect x="0.0" y="96" width="244.7" height="22" rx="3" fill="#0969da" />
-  <text x="5.0" y="110.5" font-size="10" font-weight="600" fill="#ffffff">CUTLASS GEMM 12.64 s</text>
-  <rect x="246.2" y="96" width="160.8" height="22" rx="3" fill="#1b7c83" />
-  <text x="251.2" y="110.5" font-size="10" font-weight="600" fill="#ffffff">dual_swiglu 8.33 s</text>
-  <rect x="408.5" y="96" width="134.1" height="22" rx="3" fill="#bc4c00" />
-  <text x="413.5" y="110.5" font-size="10" font-weight="600" fill="#ffffff">exact_sparse 6.96 s</text>
-  <rect x="544.0" y="96" width="119.1" height="22" rx="3" fill="#cf222e" />
-  <text x="549.0" y="110.5" font-size="10" font-weight="600" fill="#ffffff">attend_dense 6.19…</text>
-  <rect x="664.6" y="96" width="12.7" height="22" rx="3" fill="#9a6700" />
-  <rect x="678.8" y="96" width="35.3" height="22" rx="3" fill="#8250df" />
-  <rect x="715.6" y="96" width="49.9" height="22" rx="3" fill="#7b52c7" />
-  <text x="720.6" y="110.5" font-size="10" font-weight="600" fill="#ffffff">aux 2.…</text>
-  <text x="0" y="158" font-size="12" font-weight="700" fill="#1f2328">2 · T2V / FL2VA 10s — Final sm_120a (Tile-INT8 SwiGLU + Spark CUDA Graphs + 12L LightVAE)</text>
-  <text x="896" y="158" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#59636e">35.15 s GPU</text>
-  <rect x="0.0" y="166" width="683.2" height="22" rx="3" fill="#1a7f37" />
-  <text x="5.0" y="180.5" font-size="10" font-weight="600" fill="#ffffff">T2V / FL2VA 10s · Final sm_120a 0-PTX + Tile-INT8 + 12L LightVAE — 35.15 s GPU (-4.24 s)</text>
-  <rect x="0.0" y="190" width="345.6" height="22" rx="3" fill="#0969da" />
+  <text x="0" y="13" font-size="10.5" font-weight="600" fill="#59636e">CUPTI HARDWARE GPU FLAME GRAPH ON RTX PRO 6000 BLACKWELL (0 s → 40 s, 10s 1344×768 T2V)</text>
+  <line x1="0.0" y1="22" x2="0.0" y2="246" stroke="#d0d7de" stroke-width="0.9" stroke-dasharray="2,3" />
+  <text x="0.0" y="264" text-anchor="start" class="mono" font-size="10" fill="#59636e">0 s</text>
+  <line x1="224.0" y1="22" x2="224.0" y2="246" stroke="#d0d7de" stroke-width="0.9" stroke-dasharray="2,3" />
+  <text x="224.0" y="264" text-anchor="middle" class="mono" font-size="10" fill="#59636e">10 s</text>
+  <line x1="448.0" y1="22" x2="448.0" y2="246" stroke="#d0d7de" stroke-width="0.9" stroke-dasharray="2,3" />
+  <text x="448.0" y="264" text-anchor="middle" class="mono" font-size="10" fill="#59636e">20 s</text>
+  <line x1="672.0" y1="22" x2="672.0" y2="246" stroke="#d0d7de" stroke-width="0.9" stroke-dasharray="2,3" />
+  <text x="672.0" y="264" text-anchor="middle" class="mono" font-size="10" fill="#59636e">30 s</text>
+  <line x1="896.0" y1="22" x2="896.0" y2="246" stroke="#d0d7de" stroke-width="0.9" stroke-dasharray="2,3" />
+  <text x="896.0" y="264" text-anchor="end" class="mono" font-size="10" fill="#59636e">40 s</text>
+  <text x="0" y="42" font-size="12" font-weight="700" fill="#1f2328">1 · Pre-Fusion sm_120 + 36L ViT3D VAE</text>
+  <rect x="0.0" y="50" width="882.3" height="22" rx="3" fill="#6e7781" />
+  <text x="5.0" y="64.5" font-size="10" font-weight="600" fill="#ffffff">T2V 10s · Pre-Fusion sm_120 + 36L VAE — 39.39 s GPU</text>
+  <rect x="0.0" y="74" width="468.2" height="22" rx="3" fill="#0969da" />
+  <text x="5.0" y="88.5" font-size="10" font-weight="600" fill="#ffffff">DiT GEMM + SwiGLU (20.97 s)</text>
+  <rect x="469.7" y="74" width="309.4" height="22" rx="3" fill="#cf222e" />
+  <text x="474.7" y="88.5" font-size="10" font-weight="600" fill="#ffffff">DiT Attention (13.88 s)</text>
+  <rect x="780.6" y="74" width="100.2" height="22" rx="3" fill="#8250df" />
+  <text x="785.6" y="88.5" font-size="10" font-weight="600" fill="#ffffff">Quant + Aux</text>
+  <rect x="0.0" y="98" width="281.6" height="22" rx="3" fill="#0969da" />
+  <text x="5.0" y="112.5" font-size="10" font-weight="600" fill="#ffffff">CUTLASS GEMM 12.64 s</text>
+  <rect x="283.1" y="98" width="185.1" height="22" rx="3" fill="#0e7c86" />
+  <text x="288.1" y="112.5" font-size="10" font-weight="600" fill="#ffffff">dual_swiglu 8.33 s</text>
+  <rect x="469.7" y="98" width="154.4" height="22" rx="3" fill="#bc4c00" />
+  <text x="474.7" y="112.5" font-size="10" font-weight="600" fill="#ffffff">exact_sparse 6.96 s</text>
+  <rect x="625.6" y="98" width="137.2" height="22" rx="3" fill="#cf222e" />
+  <text x="630.6" y="112.5" font-size="10" font-weight="600" fill="#ffffff">attend_dense 6.19 s</text>
+  <rect x="764.3" y="98" width="14.9" height="22" rx="3" fill="#9a6700" />
+  <rect x="780.7" y="98" width="40.8" height="22" rx="3" fill="#8250df" />
+  <text x="785.7" y="112.5" font-size="10" font-weight="600" fill="#ffffff">quant</text>
+  <rect x="823.0" y="98" width="57.9" height="22" rx="3" fill="#6639ba" />
+  <text x="828.0" y="112.5" font-size="10" font-weight="600" fill="#ffffff">aux</text>
+  <text x="0" y="158" font-size="12" font-weight="700" fill="#1f2328">2 · Final sm_120a (Tile-INT8 SwiGLU + Spark CUDA Graphs + 12L LightVAE)</text>
+  <rect x="0.0" y="166" width="787.4" height="22" rx="3" fill="#1a7f37" />
+  <text x="5.0" y="180.5" font-size="10" font-weight="600" fill="#ffffff">T2V 10s · Final sm_120a 0-PTX + Tile-INT8 + 12L LightVAE — 35.15 s GPU (-4.24 s)</text>
+  <rect x="0.0" y="190" width="397.7" height="22" rx="3" fill="#0969da" />
   <text x="5.0" y="204.5" font-size="10" font-weight="600" fill="#ffffff">DiT GEMM + SwiGLU (17.82 s)</text>
-  <rect x="347.1" y="190" width="246.8" height="22" rx="3" fill="#cf222e" />
-  <text x="352.1" y="204.5" font-size="10" font-weight="600" fill="#ffffff">DiT Attention (12.75 s)</text>
-  <rect x="595.5" y="190" width="57.9" height="22" rx="3" fill="#8250df" />
-  <text x="600.5" y="204.5" font-size="10" font-weight="600" fill="#ffffff">Quant/A…</text>
-  <rect x="654.9" y="190" width="27.5" height="22" rx="3" fill="#1a7f37" />
-  <rect x="0.0" y="214" width="208.5" height="22" rx="3" fill="#0969da" />
+  <rect x="399.2" y="190" width="284.1" height="22" rx="3" fill="#cf222e" />
+  <text x="404.2" y="204.5" font-size="10" font-weight="600" fill="#ffffff">DiT Attention (12.75 s)</text>
+  <rect x="684.8" y="190" width="67.7" height="22" rx="3" fill="#8250df" />
+  <text x="689.8" y="204.5" font-size="10" font-weight="600" fill="#ffffff">Quant/Aux</text>
+  <rect x="754.0" y="190" width="31.9" height="22" rx="3" fill="#1a7f37" />
+  <rect x="0.0" y="214" width="240.0" height="22" rx="3" fill="#0969da" />
   <text x="5.0" y="228.5" font-size="10" font-weight="600" fill="#ffffff">CUTLASS GEMM 10.78 s</text>
-  <rect x="210.0" y="214" width="135.6" height="22" rx="3" fill="#1b7c83" />
-  <text x="215.0" y="228.5" font-size="10" font-weight="600" fill="#ffffff">swiglu_q 7.04 s</text>
-  <rect x="347.1" y="214" width="128.0" height="22" rx="3" fill="#bc4c00" />
-  <text x="352.1" y="228.5" font-size="10" font-weight="600" fill="#ffffff">exact_sparse 6.65 s</text>
-  <rect x="476.6" y="214" width="104.5" height="22" rx="3" fill="#cf222e" />
-  <text x="481.6" y="228.5" font-size="10" font-weight="600" fill="#ffffff">attend_dense 5.…</text>
-  <rect x="582.6" y="214" width="11.4" height="22" rx="3" fill="#9a6700" />
-  <rect x="595.5" y="214" width="21.3" height="22" rx="3" fill="#8250df" />
-  <rect x="618.2" y="214" width="35.1" height="22" rx="3" fill="#7b52c7" />
-  <rect x="654.9" y="214" width="27.5" height="22" rx="3" fill="#1a7f37" />
-  <text x="0" y="276" font-size="12" font-weight="700" fill="#1f2328">3 · Ref2VA Lip-Sync 10s — Final sm_120a (48 kHz synced audio + 12L LightVAE)</text>
-  <text x="896" y="276" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#59636e">40.22 s GPU</text>
-  <rect x="0.0" y="284" width="781.9" height="22" rx="3" fill="#1a7f37" />
-  <text x="5.0" y="298.5" font-size="10" font-weight="600" fill="#ffffff">Ref2VA Lip-Sync 10s · Final sm_120a 0-PTX + Tile-INT8 + 12L LightVAE — 40.22 s GPU (-4.73 s vs 44.95 s)</text>
-  <rect x="0.0" y="308" width="358.8" height="22" rx="3" fill="#0969da" />
-  <text x="5.0" y="322.5" font-size="10" font-weight="600" fill="#ffffff">DiT GEMM + SwiGLU (18.50 s)</text>
-  <rect x="360.3" y="308" width="323.4" height="22" rx="3" fill="#cf222e" />
-  <text x="365.3" y="322.5" font-size="10" font-weight="600" fill="#ffffff">DiT Attention (16.68 s)</text>
-  <rect x="685.2" y="308" width="60.8" height="22" rx="3" fill="#8250df" />
-  <text x="690.2" y="322.5" font-size="10" font-weight="600" fill="#ffffff">Quant/A…</text>
-  <rect x="747.6" y="308" width="27.7" height="22" rx="3" fill="#1a7f37" />
-  <rect x="0.0" y="332" width="217.2" height="22" rx="3" fill="#0969da" />
-  <text x="5.0" y="346.5" font-size="10" font-weight="600" fill="#ffffff">CUTLASS GEMM 11.23 s</text>
-  <rect x="218.7" y="332" width="140.1" height="22" rx="3" fill="#1b7c83" />
-  <text x="223.7" y="346.5" font-size="10" font-weight="600" fill="#ffffff">swiglu_q 7.27 s</text>
-  <rect x="360.3" y="332" width="169.3" height="22" rx="3" fill="#bc4c00" />
-  <text x="365.3" y="346.5" font-size="10" font-weight="600" fill="#ffffff">exact_sparse 8.77 s</text>
-  <rect x="531.2" y="332" width="122.0" height="22" rx="3" fill="#cf222e" />
-  <text x="536.2" y="346.5" font-size="10" font-weight="600" fill="#ffffff">attend_dense 6.34…</text>
-  <rect x="654.7" y="332" width="29.1" height="22" rx="3" fill="#9a6700" />
-  <rect x="685.2" y="332" width="22.3" height="22" rx="3" fill="#8250df" />
-  <rect x="709.0" y="332" width="37.1" height="22" rx="3" fill="#7b52c7" />
-  <rect x="747.6" y="332" width="27.7" height="22" rx="3" fill="#1a7f37" />
+  <rect x="241.5" y="214" width="156.2" height="22" rx="3" fill="#0e7c86" />
+  <text x="246.5" y="228.5" font-size="10" font-weight="600" fill="#ffffff">swiglu_q 7.04 s</text>
+  <rect x="399.2" y="214" width="147.5" height="22" rx="3" fill="#bc4c00" />
+  <text x="404.2" y="228.5" font-size="10" font-weight="600" fill="#ffffff">exact_sparse 6.65 s</text>
+  <rect x="548.2" y="214" width="120.4" height="22" rx="3" fill="#cf222e" />
+  <text x="553.2" y="228.5" font-size="10" font-weight="600" fill="#ffffff">attend_dense 5.44 s</text>
+  <rect x="670.1" y="214" width="13.3" height="22" rx="3" fill="#9a6700" />
+  <rect x="684.9" y="214" width="24.7" height="22" rx="3" fill="#8250df" />
+  <rect x="711.1" y="214" width="41.5" height="22" rx="3" fill="#6639ba" />
+  <text x="716.1" y="228.5" font-size="10" font-weight="600" fill="#ffffff">aux</text>
+  <rect x="754.1" y="214" width="31.9" height="22" rx="3" fill="#1a7f37" />
 </svg>

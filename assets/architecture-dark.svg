@@ -15,7 +15,7 @@
   <rect x="156" y="62" width="144" height="62" rx="6" fill="#161b22" stroke="#484f58" stroke-width="1.2" />
   <text x="228" y="83" text-anchor="middle" font-size="12" font-weight="700" fill="#e6edf3">Qwen3-VL 32B</text>
   <text x="228" y="99" text-anchor="middle" font-size="10.2" fill="#9198a1">INT8 · Layer 50 states</text>
-  <text x="228" y="114" text-anchor="middle" font-size="10" fill="#3fb984">→ Token Refiner (0.44 s)</text>
+  <text x="228" y="114" text-anchor="middle" font-size="10" fill="#3fb984">→ Token Refiner</text>
   <rect x="156" y="136" width="144" height="64" rx="6" fill="#161b22" stroke="#484f58" stroke-width="1.2" />
   <text x="228" y="157" text-anchor="middle" font-size="12" font-weight="700" fill="#e6edf3">Media Encoders</text>
   <text x="228" y="173" text-anchor="middle" font-size="10.2" fill="#9198a1">H3 Video VAE (24 ch)</text>
@@ -36,7 +36,7 @@
   <text x="468" y="48" text-anchor="middle" font-size="10.8" font-weight="700" fill="#9198a1">8-step denoising loop</text>
   <rect x="608" y="62" width="126" height="62" rx="6" fill="#c4922a" />
   <text x="671" y="83" text-anchor="middle" font-size="12" font-weight="800" fill="#0d1117">12L LightVAE</text>
-  <text x="671" y="99" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0d1117" opacity="0.92">ConvRot-INT8 · 1.5 s</text>
+  <text x="671" y="99" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0d1117" opacity="0.92">ConvRot-INT8</text>
   <text x="671" y="114" text-anchor="middle" font-size="9.8" font-weight="500" fill="#0d1117" opacity="0.88">4-phase TileShare</text>
   <rect x="608" y="136" width="126" height="64" rx="6" fill="#c4922a" />
   <text x="671" y="157" text-anchor="middle" font-size="12" font-weight="800" fill="#0d1117">Audio Decoder</text>

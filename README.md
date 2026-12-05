@@ -20,101 +20,60 @@ The goal of this project is faster-than-B200 throughput with fast cold boots, ta
 
 - [1. Architecture](#1-architecture)
 - [2. Why Stock `tela` Trails B200](#2-why-stock-tela-trails-b200)
-- [3. Denoising Schedule and Decoder](#3-denoising-schedule-and-decoder)
+- [3. Schedule and Decoder](#3-schedule-and-decoder)
 - [4. Blackwell Kernel Optimizations](#4-blackwell-kernel-optimizations)
-- [5. Evaluation and Cost](#5-evaluation-and-cost)
-- [6. Reproducibility](#6-reproducibility) · [Samples](#samples) · [License](#license)
+- [5. Cost Comparison](#5-cost-comparison)
+- [Quickstart](#quickstart) · [Samples](#samples) · [License](#license)
 
 ## 1. Architecture
 
-MiniMax-H3 models joint video and audio generation through a single unified pipeline across Text-to-Video (`T2V`), First-Frame-to-Video (`I2V`/`FL2VA`), and Reference-to-Video lip-sync (`Ref2VA`). As illustrated in Figure 2, prompts are encoded once by a 32B Qwen3-VL backbone at layer 50 and projected by a Token Refiner, while reference frames and audio guides pass through the video and audio VAE encoders. A 50-block, 33B joint Omni DiT then denoises concatenated video and audio latents over an 8-step flow-matching schedule before decoding through a 12-layer video LightVAE and an Audio VAE with BigVGAN.
+MiniMax-H3 models joint video and audio generation through a single unified pipeline across Text-to-Video (`T2V`), First-Frame-to-Video (`I2V`/`FL2VA`), and Reference-to-Video lip-sync (`Ref2VA`). As illustrated in Figure 2, prompts are encoded once by a 32B Qwen3-VL backbone at layer 50 and projected by a Token Refiner, while reference frames and audio guides pass through the video and audio VAE encoders. A 50-block, 33B joint Omni DiT then denoises concatenated video and audio latents over an 8-step schedule before decoding through a 12-layer video LightVAE and an Audio VAE with BigVGAN.
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.svg?v=4" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/architecture-light.svg?v=4" />
-    <img alt="Figure 2: MiniMax-H3 Omni pipeline mapped to CPU and RTX Blackwell GPU." src="assets/architecture-light.svg?v=4" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.svg?v=5" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/architecture-light.svg?v=5" />
+    <img alt="Figure 2: MiniMax-H3 Omni pipeline mapped to CPU and RTX Blackwell GPU." src="assets/architecture-light.svg?v=5" width="100%" />
   </picture>
 </p>
 
 <sub>Figure 2: End-to-end execution across host CPU and RTX Blackwell (`sm_120a`) GPU.</sub>
 
-Built on the C++20/CUDA runtime from [sfumato-ai/tela](https://github.com/sfumato-ai/tela), the container omits PyTorch, Triton, and Python ML dependencies entirely. The image (`~1.1 GB`) consists of one native `sm_120a` binary, `libcudart` and `libcublasLt`, `ffmpeg`, and a thin Python HTTP/CLI wrapper. Model weights mount at `/models` and stream directly into VRAM without allocating a Python host heap, allowing the full stack to run inside `4 GiB` of host RAM. On an RTX PRO 6000 (96 GB), a single task partition occupies `27.5 GiB` of VRAM, so both `FL2VA` and `Ref2VA` remain co-resident in `50.8 GiB` with zero switching latency.
-
 ## 2. Why Stock `tela` Trails B200
 
-To isolate where time is lost, we benchmarked unmodified `sfumato-ai/tela` on an RTX PRO 6000 using its recommended fast configuration (default Spark attention at 20% top-k, 8-step LightX2V v1.1 LoRA, built-in 36-layer ViT3D VAE, standard build). Although cold boot drops from `154.6 s` on B200 `vLLM-Omni` to `16.6 s`, warm generation for a 10 s clip takes `88.0 s` (`98.9 s` on `Ref2VA`), compared to `61.9 s` (`65.5 s`) on B200.
+We benchmarked unmodified [sfumato-ai/tela](https://github.com/sfumato-ai/tela) on an RTX PRO 6000 using its recommended fast configuration (default Spark attention at 20% top-k, 8-step LightX2V v1.1 LoRA, built-in 36-layer VAE, standard build). Although cold boot drops from `154.6 s` on B200 `vLLM-Omni` to `16.6 s`, a 10 s clip still takes `88.0 s` warm (`98.9 s` on `Ref2VA`) versus `61.9 s` (`65.5 s`) on B200 for three reasons:
 
-Three orthogonal bottlenecks account for this gap:
+- **Redundant denoising and attention work:** Stock `tela` evaluates all 8 DiT steps (2 full dense warmup steps + 6 sparse steps), recomputing sparse attention maps and copying them over PCIe on every step without CUDA Graphs.
+- **Heavy 36-layer video decoder:** Stock `tela` decodes through all 36 ViT3D VAE layers and lacks support for the standard 12-layer LightVAE decoder.
+- **Unfused kernels and cold-start JIT:** Runtime LoRA math, unfused intermediate memory writes, and virtual PTX compilation add extra GPU overhead on every step plus a `+10 s` JIT stall on the first cold job.
 
-| Bottleneck | Stock `tela` behavior | Measured impact (10 s clip) |
-|---|---|---|
-| Denoising & attention schedule | 2 dense warmup steps + 6 uncached Spark 20% steps; per-step reblock copies over PCIe without CUDA Graphs | `80.7 s` DiT compute (`T2V`) |
-| Video VAE depth | Full 36-layer ViT3D decode; no support for dynamic 12-layer LightVAE decoders or seam-free tile sharing | `5.9 s` video decode |
-| Non-MMA kernels & JIT | Runtime LoRA folding, BF16 SwiGLU intermediate buffers, shared-memory ConvRot staging, and virtual PTX JIT | `4.2–4.7 s` extra GPU time; `+10.0 s` cold Job-1 JIT |
+## 3. Schedule and Decoder
 
-Each optimization in Sections 3 and 4 directly targets one of these three axes while holding 8-bit (`INT8`) DiT weights and the 8-step LightX2V v1.1 time grid fixed.
+Three schedule and decoder changes address the first two bottlenecks while keeping the exact same 8-bit (`INT8`) DiT weights and 8-step LightX2V v1.1 schedule:
 
-## 3. Denoising Schedule and Decoder
-
-Figure 3 compares the stock execution schedule against the optimized schedule on the same 8-step LightX2V v1.1 knots.
-
-<p>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/denoising-timeline-dark.svg?v=5" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/denoising-timeline-light.svg?v=5" />
-    <img alt="Figure 3: 8-step denoising schedule comparing stock tela against minimax-h3-blackwell." src="assets/denoising-timeline-light.svg?v=5" width="100%" />
-  </picture>
-</p>
-
-<sub>Figure 3: Step-level execution schedule for stock `tela` versus `minimax-h3-blackwell`.</sub>
-
-### 3.1 Pre-Folded Weights and Attention Reuse
-
-We fold the 8-step LightX2V v1.1 Turbo LoRA offline once into the INT8 checkpoint rather than applying LoRA branches at runtime, eliminating both per-layer LoRA arithmetic and cold-start adapter loading.
-
-On Step 0, we replace full dense self-attention with spatiotemporal radial sparsity restricted strictly to video-to-video blocks, keeping text conditioning and audio-to-video cross-attention dense so prompt adherence and lip-sync remain intact. On Step 1, we compute the Spark sparse block table once and taper top-k sparsity from `12%` to `8%`. Because block routing stabilizes after Step 1, we reuse the same block table across Steps 2, 4, and 7 directly from VRAM, eliminating repeated reblocking and enabling CUDA Graph capture on all three reused steps.
-
-### 3.2 Second-Order Velocity Extrapolation
-
-Full 8-step evaluation recomputes closely correlated velocity fields across adjacent mid-trajectory steps. We apply second-order TaylorSeer extrapolation to skip 3 of the 8 DiT evaluations (Steps 3, 5, and 6), reducing computed DiT passes from 8 to 5. On `Ref2VA`, combining block reuse with TaylorSeer preserves reference geometry and lip articulation (`35.5–38.3 dB` PSNR and `0.970–0.981` SSIM against 2-skip evaluation), whereas 4-step distillation degrades facial structure (Section 5.3).
-
-### 3.3 Seam-Free 12-Layer LightVAE
-
-The 12-layer LightVAE decoder is widely adopted as the standard production decoder (including on `vLLM-Omni`), but stock `tela` assumes a fixed 36-layer ViT3D topology. We add dynamic layer-count support and a pure-NumPy ConvRot-256 INT8 converter (`38.7 dB` PSNR and `0.975` SSIM against the 36-layer decoder), bringing 10 s video decode down from `5.86 s` to `1.49 s` GPU time.
-
-Standard TileShare further reduces VAE attention cost, but fixed Voronoi tile ownership across layers produces a faint vertical seam at `x = 672` even at `47.0 dB` PSNR. Rotating tile ownership across four alternating phases every layer eliminates the seam completely at zero runtime overhead.
+- **Offline LoRA folding and attention reuse:** We merge the 8-step LoRA into the weights ahead of time, removing adapter math at runtime and speeding up cold boot. On Step 0, we keep text and audio attention full while sparsifying video-only attention; on Step 1, we compute the sparse attention map once (tapering from `12%` to `8%`) and reuse it directly from GPU memory across Steps 2, 4, and 7 inside CUDA Graphs.
+- **Skipping redundant denoising steps:** Because adjacent middle steps change very slowly, we estimate 3 of the 8 steps (Steps 3, 5, and 6) from prior velocities instead of running the full DiT — reducing full model evaluations from 8 to 5 while preserving lip-sync and facial structure (`35.5–38.3 dB` PSNR).
+- **Seam-free 12-layer LightVAE:** Adding support for the standard 12-layer LightVAE decoder (converted to INT8) cuts 10 s video decoding from `5.9 s` to `1.5 s`. Rotating tile boundaries across layers eliminates the vertical seam left by fixed tiling at zero extra runtime cost (`38.7 dB` PSNR vs. the 36-layer decoder).
 
 ## 4. Blackwell Kernel Optimizations
 
-Every backend change was guided by hardware CUPTI concurrent-kernel traces collected directly on RTX PRO 6000 (`sm_120a`). Figure 4 shows the proportional GPU time breakdown on a shared `0–46 s` axis before and after our kernel patch (`cpp/optimize.patch`) and 12-layer LightVAE integration.
+Hardware CUPTI traces on RTX PRO 6000 (`sm_120a`) showed that the remaining non-GEMM overhead came from intermediate activation writes, quantization staging, and host-device copies. Figure 3 compares the GPU kernel breakdown for a 10 s `T2V` clip before and after our kernel patch (`cpp/optimize.patch`) and 12-layer LightVAE integration.
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/flamegraph-compare-dark.svg?v=3" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/flamegraph-compare-light.svg?v=3" />
-    <img alt="Figure 4: Proportional CUPTI hardware GPU flame graph on RTX PRO 6000 Blackwell." src="assets/flamegraph-compare-light.svg?v=3" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/flamegraph-compare-dark.svg?v=4" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/flamegraph-compare-light.svg?v=4" />
+    <img alt="Figure 3: Proportional CUPTI hardware GPU flame graph on RTX PRO 6000 Blackwell for 10s T2V." src="assets/flamegraph-compare-light.svg?v=4" width="100%" />
   </picture>
 </p>
 
-<sub>Figure 4: Hardware CUPTI GPU kernel breakdown on RTX PRO 6000 for 10 s `1344×768` clips. Interactive trace archived in [rtx6000_flamegraph_evolution.html](assets/flamegraphs/rtx6000_flamegraph_evolution.html).</sub>
+<sub>Figure 3: Hardware CUPTI GPU kernel breakdown on RTX PRO 6000 for a 10 s `1344×768` `T2V` clip. Interactive trace archived in [rtx6000_flamegraph_evolution.html](assets/flamegraphs/rtx6000_flamegraph_evolution.html).</sub>
 
-Four kernel and compilation changes account for the `-4.24 s` (`T2V`) and `-4.73 s` (`Ref2VA`) reduction in GPU execution time and the elimination of cold-start JIT stalls:
+To remove these bottlenecks, we fuse SwiGLU activation with INT8 quantization directly in registers (cutting intermediate activation memory traffic nearly in half), move quantization rotations into warp shuffles instead of shared memory, keep reused sparse attention tables in VRAM so Steps 2, 4, and 7 replay as CUDA Graphs, and compile native `120a-real` binaries without virtual PTX while persisting the CUDA cache. Together, these changes shave **`4.24 s`** of GPU time off every 10 s clip and eliminate the `+10–11 s` first-job JIT stall, bringing cold boot down to `6.9 s`.
 
-- **Fused Tile-INT8 SwiGLU bridge:** Rather than writing BF16 SwiGLU activations to global memory and re-reading them for INT8 quantization, each 16-thread half-warp reduces its 128-column tile in registers via warp shuffles and emits packed INT8 values plus one FP32 scale (`1.03 B/element`). Intermediate activation DRAM traffic drops by `48.4%`, reducing `dual_swiglu` from `8.33 s` to `7.04 s` and `quant_norm` from `1.89 s` to `1.17 s` on 10 s `T2V`.
-- **Warp-shuffle ConvRot-256:** Replacing shared-memory staging with register warp shuffles and fast float-to-INT8 conversion removes staging overhead across both DiT and VAE quantization kernels.
-- **VRAM-resident block caches and Spark CUDA Graphs:** Keeping reused block tables resident in VRAM whenever at least `4 GiB` of headroom is available cuts host-device copy time by `47.5%` (`T2V`) to `56.0%` (`Ref2VA`) and allows Steps 2, 4, and 7 to execute as captured CUDA Graphs. In addition, double-buffering the sparse attention summary loop keeps shared memory at `33.8 KB` (`2 CTAs/SM`), hiding summary latency without sacrificing occupancy.
-- **Native `120a-real` compilation:** Compiling native Blackwell SASS without virtual PTX and persisting `CUDA_CACHE_PATH` removes the `+10–11 s` one-time JIT stall on the first cold job, lowering cold boot to `6.9 s` (`4c/8G`) and cold Job-1 latency on 5 s clips from `29.6 s` to `18.4 s`.
+## 5. Cost Comparison
 
-## 5. Evaluation and Cost
-
-### 5.1 Experimental Setup
-
-All self-hosted measurements use identical prompts, seeds, `1344×768` 24 fps resolution (`243` frames = 10 s), 8-bit weights, 8-step LightX2V v1.1, and 48 kHz forced audio on `Ref2VA`. Both `minimax-h3-blackwell` and `vLLM-Omni` use the 12-layer LightVAE decoder; stock `tela` runs its built-in 36-layer decoder because it does not support dynamic 12-layer checkpoints.
-
-### 5.2 Cost Comparison
-
-Table 1 reports our worst-case workload — a 10 s `Ref2VA` lip-sync clip with synchronized 48 kHz audio — against stock `tela`, `vLLM-Omni` on B200, and published pay-as-you-go hosted API endpoints at `768p`. On `T2V`, `minimax-h3-blackwell` runs `12%` faster (`37.2 s`, `$0.036` per 10 s clip).
+Table 1 compares our worst-case task — a **10 s `1344×768` `Ref2VA` lip-sync clip** with synchronized 48 kHz audio (8-bit weights, 8-step LightX2V v1.1, standard 12-layer LightVAE; `T2V` runs `12%` faster at `37.2 s` / `$0.036`) — against stock `tela`, B200 `vLLM-Omni`, and published pay-as-you-go hosted API rates at `768p`.
 
 | Setup (`1344×768`, 10 s clip) | 10 s Time | $/sec of video | $/10 s clip | Relative cost |
 |---|---:|---:|---:|---:|
@@ -125,26 +84,9 @@ Table 1 reports our worst-case workload — a 10 s `Ref2VA` lip-sync clip with s
 | Hosted **MiniMax H3** (`fal.ai`) | — | `$0.0600` | `$0.600` | `14.5×` |
 | Hosted **MiniMax H3** (`OpenRouter` / MiniMax API) | — | `$0.0800` | `$0.800` | `19.4×` |
 
-<sub>Table 1: Worst-case (`Ref2VA`) self-hosted cost using on-demand Modal all-in hourly rates (`$3.52/hr` RTX PRO 6000 `2c/4G`, `$3.64/hr` stock `tela` `4c/8G`, `$8.38/hr` B200 `8c/64G`) versus published pay-as-you-go `768p` hosted API output rates, excluding extra reference-input surcharges.</sub>
+<sub>Table 1: Worst-case (`Ref2VA`) self-hosted cost using on-demand Modal all-in hourly rates (`$3.52/hr` RTX PRO 6000 `2c/4G`, `$3.64/hr` stock `tela` `4c/8G`, `$8.38/hr` B200 `8c/64G`; stock `tela` runs its built-in 36-layer VAE) versus published pay-as-you-go `768p` hosted API output rates, excluding extra reference-input surcharges.</sub>
 
-### 5.3 Variations and Negative Results
-
-Each optimization was retained only when same-GPU A/B evaluation showed a net speedup with unchanged 8-bit visual fidelity. Table 2 summarizes the principal variations we evaluated and discarded.
-
-| Variation | Observed effect on RTX PRO 6000 | Reason discarded |
-|---|---|---|
-| 4-bit DiT (`NVFP4` / `NVFP4A8`) | Baked `NVFP4` saved `3.3 s` (`37.2 → 33.9 s`); runtime `:branch` LoRA (`44.9–59.2 s`) was slower than INT8 | Camera zoom/framing drift on `Ref2VA` (`17.4 dB` PSNR); keeping one canonical 8-bit tier preserves framing |
-| 4-step Turbo (`v1.3` / `v1.0`) | Saved `~5 s` (auto-disables TaylorSeer below 5 steps, so 4 vs. 5 DiT passes) | Facial geometry distortion, ~15° jaw skew, and reference breakdown (`13.96 dB` PSNR) |
-| 3-stage `exact_sparse_kernel` | Increased shared memory from `33.8 KB` to `50.7 KB` | Cut occupancy from `2` to `1 CTA/SM`, regressing sparse attention throughput |
-| Fixed TileShare / early start layers | Matched runtime speed of 4-phase TileShare | Persistent vertical seam at `x = 672` (fixed) or facial seams when starting before layer 4 (12L) |
-| INT4 video VAE (`vae-video-dec=int4`) | Unsupported on Blackwell (`sm_120`) | `s4x4` MMA is absent on `sm_120`; 12-layer ConvRot-INT8 LightVAE is faster with zero cold quantize lag |
-| `8 CPU / 64 GiB` container sizing | Identical inference latency to `2c/4G` and `4c/8G` | Added `+$0.89/hr` of host billing over `2c/4G` (`+$0.13/hr`) without throughput gain |
-
-<sub>Table 2: Ablated variations measured on RTX PRO 6000 and excluded from the default engine configuration.</sub>
-
-## 6. Reproducibility
-
-### Quickstart
+## Quickstart
 
 Pull the prebuilt Blackwell `sm_120a` image from GHCR and mount a persistent `/models` volume:
 
@@ -200,9 +142,9 @@ Outputs rendered on RTX PRO 6000 Blackwell (`sm_120a`, 8-bit INT8, 12-layer Ligh
 | ![10s T2V preview](assets/samples/broll_preview.webp) | ![10s lip-sync Ref2VA preview](assets/samples/presenter_preview.webp) |
 | [Full 1344×768 MP4 (3.4 MB)](assets/samples/broll_10s_rtx6000_int8_lightvae12.mp4) · [Contact sheet](assets/samples/rtx6000_fl2va_10s_contact_sheet.png) | [Full 1344×768 MP4 + 48 kHz audio (4.2 MB)](assets/samples/presenter_10s_rtx6000_int8_lightvae12.mp4) · [Contact sheet](assets/samples/rtx6000_ref2va_10s_contact_sheet.png) |
 
-Figure 5 shows native 100%-zoom `280×280` crops from frame 120 across the 36-layer baseline, optimized 36-layer INT8, and optimized 12-layer LightVAE (`38.72 dB` PSNR / `0.9753` SSIM VAE parity, zero tile seams).
+Figure 4 shows native 100%-zoom `280×280` crops from frame 120 across the 36-layer baseline, optimized 36-layer INT8, and optimized 12-layer LightVAE (`38.72 dB` PSNR / `0.9753` SSIM VAE parity, zero tile seams).
 
-![Figure 5: 100%-zoom INT8 visual parity crops](assets/samples/rtx6000_100pct_detail_crops.png)
+![Figure 4: 100%-zoom INT8 visual parity crops](assets/samples/rtx6000_100pct_detail_crops.png)
 
 ## License
 
