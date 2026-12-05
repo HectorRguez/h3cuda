@@ -13,8 +13,9 @@ def test_frame_count_matches_h3_latent_grid():
 
 def test_knots_count():
     knots = [float(x) for x in KNOTS_8STEP_SHIFT6.split(",")]
-    assert len(knots) == 8
+    assert len(knots) == 9
     assert knots[0] == 1.0
+    assert knots[-1] == 0.0
     assert knots == sorted(knots, reverse=True)
 
 

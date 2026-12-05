@@ -12,11 +12,8 @@ DEFAULT_WIDTH = 1344
 DEFAULT_HEIGHT = 768
 DEFAULT_FPS = 24
 
-# Exact 8-step LightX2V v1.1 Turbo knot schedule (shift=6/3, cfg=1.0, Euler).
-KNOTS_8STEP_SHIFT6 = (
-    "1.0,0.9765423834323883,0.9462666511535645,0.9056666493415833,"
-    "0.848292887210846,0.7606341242790222,0.6089079976081848,0.25818008184432983"
-)
+# Exact 8-step LightX2V v1.1 Turbo knot schedule (9 sigma knots from 1.0 -> 0.0, shift=6/3, cfg=1.0, Euler).
+KNOTS_8STEP_SHIFT6 = "1.0,0.976744,0.947368,0.909091,0.857143,0.782609,0.666667,0.461538,0.0"
 
 # Canonical relative filenames inside the mounted models directory (/models).
 DEFAULT_CHECKPOINTS: dict[Partition, str] = {

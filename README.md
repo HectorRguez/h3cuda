@@ -126,12 +126,28 @@ with H3Server(ServerConfig(
 
 ## Samples
 
-Outputs rendered on RTX PRO 6000 Blackwell (`sm_120a`, 8-bit INT8, full 36-layer Video VAE, `1344×768`, 24 fps):
+Side-by-side outputs (`1344×768`, 24 fps, identical prompts and reference inputs) comparing **B200 `vLLM-Omni`** against **RTX PRO 6000 `minimax-h3-blackwell`** (8-bit INT8, full 36-layer Video VAE):
 
-| 10 s Text-to-Video (`39.8 s` · `$0.039`) | 10 s Lip-Sync Reference-to-Video (`45.0 s` · `$0.044`) |
+### 10 s Text-to-Video (B-Roll)
+
+| B200 · `vLLM-Omni` (`61.9 s` · `$0.144`) | RTX PRO 6000 · `minimax-h3-blackwell` (`39.8 s` · `$0.039`) |
 |---|---|
-| ![10s T2V preview](assets/samples/broll_preview.webp) | ![10s lip-sync Ref2VA preview](assets/samples/presenter_preview.webp) |
-| [Full 1344×768 MP4 (3.9 MB)](assets/samples/broll_10s_rtx6000_int8.mp4) | [Full 1344×768 MP4 + 48 kHz audio (4.9 MB)](assets/samples/presenter_10s_rtx6000_int8.mp4) |
+| ![B200 10s T2V preview](assets/samples/broll_b200_preview.webp) | ![RTX PRO 6000 10s T2V preview](assets/samples/broll_rtx6000_preview.webp) |
+| [Full 1344×768 MP4 (12.2 MB)](assets/samples/broll_10s_b200_vllm_omni.mp4) | [Full 1344×768 MP4 (3.9 MB)](assets/samples/broll_10s_rtx6000_int8.mp4) |
+
+### 5 s Image-to-Video (Animated Diagram · Text Preservation)
+
+| B200 · `vLLM-Omni` (`35.6 s` · `$0.083`) | RTX PRO 6000 · `minimax-h3-blackwell` (`22.1 s` · `$0.022`) |
+|---|---|
+| ![B200 5s diagram preview](assets/samples/diagram_b200_preview.webp) | ![RTX PRO 6000 5s diagram preview](assets/samples/diagram_rtx6000_preview.webp) |
+| [Full 1344×768 MP4 (5.1 MB)](assets/samples/diagram_5s_b200_vllm_omni.mp4) | [Full 1344×768 MP4 (0.7 MB)](assets/samples/diagram_5s_rtx6000_int8.mp4) |
+
+### 10 s Reference-to-Video (English Forced-Audio Lip-Sync)
+
+| B200 · `vLLM-Omni` (`65.5 s` · `$0.152`) | RTX PRO 6000 · `minimax-h3-blackwell` (`45.0 s` · `$0.044`) |
+|---|---|
+| ![B200 10s English Ref2VA preview](assets/samples/presenter_en_b200_preview.webp) | ![RTX PRO 6000 10s English Ref2VA preview](assets/samples/presenter_en_rtx6000_preview.webp) |
+| [Full 1344×768 MP4 + English audio (6.8 MB)](assets/samples/presenter_en_10s_b200_vllm_omni.mp4) | [Full 1344×768 MP4 + 48 kHz English audio (3.5 MB)](assets/samples/presenter_en_10s_rtx6000_int8.mp4) |
 
 Figure 4 shows native 100%-zoom `280×280` crops from frame 120 comparing the unoptimized 36-layer INT8 baseline against our optimized engine on the identical 36-layer Video VAE (zero tile seams).
 
