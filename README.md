@@ -2,9 +2,9 @@
 
 Serving MiniMax-H3 on `vLLM-Omni` needs an NVIDIA B200 (`150 GiB` VRAM, `20+ GB` PyTorch image) and takes **155 s** to cold-boot. Bare-metal C++20/CUDA inference via [sfumato-ai/tela](https://github.com/sfumato-ai/tela) eliminates the Python ML stack and boots in seconds, enabling aggressive scale-down serving, though out of the box it is still slower than B200.
 
-The goal of this project is faster-than-B200 throughput with a 7-second cold boot at nearly **4× lower cost per clip**, targeting the **Blackwell `sm_120` GPU generation** (RTX PRO 6000, RTX 5090, RTX PRO 5000/4500, RTX 5080) across **every MiniMax-H3 task**. It includes Text-to-Video (`T2V`), Image/First-Frame-to-Video (`I2V`/`FL2VA`), and Reference-to-Video (`Ref2VA`).
+The goal of this project is faster-than-B200 throughput with a 7-second cold boot at nearly **4× lower cost per clip**, targeting the **RTX Blackwell (`sm_120`)** architecture across **every MiniMax-H3 task**. It includes Text-to-Video (`T2V`), Image/First-Frame-to-Video (`I2V`/`FL2VA`), and Reference-to-Video (`Ref2VA`).
 
-We ship one stripped C++20/CUDA binary (`120a-real` zero-PTX) in a **~1.1 GB** PyTorch-less runtime image. On an NVIDIA RTX PRO 6000 Blackwell (`$3.52/hr` with `2 CPU / 4 GiB RAM`), it boots in **6.9 s** (`4c/8G`), renders a 10 s `1344×768` clip in **37.2 s** warm (**`$0.036`**) and **44.1 s** cold (**`$0.045`**) — **1.66× faster warm, 4.91× faster cold, and 3.96×–11.2× cheaper** than B200 `vLLM-Omni` (`$8.38/hr`).
+We ship one stripped C++20/CUDA binary (`120a-real` zero-PTX) in a **~1.1 GB** PyTorch-less runtime image. On an NVIDIA RTX PRO 6000 Blackwell (`$3.52/hr` with `2 CPU / 4 GiB RAM`), it boots in **6.9 s** (`4c/8G`), renders a 10 s `1344×768` clip in **37.2 s** warm (**`$0.036`**) and **44.1 s** cold (**`$0.045`**) — **1.66× faster warm, 4.91× faster cold, 3.96×–11.2× cheaper** than B200 `vLLM-Omni` (`$8.38/hr`), and **11×–22× cheaper** than hosted MiniMax H3 / H3 Turbo APIs on fal.ai and OpenRouter.
 
 <p>
   <picture>
@@ -18,30 +18,25 @@ We ship one stripped C++20/CUDA binary (`120a-real` zero-PTX) in a **~1.1 GB** P
 
 ## Contents
 
-- [1. MiniMax-H3 architecture and Blackwell `sm_120` fit](#1-minimax-h3-architecture-and-blackwell-sm_120-fit)
+- [1. MiniMax-H3 architecture](#1-minimax-h3-architecture)
 - [2. Why stock `tela` is slow out of the box — and how we fix it](#2-why-stock-tela-is-slow-out-of-the-box--and-how-we-fix-it)
 - [3. Kernel fusion and CUPTI flame-graph profile](#3-kernel-fusion-and-cupti-flame-graph-profile)
-- [4. Cold start, scaling curves, and container sizing](#4-cold-start-scaling-curves-and-container-sizing)
-- [5. Summary](#5-summary)
+- [4. Summary and hosted API cost comparison](#4-summary-and-hosted-api-cost-comparison)
 - [Quickstart](#quickstart) · [Python API](#python-api) · [Samples](#samples) · [Tried and dropped](#tried-and-dropped) · [License](#license)
 
-## 1. MiniMax-H3 architecture and Blackwell `sm_120` fit
+## 1. MiniMax-H3 architecture
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.svg?v=3" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/architecture-light.svg?v=3" />
-    <img alt="MiniMax-H3 Omni architecture mapped to CPU and RTX Blackwell GPU: CPU prompt/media ingest, Qwen3-VL 32B INT8 Layer-50 text encoder and refiner, 33B 50-block Omni DiT in an 8-step Flow Solver loop (5 computed steps + 3 TaylorSeer extrapolations), 12-layer ConvRot-INT8 LightVAE with 4-phase TileShare, Audio VAE + BigVGAN, and CPU FFmpeg muxing." src="assets/architecture-light.svg?v=3" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.svg?v=4" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/architecture-light.svg?v=4" />
+    <img alt="MiniMax-H3 Omni architecture mapped to CPU and RTX Blackwell GPU: CPU prompt/media ingest, Qwen3-VL 32B INT8 Layer-50 text encoder and refiner, 33B 50-block Omni DiT in an 8-step Flow Solver loop (5 computed steps + 3 TaylorSeer extrapolations), 12-layer ConvRot-INT8 LightVAE with 4-phase TileShare, Audio VAE + BigVGAN, and CPU FFmpeg muxing." src="assets/architecture-light.svg?v=4" width="100%" />
   </picture>
 </p>
 
-Built on the open C++20/CUDA runtime from [sfumato-ai/tela](https://github.com/sfumato-ai/tela), the container ships zero Python ML frameworks — no PyTorch, no Triton, no vLLM — just one native `sm_120a` CUDA binary, `libcudart` + `libcublasLt`, `ffmpeg`, and a thin Python CLI/HTTP orchestrator (`minimax-h3-blackwell`). Weights mount at `/models` and stream directly into GPU VRAM without passing through a Python host heap.
+Built on the open C++20/CUDA runtime from [sfumato-ai/tela](https://github.com/sfumato-ai/tela), the container ships zero Python ML frameworks — no PyTorch, no Triton, no vLLM — just one native `sm_120a` CUDA binary, `libcudart` + `libcublasLt`, `ffmpeg`, and a thin Python CLI/HTTP orchestrator (`minimax-h3-blackwell`). Weights mount at `/models` and stream directly into GPU VRAM with only `4 GiB` of host RAM.
 
-Every MiniMax-H3 modality (`T2V`, `I2V`/`FL2VA`, `Ref2VA` audio+video lip-sync) shares the same 50-block 33B Omni DiT, Qwen3-VL 32B Layer-50 encoder, and ViT3D/LightVAE decoder, so one `120a-real` binary accelerates all of them across the RTX Blackwell generation:
-
-- **RTX PRO 6000 Blackwell (96 GB, 600 W):** A single partition uses `27.5 GiB` VRAM; **both `FL2VA` and `Ref2VA` stay co-resident in `50.8 / 97.9 GiB` VRAM** for `0 ms` task switching.
-- **RTX 5090 (32 GB, 575 W):** Fits the entire `27.5 GiB` 8-bit pipeline `50/50` resident with zero block streaming (`~41–45 s` per 10 s clip).
-- **RTX PRO 5000 / 4500 & RTX 5080 (16–48 GB):** Automatic hugepage block streaming handles 16–24 GB Blackwell cards out of the box using the exact same `sm_120a` binary.
+Every MiniMax-H3 task (`T2V`, `I2V`/`FL2VA`, `Ref2VA` audio+video lip-sync) runs through the same 50-block 33B Omni DiT, Qwen3-VL 32B Layer-50 encoder, and ViT3D/LightVAE decoder. On an RTX PRO 6000 Blackwell (96 GB), a single partition uses `27.5 GiB` VRAM, so both `FL2VA` and `Ref2VA` stay co-resident in `50.8 / 97.9 GiB` VRAM for `0 ms` task switching.
 
 ## 2. Why stock `tela` is slow out of the box — and how we fix it
 
@@ -50,13 +45,13 @@ Running stock `sfumato-ai/tela` unmodified on an RTX PRO 6000 (`4c/8G`, `$3.64/h
 1. **8 full DiT evaluations with uncached attention (`dit 80.7 s` Spark / `138.2 s` Dense):** Stock `tela` runs 2 full dense warmup steps plus 6 Spark 20% sparse steps, recomputing block tables and copying reblock buffers across PCIe every step without CUDA Graph capture.
 2. **Full 36-layer ViT3D VAE decode (`5.86 s` per 10 s clip):** Stock `tela` decodes every video latent through all 36 ViT3D layers with no TileShare reuse and no dynamic layer support for distilled 12-layer LightVAE decoders.
 3. **Runtime LoRA application & un-fused BF16 intermediates:** Applying the 8-step Turbo LoRA at runtime adds per-layer compute and slows cold boot, while BF16 SwiGLU intermediate buffers and shared-memory ConvRot staging burn `4.2–4.7 s` of extra non-MMA kernel time on RTX PRO 6000.
-4. **Virtual PTX JIT on every cold container (`+10–11 s` on Job 1):** Compiling virtual PTX architectures stalls the very first render (`44.0 s` vs `34.0 s` warm on a 5 s stock `tela` clip).
+4. **Virtual PTX JIT on every cold container (`+10–11 s` on Job 1):** Compiling virtual PTX architectures stalls the very first render (`44.0 s` vs `34.0 s` warm on a 5 s stock `tela` clip). Compiling native `120a-real` SASS (zero PTX) and persisting `CUDA_CACHE_PATH` eliminates the JIT stall completely (`6.88 s` boot, `18.43 s` cold Job 1).
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/denoising-timeline-dark.svg?v=3" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/denoising-timeline-light.svg?v=3" />
-    <img alt="8-step denoising timeline comparing stock tela (8 full steps and 36-layer VAE, 88.0s Spark / 145.1s Dense) against minimax-h3-blackwell (Radial Step-0, 1 Spark reblock, 3 VRAM-cached CUDA Graph replays, 3 TaylorSeer extrapolations, and 4-phase alternating TileShare 12-layer LightVAE, 37.2s)." src="assets/denoising-timeline-light.svg?v=3" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/denoising-timeline-dark.svg?v=4" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/denoising-timeline-light.svg?v=4" />
+    <img alt="8-step denoising timeline comparing stock tela (8 full steps and 36-layer VAE) against minimax-h3-blackwell (Radial Step-0, 1 Spark reblock, 3 CUDA Graph replays, 3 TaylorSeer skips, and 12-layer LightVAE, 2.36x faster vs stock Spark)." src="assets/denoising-timeline-light.svg?v=4" width="100%" />
   </picture>
 </p>
 
@@ -65,7 +60,7 @@ Four changes replace the stock schedule while keeping identical 8-bit (`INT8`) D
 - **Pre-folded 8-step v1.1 INT8 weights:** Fold the Turbo LoRA offline once (`--lora none` at runtime), removing runtime LoRA overhead and accelerating cold boot.
 - **Radial Step-0 (`--radial-warmup 4`) + tapered Spark (`0.12 → 0.08`) + `--reblock-reuse-all on`:** Applies spatiotemporal radial sparsity only to video↔video blocks on Step 0 (keeping audio↔video cross-sync and text conditioning 100% dense), builds the Spark block table once on Step 1, and replays it from VRAM across Steps 2, 4, and 7 inside CUDA Graphs.
 - **2nd-order TaylorSeer (`--step-cache taylor --taylor-skips 3`; `reuse+taylor --reuse-blocks 45` on `Ref2VA`):** Smoothly extrapolates latent velocity across 3 of the 8 steps (`35.5–38.3 dB` PSNR / `0.970–0.981` SSIM vs 2-skip), preserving lip-sync where 4-step distillation degrades.
-- **4-phase alternating TileShare + 12-layer ConvRot-INT8 LightVAE:** Standard fixed TileShare leaves a faint vertical seam at `x = 672` (even at `47.0 dB` PSNR) from fixed Voronoi tile ownership across layers. Rotating tile ownership across 4 alternating phases eliminates the seam **100% at `0.00 ms` extra cost**. Paired with dynamic `num_layers` support and our pure-NumPy ConvRot-256 INT8 converter for the 12-layer LightVAE decoder (`0.993–1.000` weight alignment, **`38.7 dB` PSNR / `0.975` SSIM** vs the 36-layer decoder), 10 s VAE decode drops **`3.9×`** (`5.86 → 1.49 s` GPU on RTX PRO 6000) with zero seams at `--vae-tileshare 4`.
+- **4-phase alternating TileShare + 12-layer ConvRot-INT8 LightVAE:** Rotating Voronoi tile ownership across 4 alternating phases eliminates the vertical `x = 672` seam left by fixed TileShare at `0.00 ms` extra cost. Paired with dynamic `num_layers` support and our pure-NumPy ConvRot-256 INT8 converter for the 12-layer LightVAE decoder (`38.7 dB` PSNR / `0.975` SSIM vs the 36-layer decoder), 10 s VAE decode drops **`3.9×`** (`5.86 → 1.49 s` GPU) with zero seams at `--vae-tileshare 4`.
 
 ## 3. Kernel fusion and CUPTI flame-graph profile
 
@@ -88,28 +83,11 @@ Every kernel change was measured with zero-overhead `LD_PRELOAD` CUPTI `CUPTI_AC
 
 The full interactive RTX PRO 6000 CUPTI stage flame graph is archived in [assets/flamegraphs/rtx6000_flamegraph_evolution.html](assets/flamegraphs/rtx6000_flamegraph_evolution.html).
 
-## 4. Cold start, scaling curves, and container sizing
+## 4. Summary and hosted API cost comparison
 
-Warm-only microbenchmarks miss two production bottlenecks that dominate real serverless cost per clip:
+All self-hosted runs were measured with identical prompts, seeds, `1344×768` 24 fps resolution (`124 f` = 5 s, `243 f` = 10 s), and 48 kHz forced audio on `Ref2VA`, priced at all-in serverless rates (`GPU + CPU + RAM`: `$3.52–$3.64/hr` on RTX PRO 6000, `$8.38/hr` on B200):
 
-1. **Zero-PTX `120a-real` compilation + persisted `CUDA_CACHE_PATH` (`-11.2 s` cold Job-1 JIT eliminated):** A virtual `sm_120` build paid `+11.2 s` of one-time PTX JIT on the very first render (`29.6 s` vs `18.2 s` warm on 5 s clips). Compiling `-DCMAKE_CUDA_ARCHITECTURES=120a-real` (native SASS, zero PTX) and persisting `CUDA_CACHE_PATH` on the volume (`49/49` cache hits) cut cold boot to **`6.88 s`** (`4c/8G`) and cold Job 1 to **`18.43 s`** (`25.3 s` TTFC vs B200 `vLLM-Omni`'s `176.0 s`).
-2. **Host RAM & CPU billing (`-18%` to `-30%` all-in $/clip):** Because there is no Python/PyTorch host heap, the entire 33B DiT + 32B Qwen3-VL + VAE stack runs with **zero OOMs, `0/50` streamed blocks, and zero GPU slowdown in just `4 GiB` host RAM** (`2 CPU / 4 GiB RAM`). Trimming containers from `8c/64G` down to `2c/4G` (`$3.52/hr`) saves `$0.76/hr` of non-GPU billing; `4c/8G` (`$3.64/hr`, +3.6%) cuts cold boot in half (`6.88 s` vs `12.93 s`) for scale-to-zero bursts.
-
-<p>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/crossover-curves-dark.svg?v=3" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/crossover-curves-light.svg?v=3" />
-    <img alt="Cumulative wall time and cumulative all-in cost across 1 to 24 ten-second clips from cold start: RTX PRO 6000 minimax-h3-blackwell stays strictly faster and cheaper than both stock tela and B200 vLLM-Omni for every N." src="assets/crossover-curves-light.svg?v=3" width="100%" />
-  </picture>
-</p>
-
-Because `minimax-h3-blackwell` on RTX PRO 6000 beats B200 `vLLM-Omni` on **both** cold boot (`6.9 s` vs `154.6 s`) **and** warm per-clip throughput (`37.2 s` vs `61.9 s`), B200 never catches up at any batch size $N \in [1, \infty)$ — saving `$2.95` every 24 clips (`$0.90` vs `$3.85`). Two parallel RTX PRO 6000 workers double throughput (`7.6 min` for 24 clips vs `27.3 min` on B200) at **4.2× lower total cost**.
-
-## 5. Summary
-
-All runs measured with identical prompts, seeds, `1344×768` 24 fps resolution (`124 f` = 5 s, `243 f` = 10 s), and 48 kHz forced audio on `Ref2VA`, priced at all-in serverless rates (`GPU + CPU + RAM`: `$3.52–$3.64/hr` on RTX PRO 6000, `$8.38/hr` on B200):
-
-| Configuration (8-bit weights, 8-step v1.1) | All-In $/hr | Cold Boot | 5 s T2V | 10 s T2V | 5 s Ref2VA | 10 s Ref2VA | $/10 s T2V | 60 s Batch* | vs B200 (10 s) |
+| Self-hosted configuration (8-bit, 8-step v1.1) | All-In $/hr | Cold Boot | 5 s T2V | 10 s T2V | 5 s Ref2VA | 10 s Ref2VA | $/10 s T2V | 60 s Batch* | vs B200 (10 s) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---|
 | **RTX PRO 6000 · `minimax-h3-blackwell` + 12L (`2c/4G`)** | `$3.52` | **`6.88 s`**† | **`16.60 s`** | **`37.23 s`** | **`21.11 s`** | **`42.25 s`** | **`$0.0364`** | **`233.4 s` (`$0.228`)** | **`1.66×` faster · `3.96×` cheaper** |
 | **RTX PRO 6000 · `minimax-h3-blackwell` + 36L (`2c/4G`)** | `$3.52` | `6.88 s`† | `17.74 s` | `39.77 s` | `22.36 s` | `44.95 s` | `$0.0389` | `249.0 s` (`$0.243`) | `1.56×` faster · `3.70×` cheaper |
@@ -119,9 +97,24 @@ All runs measured with identical prompts, seeds, `1344×768` 24 fps resolution (
 
 <sub>*60 s Batch = 4×10 s T2V/FL2VA + 2×10 s Lip-Sync Ref2VA, warm steady state. †Boot shown at `4c/8G` (`$3.64/hr`, +3.6%); `2c/4G` boots in `12.93 s`. ‡Stock `tela` also incurs `+10.0 s` of PTX JIT on cold Job 1 (`114.6 s` / `$0.116` cold TTFC for 10 s Spark).</sub>
 
+### Cost vs. hosted MiniMax H3 APIs (`768p`)
+
+Comparing our on-demand self-hosted cost per generated video second (`1344×768`) against published pay-as-you-go hosted API rates for comparable MiniMax H3 endpoints:
+
+| Provider / Deployment (`768p`) | Cost / sec of video | Cost / 10 s clip | Relative cost |
+|---|---:|---:|---:|
+| **`minimax-h3-blackwell` (RTX PRO 6000, `$3.52/hr`, warm)** | **`$0.0036/s`** | **`$0.036`** | **`1.0×`** |
+| **`minimax-h3-blackwell` (RTX PRO 6000, `$3.64/hr`, cold boot + clip)** | **`$0.0045/s`** | **`$0.045`** | **`1.2×`** |
+| Self-hosted `vLLM-Omni` (B200, `$8.38/hr`, warm / cold) | `$0.0144/s` / `$0.0504/s` | `$0.144` / `$0.504` | `4.0×` / `13.9×` |
+| Hosted **MiniMax H3 Turbo** (`fal.ai`, 768p) | `$0.040/s` | `$0.40` | **`11.0×`** |
+| Hosted **MiniMax H3** (`fal.ai`, 768p) | `$0.060/s` | `$0.60` | **`16.5×`** |
+| Hosted **MiniMax H3** (`OpenRouter` / MiniMax API, 768p) | `$0.080/s` | `$0.80` | **`22.0×`** |
+
+<sub>Hosted API rates reflect published pay-as-you-go `768p` per-second output pricing on fal.ai (`$0.04/s` H3 Turbo, `$0.06/s` H3) and OpenRouter / MiniMax API (`$0.08/s` H3), excluding any additional reference-image or reference-video input surcharges.</sub>
+
 ## Quickstart
 
-Pull the prebuilt Blackwell `sm_120a` (RTX PRO 6000 / RTX 5090 / RTX PRO 5000 / RTX 5080) runtime image from GHCR and mount your models volume:
+Pull the prebuilt Blackwell `sm_120a` runtime image from GHCR and mount your models volume:
 
 ```bash
 # 1. Download base INT8 + Qwen3-VL + VAEs and pre-fold 8-step v1.1 LoRAs onto /models
