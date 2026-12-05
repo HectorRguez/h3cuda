@@ -1,10 +1,10 @@
 # minimax-h3-blackwell
 
-Serving MiniMax-H3 on `vLLM-Omni` needs an NVIDIA B200 (`150 GiB` VRAM, `20+ GB` PyTorch image) and takes **155 s** to cold-boot. 
+Serving MiniMax-H3 on `vLLM-Omni` needs an NVIDIA B200 (`150 GiB` VRAM, `20+ GB` PyTorch image) and takes **155 s** to cold-boot.
 
-Bare-metal C++20/CUDA inference via [sfumato-ai/tela](https://github.com/sfumato-ai/tela) eliminates the Python ML stack and boots in seconds, enabling aggressive scale-down serving. It targets an L40S, which is much slower than a B200, and thus, warm throughput is much worse.
+Bare-metal C++20/CUDA inference via [sfumato-ai/tela](https://github.com/sfumato-ai/tela) eliminates the Python ML stack and boots in seconds, enabling aggressive scale-down serving. Out of the box on an RTX PRO 6000, however, its warm throughput still trails B200.
 
-The goal of this project is faster-than-B200 throughput with fast cold boots at nearly, targeting a much cheaper **RTX Blackwell** GPU, an RTX 6000 PRO across **every MiniMax-H3 task**.
+The goal of this project is faster-than-B200 throughput with fast cold boots at nearly **4× lower cost** (and **10–19× cheaper** than hosted H3 APIs), targeting an **RTX PRO 6000 Blackwell** across **every MiniMax-H3 task**.
 
 <p>
   <picture>
@@ -14,7 +14,7 @@ The goal of this project is faster-than-B200 throughput with fast cold boots at 
   </picture>
 </p>
 
-<sub>10 s `1344×768` 24 fps clip </sub>
+<sub>10 s `1344×768` 24 fps clip</sub>
 
 ## Contents
 
