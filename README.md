@@ -8,9 +8,9 @@ We ship one stripped C++20/CUDA binary (`120a-real` zero-PTX) in a **~1.1 GB** P
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=4" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=4" />
-    <img alt="10s 1344x768 MiniMax-H3 warm and cold time-to-clip comparing B200 vLLM-Omni, RTX PRO 6000 stock tela (default Spark 0.20), and RTX PRO 6000 minimax-h3-blackwell" src="assets/gpu-benchmarks-light.svg?v=4" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=5" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=5" />
+    <img alt="10s 1344x768 MiniMax-H3 warm and cold time-to-clip comparing B200 vLLM-Omni, RTX PRO 6000 stock tela (default Spark 0.20), and RTX PRO 6000 minimax-h3-blackwell" src="assets/gpu-benchmarks-light.svg?v=5" width="100%" />
   </picture>
 </p>
 
@@ -49,9 +49,9 @@ As our baseline we benchmarked unmodified [sfumato-ai/tela](https://github.com/s
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/denoising-timeline-dark.svg?v=4" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/denoising-timeline-light.svg?v=4" />
-    <img alt="8-step denoising timeline comparing stock tela (8 full steps and 36-layer VAE) against minimax-h3-blackwell (Radial Step-0, 1 Spark reblock, 3 CUDA Graph replays, 3 TaylorSeer skips, and 12-layer LightVAE, 2.36x faster vs stock Spark)." src="assets/denoising-timeline-light.svg?v=4" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/denoising-timeline-dark.svg?v=5" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/denoising-timeline-light.svg?v=5" />
+    <img alt="8-step denoising timeline comparing stock tela (8 full steps and 36-layer VAE) against minimax-h3-blackwell (Radial Step-0, 1 Spark reblock, 3 CUDA Graph replays, 3 TaylorSeer skips, and 12-layer LightVAE, 2.36x faster vs stock tela)." src="assets/denoising-timeline-light.svg?v=5" width="100%" />
   </picture>
 </p>
 
@@ -85,16 +85,15 @@ The full interactive RTX PRO 6000 CUPTI stage flame graph is archived in [assets
 
 ## 4. Summary and hosted API cost comparison
 
-All self-hosted runs were measured with identical prompts, seeds, `1344×768` 24 fps resolution (`124 f` = 5 s, `243 f` = 10 s), and 48 kHz forced audio on `Ref2VA`, priced at all-in serverless rates (`GPU + CPU + RAM`: `$3.52–$3.64/hr` on RTX PRO 6000, `$8.38/hr` on B200):
+All self-hosted runs use identical prompts, seeds, `1344×768` 24 fps resolution (`243` frames = 10 s), 8-bit weights, 8-step LightX2V v1.1, and the standard 12-layer LightVAE decoder (stock `tela` runs its built-in 36-layer VAE since it does not support dynamic 12-layer decoders):
 
-| Self-hosted configuration (8-bit, 8-step v1.1) | All-In $/hr | Cold Boot | 5 s T2V | 10 s T2V | 5 s Ref2VA | 10 s Ref2VA | $/10 s T2V | 60 s Batch* | vs B200 (10 s) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| **RTX PRO 6000 · `minimax-h3-blackwell` + 12L (`2c/4G`)** | `$3.52` | **`6.88 s`**† | **`16.60 s`** | **`37.23 s`** | **`21.11 s`** | **`42.25 s`** | **`$0.0364`** | **`233.4 s` (`$0.228`)** | **`1.66×` faster · `3.96×` cheaper** |
-| **RTX PRO 6000 · `minimax-h3-blackwell` + 36L (`2c/4G`)** | `$3.52` | `6.88 s`† | `17.74 s` | `39.77 s` | `22.36 s` | `44.95 s` | `$0.0389` | `249.0 s` (`$0.243`) | `1.56×` faster · `3.70×` cheaper |
-| **RTX PRO 6000 · stock `tela` (`4c/8G`, default Spark 0.20)** | `$3.64` | `16.55 s`‡ | `34.00 s` | `88.00 s` | `46.29 s` | `98.85 s` | `$0.0890` | `549.7 s` (`$0.556`) | `0.70×` speed · `1.62×` cheaper |
-| **B200 · `vLLM-Omni` (`8c/64G`, FP8 + LightVAE)** | `$8.38` | `154.6 s` | `21.39 s` | `61.90 s` | `23.62 s` | `65.47 s` | `$0.1441` | `378.5 s` (`$0.883`) | `1.00×` baseline |
+| Setup | $/hr | Boot | 10 s T2V | 10 s Ref2VA | $/10 s T2V |
+|---|---:|---:|---:|---:|---:|
+| **RTX PRO 6000 · `minimax-h3-blackwell`** | `$3.52` | **`6.9 s`**† | **`37.2 s`** | **`42.3 s`** | **`$0.036`** |
+| **RTX PRO 6000 · stock `tela`** | `$3.64` | `16.6 s`‡ | `88.0 s` | `98.9 s` | `$0.089` |
+| **B200 · `vLLM-Omni`** | `$8.38` | `154.6 s` | `61.9 s` | `65.5 s` | `$0.144` |
 
-<sub>*60 s Batch = 4×10 s T2V/FL2VA + 2×10 s Lip-Sync Ref2VA, warm steady state. †Boot shown at `4c/8G` (`$3.64/hr`, +3.6%); `2c/4G` boots in `12.93 s`. ‡Stock `tela` also incurs `+10.0 s` of PTX JIT on cold Job 1 (`114.6 s` cold TTFC for 10 s).</sub>
+<sub>All-in serverless rates (`GPU + CPU + RAM`: `2c/4G` `$3.52/hr`, `4c/8G` `$3.64/hr`, `8c/64G` `$8.38/hr`). †Boot measured at `4c/8G` (`2c/4G` boots in `12.9 s`). ‡Stock `tela` also pays `+10.0 s` PTX JIT on cold Job 1 (`114.6 s` cold TTFC).</sub>
 
 ### Cost vs. hosted MiniMax H3 APIs (`768p`)
 
