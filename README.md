@@ -21,7 +21,7 @@ We ship one stripped C++20/CUDA binary (`120a-real` zero-PTX) in a **~1.1 GB** P
 - [1. MiniMax-H3 architecture](#1-minimax-h3-architecture)
 - [2. Why stock `tela` is slow out of the box — and how we fix it](#2-why-stock-tela-is-slow-out-of-the-box--and-how-we-fix-it)
 - [3. Kernel fusion and CUPTI flame-graph profile](#3-kernel-fusion-and-cupti-flame-graph-profile)
-- [4. Summary and hosted API cost comparison](#4-summary-and-hosted-api-cost-comparison)
+- [4. Cost comparison](#4-cost-comparison)
 - [Quickstart](#quickstart) · [Python API](#python-api) · [Samples](#samples) · [Tried and dropped](#tried-and-dropped) · [License](#license)
 
 ## 1. MiniMax-H3 architecture
@@ -83,32 +83,20 @@ Every kernel change was measured with zero-overhead `LD_PRELOAD` CUPTI `CUPTI_AC
 
 The full interactive RTX PRO 6000 CUPTI stage flame graph is archived in [assets/flamegraphs/rtx6000_flamegraph_evolution.html](assets/flamegraphs/rtx6000_flamegraph_evolution.html).
 
-## 4. Summary and hosted API cost comparison
+## 4. Cost comparison
 
-All self-hosted runs use identical prompts, seeds, `1344×768` 24 fps resolution (`243` frames = 10 s), 8-bit weights, 8-step LightX2V v1.1, and the standard 12-layer LightVAE decoder (stock `tela` runs its built-in 36-layer VAE since it does not support dynamic 12-layer decoders):
+Self-hosted rows report our worst-case task — a **10 s `1344×768` `Ref2VA` lip-sync clip** with 48 kHz audio (8-bit weights, 8-step LightX2V v1.1, standard 12-layer LightVAE; `T2V` runs ~12% faster at `37.2 s` / `$0.036`):
 
-| Setup | $/hr | Boot | 10 s T2V | 10 s Ref2VA | $/10 s T2V |
-|---|---:|---:|---:|---:|---:|
-| **RTX PRO 6000 · `minimax-h3-blackwell`** | `$3.52` | **`6.9 s`**† | **`37.2 s`** | **`42.3 s`** | **`$0.036`** |
-| **RTX PRO 6000 · stock `tela`** | `$3.64` | `16.6 s`‡ | `88.0 s` | `98.9 s` | `$0.089` |
-| **B200 · `vLLM-Omni`** | `$8.38` | `154.6 s` | `61.9 s` | `65.5 s` | `$0.144` |
+| Setup (`1344×768`, 10 s clip) | 10 s Time | $/sec of video | $/10 s clip | Relative cost |
+|---|---:|---:|---:|---:|
+| **RTX PRO 6000 · `minimax-h3-blackwell`** | **`42.3 s`** | **`$0.0041`** | **`$0.041`** | **`1.0×`** |
+| **RTX PRO 6000 · stock `tela`** | `98.9 s` | `$0.0100` | `$0.100` | `2.4×` |
+| **B200 · `vLLM-Omni`** | `65.5 s` | `$0.0152` | `$0.152` | `3.7×` |
+| Hosted **MiniMax H3 Turbo** (`fal.ai`) | — | `$0.0400` | `$0.400` | `9.7×` |
+| Hosted **MiniMax H3** (`fal.ai`) | — | `$0.0600` | `$0.600` | `14.5×` |
+| Hosted **MiniMax H3** (`OpenRouter` / MiniMax API) | — | `$0.0800` | `$0.800` | `19.4×` |
 
-<sub>All-in serverless rates (`GPU + CPU + RAM`: `2c/4G` `$3.52/hr`, `4c/8G` `$3.64/hr`, `8c/64G` `$8.38/hr`). †Boot measured at `4c/8G` (`2c/4G` boots in `12.9 s`). ‡Stock `tela` also pays `+10.0 s` PTX JIT on cold Job 1 (`114.6 s` cold TTFC).</sub>
-
-### Cost vs. hosted MiniMax H3 APIs (`768p`)
-
-Comparing our on-demand self-hosted cost per generated video second (`1344×768`) against published pay-as-you-go hosted API rates for comparable MiniMax H3 endpoints:
-
-| Provider / Deployment (`768p`) | Cost / sec of video | Cost / 10 s clip | Relative cost |
-|---|---:|---:|---:|
-| **`minimax-h3-blackwell` (RTX PRO 6000, `$3.52/hr`, warm)** | **`$0.0036/s`** | **`$0.036`** | **`1.0×`** |
-| **`minimax-h3-blackwell` (RTX PRO 6000, `$3.64/hr`, cold boot + clip)** | **`$0.0045/s`** | **`$0.045`** | **`1.2×`** |
-| Self-hosted `vLLM-Omni` (B200, `$8.38/hr`, warm / cold) | `$0.0144/s` / `$0.0504/s` | `$0.144` / `$0.504` | `4.0×` / `13.9×` |
-| Hosted **MiniMax H3 Turbo** (`fal.ai`, 768p) | `$0.040/s` | `$0.40` | **`11.0×`** |
-| Hosted **MiniMax H3** (`fal.ai`, 768p) | `$0.060/s` | `$0.60` | **`16.5×`** |
-| Hosted **MiniMax H3** (`OpenRouter` / MiniMax API, 768p) | `$0.080/s` | `$0.80` | **`22.0×`** |
-
-<sub>Hosted API rates reflect published pay-as-you-go `768p` per-second output pricing on fal.ai (`$0.04/s` H3 Turbo, `$0.06/s` H3) and OpenRouter / MiniMax API (`$0.08/s` H3), excluding any additional reference-image or reference-video input surcharges.</sub>
+<sub>Self-hosted costs use on-demand Modal all-in hourly pricing (`$3.52/hr` RTX PRO 6000 `2c/4G`, `$3.64/hr` stock `tela` `4c/8G`, `$8.38/hr` B200 `8c/64G`; stock `tela` runs its built-in 36-layer VAE since it does not support dynamic 12-layer decoders). Hosted API rates reflect published pay-as-you-go `768p` per-second output pricing, excluding extra reference-input surcharges.</sub>
 
 ## Quickstart
 
