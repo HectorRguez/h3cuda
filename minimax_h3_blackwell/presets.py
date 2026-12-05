@@ -56,7 +56,7 @@ class RenderPreset:
         self,
         mode: RenderMode = "broll",
         *,
-        lightvae: bool = True,
+        lightvae: bool = False,
         checkpoint: str | None = None,
     ) -> list[str]:
         """Build per-request `options` list for POST /render."""
@@ -99,7 +99,7 @@ DEFAULT_PRESET = RenderPreset()
 def render_options(
     mode: RenderMode = "broll",
     *,
-    lightvae: bool = True,
+    lightvae: bool = False,
     checkpoint: str | None = None,
 ) -> list[str]:
     """Return the default inference options for a render mode."""

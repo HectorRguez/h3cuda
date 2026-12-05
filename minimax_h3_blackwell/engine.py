@@ -30,7 +30,7 @@ class ServerConfig:
     cache_dir: Path = Path("/cache")
     engine_bin: Path = Path(os.environ.get("TELA_BIN", "/opt/tela/bin/tela"))
     partition: Partition = "fl2va"
-    lightvae: bool = True
+    lightvae: bool = False
     listen: str = "127.0.0.1:8765"
     checkpoint: str | None = None
     cuda_graph: str = "auto"

@@ -90,8 +90,8 @@ def _cmd_convert_lightvae(args: argparse.Namespace) -> int:
 def _cmd_info(_: argparse.Namespace) -> int:
     payload = {
         "engine_bin": os.environ.get("TELA_BIN", "/opt/tela/bin/tela"),
-        "options_broll_lightvae": render_options("broll", lightvae=True),
-        "options_presenter_lightvae": render_options("presenter", lightvae=True),
+        "options_broll": render_options("broll"),
+        "options_presenter": render_options("presenter"),
         "frames_5s": frame_count(5.0),
         "frames_10s": frame_count(10.0),
         "recommended_container_burst": {"gpu": "RTX-PRO-6000", "cpu": 4, "memory_mib": 8192},
@@ -116,7 +116,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_srv = sub.add_parser("serve", help="Launch the native CUDA HTTP server")
     add_common(p_srv)
     p_srv.add_argument("--partition", choices=("fl2va", "ref2va"), default="fl2va")
-    p_srv.add_argument("--lightvae", action=argparse.BooleanOptionalAction, default=True)
+    p_srv.add_argument("--lightvae", action=argparse.BooleanOptionalAction, default=False)
     p_srv.add_argument("--listen", default="0.0.0.0:8765")
     p_srv.add_argument("--checkpoint", default=None)
     p_srv.add_argument("--cuda-graph", default="auto")
@@ -128,7 +128,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ren.add_argument("--prompt", required=True)
     p_ren.add_argument("-o", "--out", required=True)
     p_ren.add_argument("--mode", choices=("broll", "fl2va", "presenter"), default="broll")
-    p_ren.add_argument("--lightvae", action=argparse.BooleanOptionalAction, default=True)
+    p_ren.add_argument("--lightvae", action=argparse.BooleanOptionalAction, default=False)
     p_ren.add_argument("--seconds", type=float, default=10.0)
     p_ren.add_argument("--frames", type=int, default=None)
     p_ren.add_argument("--width", type=int, default=DEFAULT_WIDTH)

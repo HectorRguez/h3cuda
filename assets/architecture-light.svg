@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 226" width="896" height="226" role="img" aria-label="MiniMax-H3 omni architecture mapped onto CPU and RTX Blackwell sm_120 GPU.">
-  <title>MiniMax-H3 Omni-Modal pipeline on RTX Blackwell sm_120: CPU inputs, Qwen3-VL + Token Refiner, 33B Joint DiT loop, 12L LightVAE + BigVGAN, and FFmpeg mux</title>
+  <title>MiniMax-H3 Omni-Modal pipeline on RTX Blackwell sm_120: CPU inputs, Qwen3-VL + Token Refiner, 33B Joint DiT loop, 36L Video VAE + BigVGAN, and FFmpeg mux</title>
   <defs><marker id="arr-light" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M1,1.5 L9,5 L1,8.5 Z" fill="#59636e" /></marker></defs>
   <style>text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; } .mono { font-family: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace; }</style>
   <rect x="142" y="14" width="606" height="202" rx="10" fill="#edfbf2" stroke="#2da44e" stroke-width="1.3" />
@@ -35,7 +35,7 @@
   <path d="M538,80 L538,63 Q538,55 530,55 L406,55 Q398,55 398,63 L398,78" fill="none" stroke="#59636e" stroke-width="1.6" marker-end="url(#arr-light)" />
   <text x="468" y="48" text-anchor="middle" font-size="10.8" font-weight="700" fill="#59636e">8-step denoising loop</text>
   <rect x="608" y="62" width="126" height="62" rx="6" fill="#bf8700" />
-  <text x="671" y="83" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">12L LightVAE</text>
+  <text x="671" y="83" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">36L Video VAE</text>
   <text x="671" y="99" text-anchor="middle" font-size="10.2" font-weight="600" fill="#ffffff" opacity="0.92">ConvRot-INT8</text>
   <text x="671" y="114" text-anchor="middle" font-size="9.8" font-weight="500" fill="#ffffff" opacity="0.88">4-phase TileShare</text>
   <rect x="608" y="136" width="126" height="64" rx="6" fill="#bf8700" />

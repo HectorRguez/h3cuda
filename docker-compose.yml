@@ -14,7 +14,7 @@ services:
       TELA_MODELS: /models
       TELA_CACHE: /cache
       CUDA_CACHE_PATH: /cache/nv_compute_cache_sm120
-    command: ["serve", "--listen", "0.0.0.0:8765", "--partition", "fl2va", "--lightvae"]
+    command: ["serve", "--listen", "0.0.0.0:8765", "--partition", "fl2va"]
     deploy:
       resources:
         reservations:

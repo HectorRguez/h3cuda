@@ -43,8 +43,9 @@ def test_server_base_url_normalizes_wildcard():
 
 
 def test_cli_serve_dry_run(capsys):
-    rc = main(["serve", "--dry-run", "--partition", "fl2va", "--lightvae"])
+    rc = main(["serve", "--dry-run", "--partition", "fl2va"])
     assert rc == 0
     out = capsys.readouterr().out
-    assert "--video-vae-decode" in out
+    assert "--video-vae-decode" not in out
+    assert "--vae-tileshare 6" in out
     assert "--radial-warmup 4" in out
