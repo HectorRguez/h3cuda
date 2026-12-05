@@ -16,13 +16,9 @@ dependencies = [
 [project.optional-dependencies]
 weights = [
     "huggingface_hub[hf_transfer]>=0.25.0",
-    "numpy>=1.26.0",
-    "safetensors>=0.4.5",
 ]
 dev = [
     "pytest>=8.0",
-    "numpy>=1.26.0",
-    "safetensors>=0.4.5",
 ]
 
 [project.scripts]

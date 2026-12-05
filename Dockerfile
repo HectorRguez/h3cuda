@@ -1,5 +1,5 @@
 # Multi-stage CUDA 12.9 lean PyTorch-less runtime image for MiniMax-H3 on NVIDIA RTX Blackwell (sm_120)
-# Targets the Blackwell sm_120 family (RTX PRO 6000, RTX 5090, RTX PRO 5000/4500, RTX 5080) with zero-PTX 120a-real cubins.
+# Compiles native zero-PTX 120a-real cubins (RTX PRO 6000 Blackwell).
 FROM nvidia/cuda:12.9.1-devel-ubuntu24.04 AS builder
 
 ARG CUDA_ARCH=120a-real
@@ -19,7 +19,7 @@ RUN git init tela \
     && git fetch --depth 1 origin "${TELA_COMMIT}" \
     && git checkout FETCH_HEAD
 
-# Apply Blackwell sm_120a optimization patch (Radial Step-0, Tile-INT8 SwiGLU, Spark CUDA Graphs, 4-phase TileShare, LightVAE-12L, 0-PTX)
+# Apply Blackwell sm_120a optimization patch (Radial Step-0, Tile-INT8 SwiGLU, Spark CUDA Graphs, 4-phase TileShare, 0-PTX)
 COPY cpp/optimize.patch /src/optimize.patch
 RUN cd /src/tela && git apply /src/optimize.patch
 

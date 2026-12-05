@@ -1,4 +1,4 @@
-"""Default MiniMax-H3 Blackwell inference preset and schedule constants (8-bit INT8)."""
+"""Default MiniMax-H3 Blackwell inference preset and schedule constants (8-bit INT8, 36L Video VAE)."""
 from __future__ import annotations
 
 import math
@@ -25,7 +25,6 @@ DEFAULT_CHECKPOINTS: dict[Partition, str] = {
 }
 
 VIDEO_VAE_36L = "vae/minimax_h3_video_vae_int8_convrot.safetensors"
-VIDEO_VAE_LIGHT12L = "vae/minimax_h3_lightvae_12layer_int8_convrot.safetensors"
 AUDIO_VAE_FP32 = "vae/minimax_h3_audio_vae_fp32.safetensors"
 TEXT_ENCODER_INT8 = "text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors"
 
@@ -39,7 +38,7 @@ def frame_count(seconds: float, fps: int = DEFAULT_FPS) -> int:
 
 @dataclass(frozen=True)
 class RenderPreset:
-    """Sparse-attention, TaylorSeer, and 4-phase TileShare parameters."""
+    """Sparse-attention, velocity-extrapolation, and 4-phase TileShare parameters."""
 
     spark: str = "on"
     spark_warmup: float = 0.125
@@ -51,12 +50,12 @@ class RenderPreset:
     step_cache_alpha: float = 0.0
     pv_tau: float = -9.0
     reuse_blocks_presenter: int = 45
+    vae_tileshare: int = 6
 
     def request_options(
         self,
         mode: RenderMode = "broll",
         *,
-        lightvae: bool = False,
         checkpoint: str | None = None,
     ) -> list[str]:
         """Build per-request `options` list for POST /render."""
@@ -83,12 +82,11 @@ class RenderPreset:
         else:
             raise ValueError(f"Unsupported render mode: {mode!r}")
 
-        tileshare = 4 if lightvae else 6
         opts.extend([
             f"taylor-skips={self.taylor_skips}",
             f"step-cache-alpha={self.step_cache_alpha}",
             f"pv-tau={self.pv_tau}",
-            f"vae-tileshare={tileshare}",
+            f"vae-tileshare={self.vae_tileshare}",
         ])
         return opts
 
@@ -99,8 +97,7 @@ DEFAULT_PRESET = RenderPreset()
 def render_options(
     mode: RenderMode = "broll",
     *,
-    lightvae: bool = False,
     checkpoint: str | None = None,
 ) -> list[str]:
     """Return the default inference options for a render mode."""
-    return DEFAULT_PRESET.request_options(mode=mode, lightvae=lightvae, checkpoint=checkpoint)
+    return DEFAULT_PRESET.request_options(mode=mode, checkpoint=checkpoint)

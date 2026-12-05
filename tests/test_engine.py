@@ -1,39 +1,33 @@
 from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
 
 from minimax_h3_blackwell.cli import main
 from minimax_h3_blackwell.engine import H3Server, ServerConfig
 
 
-def test_server_command_lightvae():
+def test_server_command_fl2va():
     cfg = ServerConfig(
         models_dir=Path("/models"),
         cache_dir=Path("/cache"),
         engine_bin=Path("/opt/tela/bin/tela"),
         partition="fl2va",
-        lightvae=True,
         listen="0.0.0.0:8765",
     )
     cmd = cfg.build_command()
     assert cmd[:2] == ["/opt/tela/bin/tela", "serve"]
     assert "dit=int8" in cmd
-    assert "--video-vae" in cmd
-    assert "--video-vae-decode" in cmd
-    assert "/models/vae/minimax_h3_lightvae_12layer_int8_convrot.safetensors" in cmd
+    assert "/models/diffusion_models/minimax-h3-fl2va-v11-8step-int8.safetensors" in cmd
     assert "--vae-tileshare" in cmd
-    assert cmd[cmd.index("--vae-tileshare") + 1] == "4"
+    assert cmd[cmd.index("--vae-tileshare") + 1] == "6"
     assert "--lora" in cmd and cmd[cmd.index("--lora") + 1] == "none"
 
 
-def test_server_command_full_36l_vae():
-    cfg = ServerConfig(
-        models_dir=Path("/models"),
-        partition="ref2va",
-        lightvae=False,
-    )
+def test_server_command_ref2va():
+    cfg = ServerConfig(models_dir=Path("/models"), partition="ref2va")
     cmd = cfg.build_command()
-    assert "dit=int8" in cmd
     assert "/models/diffusion_models/minimax-h3-ref2va-v11-8step-int8.safetensors" in cmd
-    assert "--video-vae-decode" not in cmd
     assert cmd[cmd.index("--vae-tileshare") + 1] == "6"
 
 
@@ -42,10 +36,32 @@ def test_server_base_url_normalizes_wildcard():
     assert srv.base_url == "http://127.0.0.1:9000"
 
 
-def test_cli_serve_dry_run(capsys):
+def test_server_render_seconds_and_frames():
+    srv = H3Server(ServerConfig(models_dir=Path("/models"), partition="fl2va"))
+    mock_resp = MagicMock()
+    mock_resp.json.return_value = {"status": "ok"}
+    srv._client = MagicMock()
+    srv._client.post.return_value = mock_resp
+
+    res = srv.render(prompt="test prompt", out=Path("/outputs/clip.mp4"), seconds=10.0, seed=7)
+    assert res == {"status": "ok"}
+    payload = srv._client.post.call_args.kwargs["json"]
+    assert payload["frames"] == 243
+    assert payload["out"] == "/outputs/clip.mp4"
+    assert "vae-tileshare=6" in payload["options"]
+
+    with pytest.raises(ValueError):
+        srv.render(prompt="test", out="/tmp/a.mp4", seconds=5.0, frames=124)
+
+
+def test_cli_serve_dry_run_and_info(capsys):
     rc = main(["serve", "--dry-run", "--partition", "fl2va"])
     assert rc == 0
     out = capsys.readouterr().out
-    assert "--video-vae-decode" not in out
     assert "--vae-tileshare 6" in out
     assert "--radial-warmup 4" in out
+
+    rc_info = main(["info"])
+    assert rc_info == 0
+    info_out = capsys.readouterr().out
+    assert '"vae-tileshare=6"' in info_out

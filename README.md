@@ -118,8 +118,8 @@ with H3Server(ServerConfig(
 )) as server:
     result = server.render(
         prompt="Slow cinematic push-in across a sunlit brass watchmaker workbench",
-        output_path=Path("/outputs/clip.mp4"),
-        duration_sec=10.0,
+        out=Path("/outputs/clip.mp4"),
+        seconds=10.0,
         seed=42,
     )
 ```

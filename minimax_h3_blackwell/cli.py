@@ -9,7 +9,7 @@ from pathlib import Path
 
 from minimax_h3_blackwell.engine import H3Server, ServerConfig
 from minimax_h3_blackwell.presets import DEFAULT_HEIGHT, DEFAULT_WIDTH, frame_count, render_options
-from minimax_h3_blackwell.weights import convert_lightvae_to_convrot_int8, prepare_weights
+from minimax_h3_blackwell.weights import prepare_weights
 
 
 def _cmd_serve(args: argparse.Namespace) -> int:
@@ -18,7 +18,6 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         cache_dir=Path(args.cache_dir),
         engine_bin=Path(args.engine_bin),
         partition=args.partition,
-        lightvae=args.lightvae,
         listen=args.listen,
         checkpoint=args.checkpoint,
         cuda_graph=args.cuda_graph,
@@ -41,14 +40,9 @@ def _cmd_render(args: argparse.Namespace) -> int:
         cache_dir=Path(args.cache_dir),
         engine_bin=Path(args.engine_bin),
         partition="ref2va" if args.mode == "presenter" else "fl2va",
-        lightvae=args.lightvae,
         listen=args.listen,
     )
-    refs = []
-    if args.ref_image:
-        refs.append(args.ref_image)
-    if args.ref_audio:
-        refs.append(args.ref_audio)
+    refs = [p for p in (args.ref_image, args.ref_audio) if p]
 
     with H3Server(cfg) as srv:
         res = srv.render(
@@ -71,17 +65,6 @@ def _cmd_prepare_weights(args: argparse.Namespace) -> int:
         Path(args.models_dir),
         engine_bin=Path(args.engine_bin),
         bake_int8=args.bake_int8,
-        lightvae_src=Path(args.lightvae_src) if args.lightvae_src else None,
-    )
-    print(json.dumps(res, indent=2))
-    return 0
-
-
-def _cmd_convert_lightvae(args: argparse.Namespace) -> int:
-    res = convert_lightvae_to_convrot_int8(
-        Path(args.src),
-        Path(args.out),
-        swap_w1=not args.no_swap_w1,
     )
     print(json.dumps(res, indent=2))
     return 0
@@ -116,7 +99,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_srv = sub.add_parser("serve", help="Launch the native CUDA HTTP server")
     add_common(p_srv)
     p_srv.add_argument("--partition", choices=("fl2va", "ref2va"), default="fl2va")
-    p_srv.add_argument("--lightvae", action=argparse.BooleanOptionalAction, default=False)
     p_srv.add_argument("--listen", default="0.0.0.0:8765")
     p_srv.add_argument("--checkpoint", default=None)
     p_srv.add_argument("--cuda-graph", default="auto")
@@ -128,7 +110,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_ren.add_argument("--prompt", required=True)
     p_ren.add_argument("-o", "--out", required=True)
     p_ren.add_argument("--mode", choices=("broll", "fl2va", "presenter"), default="broll")
-    p_ren.add_argument("--lightvae", action=argparse.BooleanOptionalAction, default=False)
     p_ren.add_argument("--seconds", type=float, default=10.0)
     p_ren.add_argument("--frames", type=int, default=None)
     p_ren.add_argument("--width", type=int, default=DEFAULT_WIDTH)
@@ -143,14 +124,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_prep = sub.add_parser("prepare-weights", help="Download base INT8 weights and pre-fold 8-step v1.1 LoRAs")
     add_common(p_prep)
     p_prep.add_argument("--bake-int8", action=argparse.BooleanOptionalAction, default=True)
-    p_prep.add_argument("--lightvae-src", default=None, help="Optional path to lightvae-lite-h3-decoder.safetensors")
     p_prep.set_defaults(func=_cmd_prepare_weights)
-
-    p_lv = sub.add_parser("convert-lightvae", help="Convert 12-layer LightVAE safetensors to ConvRot-256 INT8")
-    p_lv.add_argument("--src", required=True)
-    p_lv.add_argument("--out", required=True)
-    p_lv.add_argument("--no-swap-w1", action="store_true")
-    p_lv.set_defaults(func=_cmd_convert_lightvae)
 
     p_info = sub.add_parser("info", help="Show default preset configuration")
     p_info.set_defaults(func=_cmd_info)

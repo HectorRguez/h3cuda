@@ -14,12 +14,12 @@ import httpx
 from minimax_h3_blackwell.presets import (
     DEFAULT_CHECKPOINTS,
     DEFAULT_HEIGHT,
+    DEFAULT_PRESET,
     DEFAULT_WIDTH,
     KNOTS_8STEP_SHIFT6,
-    VIDEO_VAE_36L,
-    VIDEO_VAE_LIGHT12L,
     Partition,
     RenderMode,
+    frame_count,
     render_options,
 )
 
@@ -30,7 +30,6 @@ class ServerConfig:
     cache_dir: Path = Path("/cache")
     engine_bin: Path = Path(os.environ.get("TELA_BIN", "/opt/tela/bin/tela"))
     partition: Partition = "fl2va"
-    lightvae: bool = False
     listen: str = "127.0.0.1:8765"
     checkpoint: str | None = None
     cuda_graph: str = "auto"
@@ -59,26 +58,21 @@ class ServerConfig:
             "--cfg", "1.0",
             "--shift", "6/3",
             "--knots", self.knots,
-            "--spark", "on",
-            "--spark-warmup", "0.125",
-            "--spark-topk", "0.12",
-            "--spark-topk-late", "0.08",
-            "--radial-warmup", "4",
-            "--reblock-reuse-all", "on",
+            "--spark", DEFAULT_PRESET.spark,
+            "--spark-warmup", str(DEFAULT_PRESET.spark_warmup),
+            "--spark-topk", str(DEFAULT_PRESET.spark_topk),
+            "--spark-topk-late", str(DEFAULT_PRESET.spark_topk_late),
+            "--radial-warmup", str(DEFAULT_PRESET.radial_warmup),
+            "--reblock-reuse-all", DEFAULT_PRESET.reblock_reuse_all,
             "--step-cache", "taylor",
-            "--taylor-skips", "3",
-            "--step-cache-alpha", "0.0",
-            "--pv-tau", "-9.0",
-            "--vae-tileshare", "4" if self.lightvae else "6",
+            "--taylor-skips", str(DEFAULT_PRESET.taylor_skips),
+            "--step-cache-alpha", str(DEFAULT_PRESET.step_cache_alpha),
+            "--pv-tau", str(DEFAULT_PRESET.pv_tau),
+            "--vae-tileshare", str(DEFAULT_PRESET.vae_tileshare),
             "--cuda-graph", self.cuda_graph,
             "--lora", "none",
             "--listen", self.listen,
         ]
-        if self.lightvae:
-            cmd.extend([
-                "--video-vae", str(self.models_dir / VIDEO_VAE_36L),
-                "--video-vae-decode", str(self.models_dir / VIDEO_VAE_LIGHT12L),
-            ])
         cmd.extend(self.extra_args)
         return cmd
 
@@ -139,7 +133,8 @@ class H3Server:
         *,
         prompt: str,
         out: Path | str,
-        frames: int = 243,
+        seconds: float | None = None,
+        frames: int | None = None,
         mode: RenderMode = "broll",
         width: int = DEFAULT_WIDTH,
         height: int = DEFAULT_HEIGHT,
@@ -155,13 +150,17 @@ class H3Server:
         if self._client is None:
             raise RuntimeError("H3Server is not started")
 
+        if frames is not None and seconds is not None:
+            raise ValueError("Pass either `frames` or `seconds`, not both")
+        resolved_frames = frames if frames is not None else frame_count(seconds if seconds is not None else 10.0)
+
         target_ckpt = checkpoint
         if target_ckpt is None and mode == "presenter" and self.config.partition != "ref2va":
             target_ckpt = str(self.config.resolve_checkpoint("ref2va"))
         elif target_ckpt is None and mode in ("broll", "fl2va") and self.config.partition != "fl2va":
             target_ckpt = str(self.config.resolve_checkpoint("fl2va"))
 
-        options = render_options(mode=mode, lightvae=self.config.lightvae, checkpoint=target_ckpt)
+        options = render_options(mode=mode, checkpoint=target_ckpt)
         if extra_options:
             options.extend(extra_options)
 
@@ -169,7 +168,7 @@ class H3Server:
         payload: dict[str, Any] = {
             "prompt": prompt,
             "size": f"{width}x{height}",
-            "frames": frames,
+            "frames": resolved_frames,
             "seed": seed,
             "audio": resolved_audio,
             "crf": crf,
