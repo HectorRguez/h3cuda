@@ -23,7 +23,7 @@ The goal of this project is faster-than-B200 throughput with fast cold boots, ta
 - [3. Schedule and Decoder](#3-schedule-and-decoder)
 - [4. Blackwell Kernel Optimizations](#4-blackwell-kernel-optimizations)
 - [5. Cost Comparison](#5-cost-comparison)
-- [Quickstart](#quickstart) · [Samples](#samples) · [License](#license)
+- [Quickstart](#quickstart) · [Samples](#samples)
 
 ## 1. Architecture
 
@@ -52,7 +52,7 @@ We benchmarked unmodified [sfumato-ai/tela](https://github.com/sfumato-ai/tela) 
 Three schedule and decoder changes address the first two bottlenecks while keeping the **exact same 8-bit (`INT8`) DiT weights, 8-step LightX2V v1.1 schedule, and full 36-layer Video VAE** as stock `tela`:
 
 - **Offline LoRA folding and attention reuse:** We merge the 8-step LoRA into the weights ahead of time, removing adapter math at runtime and speeding up cold boot. On Step 0, we keep text and audio attention full while sparsifying video-only attention; on Step 1, we compute the sparse attention map once (tapering from `12%` to `8%`) and reuse it directly from GPU memory across Steps 2, 4, and 7 inside CUDA Graphs.
-- **Skipping redundant denoising steps:** Because adjacent middle steps change very slowly, we estimate 3 of the 8 steps (Steps 3, 5, and 6) from prior velocities instead of running the full DiT — reducing full model evaluations from 8 to 5 while preserving lip-sync and facial structure (`35.5–38.3 dB` PSNR).
+- **Skipping redundant denoising steps:** Because adjacent middle steps change very slowly, we estimate 3 of the 8 steps (Steps 3, 5, and 6) from prior velocities instead of running the full DiT — reducing full model evaluations from 8 to 5 while preserving lip-sync and facial structure (`35.5–38.3 dB` PSNR vs. 2-skip).
 - **Seam-free tiled 36-layer Video VAE:** Rotating tile boundaries across layers speeds up the full 36-layer Video VAE (`5.9 s → 4.3 s`) while eliminating the vertical seam left by fixed tiling at zero extra runtime cost — matching stock `tela`'s full decoder capacity without distilling to a smaller VAE.
 
 ## 4. Blackwell Kernel Optimizations
@@ -135,10 +135,10 @@ Outputs rendered on RTX PRO 6000 Blackwell (`sm_120a`, 8-bit INT8, full 36-layer
 
 Figure 4 shows native 100%-zoom `280×280` crops from frame 120 comparing the unoptimized 36-layer INT8 baseline against our optimized engine on the identical 36-layer Video VAE (zero tile seams).
 
-![Figure 4: 100%-zoom INT8 visual parity crops (36L VAE)](assets/samples/rtx6000_100pct_detail_crops.png)
-
-## License
-
-- The wrapper package (`minimax_h3_blackwell/`), CLI, tests, `Dockerfile`, workflows, and documentation in this repository are licensed under the **MIT License** ([LICENSE](LICENSE)).
-- `cpp/optimize.patch` and the compiled CUDA binaries packaged in the GHCR container images are derivative works of [sfumato-ai/tela](https://github.com/sfumato-ai/tela) and remain subject to the **Sfumato Source-Available Community License v1.0** ([LICENSE-TELA](LICENSE-TELA)), which is free for personal, academic, and commercial use under `$1M` annual gross revenue and `< $1M` cumulative external funding (see Section 3 of `LICENSE-TELA` for entities at or above that threshold).
-- Pretrained model weights (MiniMax-H3, Qwen3-VL, and LightX2V Turbo LoRAs) remain subject to their respective original licenses and are not redistributed in this repository or container image.
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/visual-parity-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/visual-parity-light.svg" />
+    <img alt="Figure 4: 100%-zoom INT8 visual parity crops on the identical 36-layer Video VAE." src="assets/visual-parity-light.svg" width="100%" />
+  </picture>
+</p>
