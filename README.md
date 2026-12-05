@@ -1,10 +1,10 @@
 # minimax-h3-blackwell
 
-Serving MiniMax-H3 (`33B` joint audio+video DiT + `32B` Qwen3-VL) on `vLLM-Omni` needs an NVIDIA B200 (`150 GiB` VRAM, `20+ GB` PyTorch image, `$8.38/hr` all-in on Modal) and takes **155 s** to cold-boot. Bare-metal C++20/CUDA inference eliminates the Python ML stack and boots in seconds — but an unoptimized 8-bit run still takes **243 s** per 10 s `1344×768` clip on an L40S (`157 s` with default sparse attention).
+Serving MiniMax-H3 on `vLLM-Omni` needs an NVIDIA B200 (`150 GiB` VRAM, `20+ GB` PyTorch image) and takes **155 s** to cold-boot. Bare-metal C++20/CUDA inference eliminates the Python ML stack and boots in seconds, enabling aggressive scale-down serving configurations.
 
-The goal of this project is faster-than-B200 throughput with a 7-second cold boot at nearly **4× lower cost per clip**, targeting the **Blackwell `sm_120` GPU generation** (RTX PRO 6000, RTX 5090, RTX PRO 5000/4500, RTX 5080) across **every MiniMax-H3 task** — Text-to-Video (`T2V`), Image/First-Frame-to-Video (`I2V`/`FL2VA`), and Reference-to-Video with synchronized 48 kHz audio and lip-sync (`Ref2VA`) — while keeping the exact same 8-bit (`INT8`) DiT weights and 8-step LightX2V v1.1 schedule.
+The goal of this project is faster-than-B200 throughput with a 7-second cold boot at nearly **4× lower cost per clip**, targeting the **Blackwell `sm_120` GPU generation** (RTX PRO 6000, RTX 5090, RTX PRO 5000/4500, RTX 5080) across **every MiniMax-H3 task**. It includes Text-to-Video (`T2V`), Image/First-Frame-to-Video (`I2V`/`FL2VA`), and Reference-to-Video(`Ref2VA`).
 
-We ship one stripped C++20/CUDA binary (`120a-real` zero-PTX by default, overridable to Ada `sm_89`) in a **~1.1 GB** PyTorch-less runtime image. On an NVIDIA RTX PRO 6000 Blackwell (`$3.52/hr` all-in on Modal with `2 CPU / 4 GiB RAM`), it boots in **6.9 s** (`4c/8G`), renders a 10 s `1344×768` clip in **37.2 s** warm (**`$0.036`**) and **44.1 s** cold (**`$0.045`**) — **1.66× faster warm, 4.91× faster cold, and 3.96×–11.2× cheaper** than B200 `vLLM-Omni`.
+We ship one stripped C++20/CUDA binary (`120a-real` zero-PTX by default in a **~1.1 GB** PyTorch-less runtime image. On an NVIDIA RTX PRO 6000 Blackwell (`$3.52/hr` all-in on Modal with `2 CPU / 4 GiB RAM`), it boots in **6.9 s** (`4c/8G`), renders a 10 s `1344×768` clip in **37.2 s** warm (**`$0.036`**) and **44.1 s** cold (**`$0.045`**) — **1.66× faster warm, 4.91× faster cold, and 3.96×–11.2× cheaper** than B200 `vLLM-Omni`.
 
 <p>
   <picture>
