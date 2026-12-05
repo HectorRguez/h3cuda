@@ -1,67 +1,46 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 302" width="896" height="302" role="img" aria-label="10s 1344x768 MiniMax-H3 warm and cold time-to-clip comparing B200 vLLM-Omni, stock tela on RTX PRO 6000, and minimax-h3-blackwell on RTX PRO 6000.">
-  <title>10s 1344x768 MiniMax-H3 warm and cold time-to-clip and all-in cost</title>
-  <defs><linearGradient id="h3-peak-light" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#1a7f37" /><stop offset="78%" stop-color="#2da44e" /><stop offset="100%" stop-color="#bf8700" /></linearGradient><pattern id="h3-cold-pat-light" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="transparent" /><rect width="2.2" height="6" fill="#ffffff" fill-opacity="0.18" /></pattern></defs>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 226" width="896" height="226" role="img" aria-label="10s 1344x768 MiniMax-H3 warm and cold time-to-clip comparing B200 vLLM-Omni, stock tela on RTX PRO 6000, and minimax-h3-blackwell on RTX PRO 6000.">
+  <title>10s 1344x768 MiniMax-H3 warm and cold time-to-clip</title>
+  <defs><linearGradient id="h3-peak-light" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#1a7f37" /><stop offset="78%" stop-color="#2da44e" /><stop offset="100%" stop-color="#bf8700" /></linearGradient><pattern id="h3-cold-pat-light" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="transparent" /><rect width="2.2" height="6" fill="#ffffff" fill-opacity="0.35" /></pattern></defs>
   <style>text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; } .mono { font-family: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace; }</style>
   <text x="0" y="16" font-size="11" font-weight="600" fill="#59636e">ENGINE · GPU (10s 1344×768 CLIP, 8-BIT WEIGHTS)</text>
   <text x="310" y="16" font-size="11" font-weight="600" fill="#59636e">TIME TO 10s CLIP — WARM VS COLD (LOWER IS FASTER)</text>
-  <text x="896" y="16" text-anchor="end" font-size="11" font-weight="600" fill="#59636e">WALL · ALL-IN $/CLIP</text>
+  <text x="896" y="16" text-anchor="end" font-size="11" font-weight="600" fill="#59636e">WALL TIME</text>
   <text x="0" y="49" font-size="12.5" font-weight="700" fill="#1f2328">B200 · vLLM-Omni (baseline)</text>
-  <text x="0" y="65" font-size="10.2" fill="#59636e">8c/64G · $8.38/hr · 154.6 s boot</text>
+  <text x="0" y="65" font-size="10.2" fill="#59636e">8c/64G · 154.6 s boot</text>
   <text x="302" y="47" text-anchor="end" font-size="9.5" font-weight="600" fill="#1f2328">Warm</text>
-  <rect x="310" y="38" width="412" height="11" rx="5.5" fill="#eaeef2" />
-  <rect x="310" y="38" width="117.8" height="11" rx="5.5" fill="#cf222e" />
-  <text x="824" y="48" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#1f2328">61.9 s</text>
-  <text x="896" y="48" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#cf222e">$0.144</text>
+  <rect x="310" y="38" width="496" height="11" rx="5.5" fill="#eaeef2" />
+  <rect x="310" y="38" width="141.8" height="11" rx="5.5" fill="#cf222e" />
+  <text x="896" y="48" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#1f2328">61.9 s</text>
   <text x="302" y="66" text-anchor="end" font-size="9.5" font-weight="500" fill="#59636e">Cold</text>
-  <rect x="310" y="57" width="412" height="11" rx="5.5" fill="#eaeef2" />
-  <rect x="310" y="57" width="412.0" height="11" rx="5.5" fill="#f0a0a6" />
-  <rect x="310" y="57" width="412.0" height="11" rx="5.5" fill="url(#h3-cold-pat-light)" />
-  <text x="824" y="67" text-anchor="end" class="mono" font-size="11" font-weight="500" fill="#59636e">216.5 s</text>
-  <text x="896" y="67" text-anchor="end" class="mono" font-size="11" font-weight="600" fill="#59636e">$0.504</text>
-  <line x1="0" y1="83" x2="896" y2="83" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3,3" />
-  <text x="0" y="112" font-size="12.5" font-weight="700" fill="#59636e">RTX PRO 6000 · stock tela (Dense)</text>
-  <text x="0" y="128" font-size="10.2" fill="#59636e">4c/8G · $3.64/hr · 16.6 s boot + JIT</text>
-  <text x="302" y="110" text-anchor="end" font-size="9.5" font-weight="600" fill="#59636e">Warm</text>
-  <rect x="310" y="101" width="412" height="11" rx="5.5" fill="#eaeef2" />
-  <rect x="310" y="101" width="276.1" height="11" rx="5.5" fill="#8c959f" />
-  <text x="824" y="111" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#59636e">145.1 s</text>
-  <text x="896" y="111" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#59636e">$0.147</text>
-  <text x="302" y="129" text-anchor="end" font-size="9.5" font-weight="500" fill="#59636e">Cold</text>
-  <rect x="310" y="120" width="412" height="11" rx="5.5" fill="#eaeef2" />
-  <rect x="310" y="120" width="326.7" height="11" rx="5.5" fill="#c8d1da" />
-  <rect x="310" y="120" width="326.7" height="11" rx="5.5" fill="url(#h3-cold-pat-light)" />
-  <text x="824" y="130" text-anchor="end" class="mono" font-size="11" font-weight="500" fill="#59636e">171.7 s</text>
-  <text x="896" y="130" text-anchor="end" class="mono" font-size="11" font-weight="600" fill="#59636e">$0.174</text>
-  <text x="0" y="167" font-size="12.5" font-weight="700" fill="#1f2328">RTX PRO 6000 · stock tela (Spark)</text>
-  <text x="0" y="183" font-size="10.2" fill="#59636e">4c/8G · $3.64/hr · 16.6 s boot + JIT</text>
-  <text x="302" y="165" text-anchor="end" font-size="9.5" font-weight="600" fill="#1f2328">Warm</text>
-  <rect x="310" y="156" width="412" height="11" rx="5.5" fill="#eaeef2" />
-  <rect x="310" y="156" width="167.5" height="11" rx="5.5" fill="#bc4c00" />
-  <text x="824" y="166" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#1f2328">88.0 s</text>
-  <text x="896" y="166" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#bc4c00">$0.089</text>
-  <text x="302" y="184" text-anchor="end" font-size="9.5" font-weight="500" fill="#59636e">Cold</text>
-  <rect x="310" y="175" width="412" height="11" rx="5.5" fill="#eaeef2" />
-  <rect x="310" y="175" width="218.1" height="11" rx="5.5" fill="#f2b88f" />
-  <rect x="310" y="175" width="218.1" height="11" rx="5.5" fill="url(#h3-cold-pat-light)" />
-  <text x="824" y="185" text-anchor="end" class="mono" font-size="11" font-weight="500" fill="#59636e">114.6 s</text>
-  <text x="896" y="185" text-anchor="end" class="mono" font-size="11" font-weight="600" fill="#59636e">$0.116</text>
-  <line x1="0" y1="201" x2="896" y2="201" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3,3" />
-  <text x="0" y="230" font-size="12.5" font-weight="700" fill="#1f2328">RTX PRO 6000 · minimax-h3-blackwell</text>
-  <text x="0" y="246" font-size="10.2" fill="#59636e">2c/4G–4c/8G · $3.52–$3.64/hr · 6.9 s boot</text>
-  <text x="302" y="228" text-anchor="end" font-size="9.5" font-weight="600" fill="#1f2328">Warm</text>
-  <rect x="310" y="219" width="412" height="11" rx="5.5" fill="#eaeef2" />
-  <rect x="310" y="219" width="70.8" height="11" rx="5.5" fill="url(#h3-peak-light)" />
-  <text x="824" y="229" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#1f2328">37.2 s</text>
-  <text x="896" y="229" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#1a7f37">$0.036</text>
-  <text x="302" y="247" text-anchor="end" font-size="9.5" font-weight="500" fill="#59636e">Cold</text>
-  <rect x="310" y="238" width="412" height="11" rx="5.5" fill="#eaeef2" />
-  <rect x="310" y="238" width="83.9" height="11" rx="5.5" fill="#7ee09b" />
-  <rect x="310" y="238" width="83.9" height="11" rx="5.5" fill="url(#h3-cold-pat-light)" />
-  <text x="824" y="248" text-anchor="end" class="mono" font-size="11" font-weight="500" fill="#59636e">44.1 s</text>
-  <text x="896" y="248" text-anchor="end" class="mono" font-size="11" font-weight="600" fill="#59636e">$0.045</text>
-  <rect x="310" y="280" width="14" height="9" rx="4.5" fill="#1a7f37" />
-  <text x="329" y="288" font-size="10.5" fill="#59636e">Warm steady-state 10 s clip</text>
-  <rect x="492" y="280" width="14" height="9" rx="4.5" fill="#7ee09b" />
-  <rect x="492" y="280" width="14" height="9" rx="4.5" fill="url(#h3-cold-pat-light)" />
-  <text x="511" y="288" font-size="10.5" fill="#59636e">Cold start (boot + JIT + first 10 s clip)</text>
+  <rect x="310" y="57" width="496" height="11" rx="5.5" fill="#eaeef2" />
+  <rect x="310" y="57" width="496.0" height="11" rx="5.5" fill="#e88b92" />
+  <rect x="310" y="57" width="496.0" height="11" rx="5.5" fill="url(#h3-cold-pat-light)" />
+  <text x="896" y="67" text-anchor="end" class="mono" font-size="11" font-weight="500" fill="#59636e">216.5 s</text>
+  <text x="0" y="103" font-size="12.5" font-weight="700" fill="#1f2328">RTX PRO 6000 · stock tela</text>
+  <text x="0" y="119" font-size="10.2" fill="#59636e">4c/8G · default Spark 0.20 · 16.6 s boot + JIT</text>
+  <text x="302" y="101" text-anchor="end" font-size="9.5" font-weight="600" fill="#1f2328">Warm</text>
+  <rect x="310" y="92" width="496" height="11" rx="5.5" fill="#eaeef2" />
+  <rect x="310" y="92" width="201.6" height="11" rx="5.5" fill="#bc4c00" />
+  <text x="896" y="102" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#1f2328">88.0 s</text>
+  <text x="302" y="120" text-anchor="end" font-size="9.5" font-weight="500" fill="#59636e">Cold</text>
+  <rect x="310" y="111" width="496" height="11" rx="5.5" fill="#eaeef2" />
+  <rect x="310" y="111" width="262.5" height="11" rx="5.5" fill="#e09c6e" />
+  <rect x="310" y="111" width="262.5" height="11" rx="5.5" fill="url(#h3-cold-pat-light)" />
+  <text x="896" y="121" text-anchor="end" class="mono" font-size="11" font-weight="500" fill="#59636e">114.6 s</text>
+  <text x="0" y="157" font-size="12.5" font-weight="700" fill="#1f2328">RTX PRO 6000 · minimax-h3-blackwell</text>
+  <text x="0" y="173" font-size="10.2" fill="#59636e">2c/4G–4c/8G · 6.9 s boot</text>
+  <text x="302" y="155" text-anchor="end" font-size="9.5" font-weight="600" fill="#1f2328">Warm</text>
+  <rect x="310" y="146" width="496" height="11" rx="5.5" fill="#eaeef2" />
+  <rect x="310" y="146" width="85.2" height="11" rx="5.5" fill="url(#h3-peak-light)" />
+  <text x="896" y="156" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#1a7f37">37.2 s</text>
+  <text x="302" y="174" text-anchor="end" font-size="9.5" font-weight="500" fill="#59636e">Cold</text>
+  <rect x="310" y="165" width="496" height="11" rx="5.5" fill="#eaeef2" />
+  <rect x="310" y="165" width="101.0" height="11" rx="5.5" fill="#7cc992" />
+  <rect x="310" y="165" width="101.0" height="11" rx="5.5" fill="url(#h3-cold-pat-light)" />
+  <text x="896" y="175" text-anchor="end" class="mono" font-size="11" font-weight="500" fill="#59636e">44.1 s</text>
+  <rect x="310" y="204" width="14" height="9" rx="4.5" fill="#1a7f37" />
+  <text x="329" y="212" font-size="10.5" fill="#59636e">Warm steady-state 10 s clip</text>
+  <rect x="492" y="204" width="14" height="9" rx="4.5" fill="#7cc992" />
+  <rect x="492" y="204" width="14" height="9" rx="4.5" fill="url(#h3-cold-pat-light)" />
+  <text x="511" y="212" font-size="10.5" fill="#59636e">Cold start (boot + JIT + first 10 s clip)</text>
 </svg>

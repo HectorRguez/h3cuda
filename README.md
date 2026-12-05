@@ -8,13 +8,13 @@ We ship one stripped C++20/CUDA binary (`120a-real` zero-PTX) in a **~1.1 GB** P
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=3" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=3" />
-    <img alt="10s 1344x768 MiniMax-H3 warm and cold time-to-clip and all-in cost comparing B200 vLLM-Omni, RTX PRO 6000 stock tela (Dense and Spark 0.20), and RTX PRO 6000 minimax-h3-blackwell" src="assets/gpu-benchmarks-light.svg?v=3" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=4" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=4" />
+    <img alt="10s 1344x768 MiniMax-H3 warm and cold time-to-clip comparing B200 vLLM-Omni, RTX PRO 6000 stock tela (default Spark 0.20), and RTX PRO 6000 minimax-h3-blackwell" src="assets/gpu-benchmarks-light.svg?v=4" width="100%" />
   </picture>
 </p>
 
-<sub>All-in serverless GPU + CPU + RAM pricing (`$3.52–$3.64/hr` RTX PRO 6000 vs `$8.38/hr` B200) · 10 s `1344×768` 24 fps clip (`243` frames, 8-step LightX2V v1.1, identical 8-bit DiT weights) · Warm steady-state vs Cold (container boot + first 10 s clip)</sub>
+<sub>10 s `1344×768` 24 fps clip (`243` frames, 8-step LightX2V v1.1, identical 8-bit DiT weights) · Warm steady-state vs Cold (container boot + JIT + first 10 s clip)</sub>
 
 ## Contents
 
@@ -40,9 +40,9 @@ Every MiniMax-H3 task (`T2V`, `I2V`/`FL2VA`, `Ref2VA` audio+video lip-sync) runs
 
 ## 2. Why stock `tela` is slow out of the box — and how we fix it
 
-Running stock `sfumato-ai/tela` unmodified on an RTX PRO 6000 (`4c/8G`, `$3.64/hr`) boots in `16.6 s`, but a 10 s `1344×768` clip still takes **`145.1 s` (Dense)** or **`88.0 s` (default Spark 0.20)** — **`98.9 s`** on 10 s `Ref2VA` — slower than B200 `vLLM-Omni` (`61.9 s` / `65.5 s`). Four bottlenecks explain the gap:
+As our baseline we benchmarked unmodified [sfumato-ai/tela](https://github.com/sfumato-ai/tela) on RTX PRO 6000 (`4c/8G`) with its recommended fast settings (`--spark on` at default top-k `0.20`, 8-step LightX2V v1.1 LoRA, 36-layer ViT3D VAE, standard build). It boots in `16.6 s`, but a 10 s `1344×768` clip still takes **`88.0 s`** (`98.9 s` on `Ref2VA`) — slower than B200 `vLLM-Omni` (`61.9 s` / `65.5 s`). Four bottlenecks explain the gap:
 
-1. **8 full DiT evaluations with uncached attention (`dit 80.7 s` Spark / `138.2 s` Dense):** Stock `tela` runs 2 full dense warmup steps plus 6 Spark 20% sparse steps, recomputing block tables and copying reblock buffers across PCIe every step without CUDA Graph capture.
+1. **8 full DiT evaluations with uncached attention (`dit 80.7 s`):** Stock `tela` runs 2 full dense warmup steps plus 6 Spark 20% sparse steps, recomputing block tables and copying reblock buffers across PCIe every step without CUDA Graph capture.
 2. **Full 36-layer ViT3D VAE decode (`5.86 s` per 10 s clip):** Stock `tela` decodes every video latent through all 36 ViT3D layers with no TileShare reuse and no dynamic layer support for distilled 12-layer LightVAE decoders.
 3. **Runtime LoRA application & un-fused BF16 intermediates:** Applying the 8-step Turbo LoRA at runtime adds per-layer compute and slows cold boot, while BF16 SwiGLU intermediate buffers and shared-memory ConvRot staging burn `4.2–4.7 s` of extra non-MMA kernel time on RTX PRO 6000.
 4. **Virtual PTX JIT on every cold container (`+10–11 s` on Job 1):** Compiling virtual PTX architectures stalls the very first render (`44.0 s` vs `34.0 s` warm on a 5 s stock `tela` clip). Compiling native `120a-real` SASS (zero PTX) and persisting `CUDA_CACHE_PATH` eliminates the JIT stall completely (`6.88 s` boot, `18.43 s` cold Job 1).
@@ -91,11 +91,10 @@ All self-hosted runs were measured with identical prompts, seeds, `1344×768` 24
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---|
 | **RTX PRO 6000 · `minimax-h3-blackwell` + 12L (`2c/4G`)** | `$3.52` | **`6.88 s`**† | **`16.60 s`** | **`37.23 s`** | **`21.11 s`** | **`42.25 s`** | **`$0.0364`** | **`233.4 s` (`$0.228`)** | **`1.66×` faster · `3.96×` cheaper** |
 | **RTX PRO 6000 · `minimax-h3-blackwell` + 36L (`2c/4G`)** | `$3.52` | `6.88 s`† | `17.74 s` | `39.77 s` | `22.36 s` | `44.95 s` | `$0.0389` | `249.0 s` (`$0.243`) | `1.56×` faster · `3.70×` cheaper |
-| **RTX PRO 6000 · stock `tela` Spark 0.20 (`4c/8G`)** | `$3.64` | `16.55 s`‡ | `34.00 s` | `88.00 s` | `46.29 s` | `98.85 s` | `$0.0890` | `549.7 s` (`$0.556`) | `0.70×` speed · `1.62×` cheaper |
-| **RTX PRO 6000 · stock `tela` Dense (`4c/8G`)** | `$3.64` | `16.55 s`‡ | — | `145.14 s` | — | — | `$0.1468` | — | `0.43×` speed · `0.98×` cost |
+| **RTX PRO 6000 · stock `tela` (`4c/8G`, default Spark 0.20)** | `$3.64` | `16.55 s`‡ | `34.00 s` | `88.00 s` | `46.29 s` | `98.85 s` | `$0.0890` | `549.7 s` (`$0.556`) | `0.70×` speed · `1.62×` cheaper |
 | **B200 · `vLLM-Omni` (`8c/64G`, FP8 + LightVAE)** | `$8.38` | `154.6 s` | `21.39 s` | `61.90 s` | `23.62 s` | `65.47 s` | `$0.1441` | `378.5 s` (`$0.883`) | `1.00×` baseline |
 
-<sub>*60 s Batch = 4×10 s T2V/FL2VA + 2×10 s Lip-Sync Ref2VA, warm steady state. †Boot shown at `4c/8G` (`$3.64/hr`, +3.6%); `2c/4G` boots in `12.93 s`. ‡Stock `tela` also incurs `+10.0 s` of PTX JIT on cold Job 1 (`114.6 s` / `$0.116` cold TTFC for 10 s Spark).</sub>
+<sub>*60 s Batch = 4×10 s T2V/FL2VA + 2×10 s Lip-Sync Ref2VA, warm steady state. †Boot shown at `4c/8G` (`$3.64/hr`, +3.6%); `2c/4G` boots in `12.93 s`. ‡Stock `tela` also incurs `+10.0 s` of PTX JIT on cold Job 1 (`114.6 s` cold TTFC for 10 s).</sub>
 
 ### Cost vs. hosted MiniMax H3 APIs (`768p`)
 
