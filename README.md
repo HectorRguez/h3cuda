@@ -128,12 +128,12 @@ with H3Server(ServerConfig(
 
 Side-by-side outputs (`1344×768`, 24 fps, identical prompts and reference inputs) comparing **B200 `vLLM-Omni`** against **RTX PRO 6000 `minimax-h3-blackwell`** (8-bit INT8, full 36-layer Video VAE):
 
-### 10 s Text-to-Video (B-Roll)
+### 10 s Text-to-Video (Cinematic Tracking Shot)
 
 | B200 · `vLLM-Omni` (`61.9 s` · `$0.144`) | RTX PRO 6000 · `minimax-h3-blackwell` (`39.8 s` · `$0.039`) |
 |---|---|
-| ![B200 10s T2V preview](assets/samples/broll_b200_preview.webp) | ![RTX PRO 6000 10s T2V preview](assets/samples/broll_rtx6000_preview.webp) |
-| [Full 1344×768 MP4 (12.2 MB)](assets/samples/broll_10s_b200_vllm_omni.mp4) | [Full 1344×768 MP4 (3.9 MB)](assets/samples/broll_10s_rtx6000_int8.mp4) |
+| ![B200 10s Kyoto rain alley preview](assets/samples/kyoto_b200_preview.webp) | ![RTX PRO 6000 10s Kyoto rain alley preview](assets/samples/kyoto_rtx6000_preview.webp) |
+| [Full 1344×768 MP4 (17.8 MB)](assets/samples/kyoto_10s_b200_vllm_omni.mp4) | [Full 1344×768 MP4 (6.7 MB)](assets/samples/kyoto_10s_rtx6000_int8.mp4) |
 
 ### 5 s Image-to-Video (Animated Diagram · Text Preservation)
 
