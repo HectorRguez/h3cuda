@@ -1,10 +1,10 @@
 # minimax-h3-blackwell
 
-Serving MiniMax-H3 on `vLLM-Omni` needs an NVIDIA B200 (`150 GiB` VRAM, `20+ GB` PyTorch image) and takes **155 s** to cold-boot. Bare-metal C++20/CUDA inference via [sfumato-ai/tela](https://github.com/sfumato-ai/tela) eliminates the Python ML stack and boots in seconds, enabling aggressive scale-down serving, though out of the box it is still slower than B200.
+Serving MiniMax-H3 on `vLLM-Omni` needs an NVIDIA B200 (`150 GiB` VRAM, `20+ GB` PyTorch image) and takes **155 s** to cold-boot. 
 
-The goal of this project is faster-than-B200 throughput with a 7-second cold boot at nearly **4× lower cost per clip**, targeting the **RTX Blackwell (`sm_120`)** architecture across **every MiniMax-H3 task**. It includes Text-to-Video (`T2V`), Image/First-Frame-to-Video (`I2V`/`FL2VA`), and Reference-to-Video (`Ref2VA`).
+Bare-metal C++20/CUDA inference via [sfumato-ai/tela](https://github.com/sfumato-ai/tela) eliminates the Python ML stack and boots in seconds, enabling aggressive scale-down serving, though out of the box it is still slower than B200.
 
-We ship one stripped C++20/CUDA binary (`120a-real` zero-PTX) in a **~1.1 GB** PyTorch-less runtime image. On an NVIDIA RTX PRO 6000 Blackwell (`$3.52/hr` with `2 CPU / 4 GiB RAM`), it boots in **6.9 s** (`4c/8G`), renders a 10 s `1344×768` clip in **37.2 s** warm (**`$0.036`**) and **44.1 s** cold (**`$0.045`**) — **1.66× faster warm, 4.91× faster cold, 3.96×–11.2× cheaper** than B200 `vLLM-Omni` (`$8.38/hr`), and **11×–22× cheaper** than hosted MiniMax H3 / H3 Turbo APIs on fal.ai and OpenRouter.
+The goal of this project is faster-than-B200 throughput with a 7-second cold boot at nearly **4× lower cost per clip**, targeting the **RTX Blackwell** architecture across **every MiniMax-H3 task**. It includes Text-to-Video (`T2V`), Image/First-Frame-to-Video (`I2V`/`FL2VA`), and Reference-to-Video (`Ref2VA`).
 
 <p>
   <picture>
