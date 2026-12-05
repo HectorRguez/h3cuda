@@ -31,6 +31,6 @@ Sfumato Source-Available Community License v1.0 (see `LICENSE-TELA`), including
 Section 3's Commercial License Requirement for Legal Entities with >= USD $1M
 annual gross revenue or >= USD $1M cumulative external funding.
 
-Pretrained model weights (MiniMax-H3, Qwen3-VL, LightX2V Turbo LoRAs, LightVAE,
+Pretrained model weights (MiniMax-H3, Qwen3-VL, LightX2V Turbo LoRAs,
 and community quantizations) remain subject to their respective original
 licenses.
