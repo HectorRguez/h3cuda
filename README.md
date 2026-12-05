@@ -1,6 +1,6 @@
 # minimax-h3-blackwell
 
-Serving MiniMax-H3 on `vLLM-Omni` needs an NVIDIA B200 (`150 GiB` VRAM, `20+ GB` PyTorch image) and takes **155 s** to cold-boot.
+Serving MiniMax-H3 on `vLLM-Omni` needs an NVIDIA B200 (`150 GiB` VRAM, `20+ GB` PyTorch image) and takes **140 s** to cold-boot.
 
 Bare-metal C++20/CUDA inference via [sfumato-ai/tela](https://github.com/sfumato-ai/tela) eliminates the Python ML stack and boots in seconds, enabling aggressive scale-down serving. Out of the box on an RTX PRO 6000, however, its warm throughput still trails B200.
 
@@ -8,13 +8,13 @@ The goal of this project is B200-class warm throughput with fast cold boots at l
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=8" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=8" />
-    <img alt="Figure 1: 10s 1344x768 MiniMax-H3 warm and cold time-to-clip comparing B200 vLLM-Omni, RTX PRO 6000 stock tela, and RTX PRO 6000 minimax-h3-blackwell." src="assets/gpu-benchmarks-light.svg?v=8" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=9" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=9" />
+    <img alt="Figure 1: 10s 1344x768 MiniMax-H3 warm and cold time-to-clip comparing B200 vLLM-Omni, RTX PRO 6000 stock tela, and RTX PRO 6000 minimax-h3-blackwell." src="assets/gpu-benchmarks-light.svg?v=9" width="100%" />
   </picture>
 </p>
 
-<sub>Figure 1: Warm steady-state and cold-start wall time for a 10 s `1344×768` 24 fps clip (full untouched 36-layer Video VAE on RTX PRO 6000; 12-layer LightVAE on B200 `vLLM-Omni`).</sub>
+<sub>Figure 1: Warm steady-state and cold-start wall time for a 10 s `1344×768` 24 fps clip (identical 8-bit weights, 8-step LightX2V v1.1 schedule, and full 36-layer Video VAE on every engine).</sub>
 
 ## Contents
 
@@ -41,7 +41,7 @@ MiniMax-H3 models joint video and audio generation through a single unified pipe
 
 ## 2. Why Stock `tela` Trails B200
 
-We benchmarked unmodified [sfumato-ai/tela](https://github.com/sfumato-ai/tela) on an RTX PRO 6000 using its recommended fast configuration (default Spark attention at 20% top-k with 2 dense warmup steps, 8-step LightX2V v1.1 LoRA, full 36-layer Video VAE, standard build). Although cold boot drops from `154.6 s` on B200 `vLLM-Omni` to `16.6 s`, a 10 s clip still takes `88.0 s` warm (`98.9 s` on `Ref2VA`) versus `61.9 s` (`65.5 s`) on B200 for two reasons:
+We benchmarked unmodified [sfumato-ai/tela](https://github.com/sfumato-ai/tela) on an RTX PRO 6000 using its recommended fast configuration (default Spark attention at 20% top-k with 2 dense warmup steps, 8-step LightX2V v1.1 LoRA, full 36-layer Video VAE, standard build). Although cold boot drops from `140.2 s` on B200 `vLLM-Omni` to `16.6 s`, a 10 s clip still takes `88.0 s` warm (`98.9 s` on `Ref2VA`) versus `65.7 s` (`68.8 s`) on B200 for two reasons:
 
 - **Redundant denoising and attention work:** Stock `tela` evaluates all 8 DiT steps (2 dense warmup steps + 6 sparse steps at 20% top-k), recomputing sparse attention maps and copying them over PCIe on every step without CUDA Graphs.
 - **Unfused kernels and cold-start JIT:** Runtime LoRA math, unfused intermediate memory writes, and virtual PTX compilation add extra GPU overhead on every step plus a `+10 s` JIT stall on the first cold job.
@@ -77,12 +77,12 @@ Table 1 compares our worst-case task — a **10 s `1344×768` `Ref2VA` lip-sync 
 |---|---:|---:|---:|---:|
 | **RTX PRO 6000 · `minimax-h3-blackwell`** | **`68.9 s`** | **`$0.0067`** | **`$0.067`** | **`1.0×`** |
 | **RTX PRO 6000 · stock `tela`** | `98.9 s` | `$0.0100` | `$0.100` | `1.5×` |
-| **B200 · `vLLM-Omni`** | `65.5 s` | `$0.0152` | `$0.152` | `2.3×` |
+| **B200 · `vLLM-Omni`** | `68.8 s` | `$0.0160` | `$0.160` | `2.4×` |
 | Hosted **MiniMax H3 Turbo** (`fal.ai`) | — | `$0.0400` | `$0.400` | `6.0×` |
 | Hosted **MiniMax H3** (`fal.ai`) | — | `$0.0600` | `$0.600` | `9.0×` |
 | Hosted **MiniMax H3** (`OpenRouter` / MiniMax API) | — | `$0.0800` | `$0.800` | `11.9×` |
 
-<sub>Table 1: Worst-case (`Ref2VA`) self-hosted cost using on-demand Modal all-in hourly rates (`$3.52/hr` RTX PRO 6000 `2c/4G`, `$3.64/hr` stock `tela` `4c/8G`, `$8.38/hr` B200 `8c/64G`; both RTX PRO 6000 rows run the full untouched 36-layer Video VAE, while B200 `vLLM-Omni` runs the 12-layer LightVAE) versus published pay-as-you-go `768p` hosted API output rates, excluding extra reference-input surcharges.</sub>
+<sub>Table 1: Worst-case (`Ref2VA`) self-hosted cost using on-demand Modal all-in hourly rates (`$3.52/hr` RTX PRO 6000 `2c/4G`, `$3.64/hr` stock `tela` `4c/8G`, `$8.38/hr` B200 `8c/64G`; all three self-hosted setups run the identical full 36-layer Video VAE) versus published pay-as-you-go `768p` hosted API output rates, excluding extra reference-input surcharges.</sub>
 
 ## Quickstart
 
@@ -124,35 +124,35 @@ with H3Server(ServerConfig(
 
 ## Samples
 
-Side-by-side outputs (`1344×768`, 24 fps, identical prompts and reference inputs) comparing **B200 `vLLM-Omni`** against **RTX PRO 6000 `minimax-h3-blackwell`** (8-bit INT8, full untouched 36-layer Video VAE):
+Side-by-side outputs (`1344×768`, 24 fps, identical prompts, reference inputs, and full 36-layer Video VAE) comparing **B200 `vLLM-Omni`** against **RTX PRO 6000 `minimax-h3-blackwell`**:
 
 ### 10 s Text-to-Video (Cinematic Tracking Shot)
 
-| B200 · `vLLM-Omni` (`61.9 s`) | RTX PRO 6000 · `minimax-h3-blackwell` (`61.6 s`) |
+| B200 · `vLLM-Omni` (`65.7 s`) | RTX PRO 6000 · `minimax-h3-blackwell` (`61.6 s`) |
 |---|---|
-| ![B200 10s Kyoto rain alley preview](assets/samples/kyoto_b200_preview.webp?v=3) | ![RTX PRO 6000 10s Kyoto rain alley preview](assets/samples/kyoto_rtx6000_preview.webp?v=3) |
-| [Full 1344×768 MP4 (17.8 MB)](assets/samples/kyoto_10s_b200_vllm_omni.mp4) | [Full 1344×768 MP4 (5.5 MB)](assets/samples/kyoto_10s_rtx6000_int8.mp4) |
+| ![B200 10s Kyoto rain alley preview](assets/samples/kyoto_b200_preview.webp?v=4) | ![RTX PRO 6000 10s Kyoto rain alley preview](assets/samples/kyoto_rtx6000_preview.webp?v=4) |
+| [Full 1344×768 MP4 (18.9 MB)](assets/samples/kyoto_10s_b200_vllm_omni.mp4) | [Full 1344×768 MP4 (5.5 MB)](assets/samples/kyoto_10s_rtx6000_int8.mp4) |
 
 ### 5 s Image-to-Video (Animated Diagram · Text Preservation)
 
-| B200 · `vLLM-Omni` (`35.6 s`) | RTX PRO 6000 · `minimax-h3-blackwell` (`28.2 s`) |
+| B200 · `vLLM-Omni` (`26.5 s`) | RTX PRO 6000 · `minimax-h3-blackwell` (`28.2 s`) |
 |---|---|
-| ![B200 5s diagram preview](assets/samples/diagram_b200_preview.webp?v=3) | ![RTX PRO 6000 5s diagram preview](assets/samples/diagram_rtx6000_preview.webp?v=3) |
-| [Full 1344×768 MP4 (5.1 MB)](assets/samples/diagram_5s_b200_vllm_omni.mp4) | [Full 1344×768 MP4 (0.8 MB)](assets/samples/diagram_5s_rtx6000_int8.mp4) |
+| ![B200 5s diagram preview](assets/samples/diagram_b200_preview.webp?v=4) | ![RTX PRO 6000 5s diagram preview](assets/samples/diagram_rtx6000_preview.webp?v=4) |
+| [Full 1344×768 MP4 (4.7 MB)](assets/samples/diagram_5s_b200_vllm_omni.mp4) | [Full 1344×768 MP4 (0.8 MB)](assets/samples/diagram_5s_rtx6000_int8.mp4) |
 
 ### 10 s Reference-to-Video (English Forced-Audio Lip-Sync)
 
-| B200 · `vLLM-Omni` (`65.5 s`) | RTX PRO 6000 · `minimax-h3-blackwell` (`68.9 s`) |
+| B200 · `vLLM-Omni` (`68.8 s`) | RTX PRO 6000 · `minimax-h3-blackwell` (`68.9 s`) |
 |---|---|
-| ![B200 10s English Ref2VA preview](assets/samples/presenter_en_b200_preview.webp?v=3) | ![RTX PRO 6000 10s English Ref2VA preview](assets/samples/presenter_en_rtx6000_preview.webp?v=3) |
-| [Full 1344×768 MP4 + English audio (6.8 MB)](assets/samples/presenter_en_10s_b200_vllm_omni.mp4) | [Full 1344×768 MP4 + 48 kHz English audio (2.5 MB)](assets/samples/presenter_en_10s_rtx6000_int8.mp4) |
+| ![B200 10s English Ref2VA preview](assets/samples/presenter_en_b200_preview.webp?v=4) | ![RTX PRO 6000 10s English Ref2VA preview](assets/samples/presenter_en_rtx6000_preview.webp?v=4) |
+| [Full 1344×768 MP4 + English audio (7.4 MB)](assets/samples/presenter_en_10s_b200_vllm_omni.mp4) | [Full 1344×768 MP4 + 48 kHz English audio (2.5 MB)](assets/samples/presenter_en_10s_rtx6000_int8.mp4) |
 
-Figure 4 shows native 100%-zoom `280×280` pixel crops taken directly from the three sample outputs above comparing B200 `vLLM-Omni` against RTX PRO 6000 `minimax-h3-blackwell` on the untouched 36-layer Video VAE.
+Figure 4 shows native 100%-zoom `280×280` pixel crops taken directly from the three sample outputs above comparing B200 `vLLM-Omni` against RTX PRO 6000 `minimax-h3-blackwell` on the identical full 36-layer Video VAE.
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/visual-parity-dark.svg?v=3" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/visual-parity-light.svg?v=3" />
-    <img alt="Figure 4: 100%-zoom native pixel crops comparing B200 vLLM-Omni against RTX PRO 6000 minimax-h3-blackwell across T2V, I2V diagram, and Ref2VA English lip-sync." src="assets/visual-parity-light.svg?v=3" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/visual-parity-dark.svg?v=4" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/visual-parity-light.svg?v=4" />
+    <img alt="Figure 4: 100%-zoom native pixel crops comparing B200 vLLM-Omni against RTX PRO 6000 minimax-h3-blackwell across T2V, I2V diagram, and Ref2VA English lip-sync on the identical full 36-layer Video VAE." src="assets/visual-parity-light.svg?v=4" width="100%" />
   </picture>
 </p>
