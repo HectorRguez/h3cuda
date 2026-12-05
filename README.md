@@ -71,15 +71,15 @@ To remove these bottlenecks, we fuse SwiGLU activation with INT8 quantization di
 
 ## 5. Cost Comparison
 
-| Setup (`1344×768`, 10 s clip) | 10 s Time | $/sec of video | $/10 s clip | Relative cost |
-|---|---:|---:|---:|---:|
-| **RTX PRO 6000 · `minimax-h3-blackwell`** | **`68.9 s`** | **`$0.0067`** | **`$0.067`** | **`1.0×`** |
-| **RTX PRO 6000 · stock `tela`** | `98.9 s` | `$0.0100` | `$0.100` | `1.5×` |
-| **L40S · stock `tela`** | `174.8 s` | `$0.0108` | `$0.108` | `1.6×` |
-| **B200 · `vLLM-Omni`** | `68.8 s` | `$0.0160` | `$0.160` | `2.4×` |
-| Hosted **MiniMax H3 Turbo** (`fal.ai`) | — | `$0.0400` | `$0.400` | `6.0×` |
-| Hosted **MiniMax H3** (`fal.ai`) | — | `$0.0600` | `$0.600` | `9.0×` |
-| Hosted **MiniMax H3** (`OpenRouter` / MiniMax API) | — | `$0.0800` | `$0.800` | `11.9×` |
+| Setup (`1344×768`, 10 s clip) | 10 s Time | $/sec of video | $/10 s clip |
+|---|---:|---:|---:|
+| **RTX PRO 6000 · `minimax-h3-blackwell`** | 68.9 s | **$0.0067** | **$0.067** |
+| RTX PRO 6000 · stock `tela` | 98.9 s | $0.0100 | $0.100 |
+| L40S · stock `tela` | 174.8 s | $0.0108 | $0.108 |
+| B200 · `vLLM-Omni` | 68.8 s | $0.0160 | $0.160 |
+| Hosted MiniMax H3 Turbo (`fal.ai`) | — | $0.0400 | $0.400 |
+| Hosted MiniMax H3 (`fal.ai`) | — | $0.0600 | $0.600 |
+| Hosted MiniMax H3 (`OpenRouter` / MiniMax API) | — | $0.0800 | $0.800 |
 
 <sub>Table 1: Worst-case (`Ref2VA`) self-hosted cost using on-demand Modal all-in hourly rates (`$3.52/hr` RTX PRO 6000 `2c/4G`, `$3.64/hr` RTX PRO 6000 stock `tela` `4c/8G`, `$2.23/hr` L40S `4c/8G`, `$8.38/hr` B200 `8c/64G`; all four self-hosted setups run the identical full 36-layer Video VAE) versus published pay-as-you-go `768p` hosted API output rates, excluding extra reference-input surcharges.</sub>
 
