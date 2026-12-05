@@ -8,9 +8,9 @@ The goal of this project is B200-class warm throughput with fast cold boots at l
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=9" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=9" />
-    <img alt="Figure 1: 10s 1344x768 MiniMax-H3 warm and cold time-to-clip comparing B200 vLLM-Omni, RTX PRO 6000 stock tela, and RTX PRO 6000 minimax-h3-blackwell." src="assets/gpu-benchmarks-light.svg?v=9" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=10" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=10" />
+    <img alt="Figure 1: 10s 1344x768 MiniMax-H3 warm and cold time-to-clip comparing B200 vLLM-Omni, L40S stock tela, RTX PRO 6000 stock tela, and RTX PRO 6000 minimax-h3-blackwell." src="assets/gpu-benchmarks-light.svg?v=10" width="100%" />
   </picture>
 </p>
 
@@ -41,7 +41,7 @@ MiniMax-H3 models joint video and audio generation through a single unified pipe
 
 ## 2. Why Stock `tela` Trails B200
 
-We benchmarked unmodified [sfumato-ai/tela](https://github.com/sfumato-ai/tela) on an RTX PRO 6000 using its recommended fast configuration (default Spark attention at 20% top-k with 2 dense warmup steps, 8-step LightX2V v1.1 LoRA, full 36-layer Video VAE, standard build). Although cold boot drops from `140.2 s` on B200 `vLLM-Omni` to `16.6 s`, a 10 s clip still takes `88.0 s` warm (`98.9 s` on `Ref2VA`) versus `65.7 s` (`68.8 s`) on B200 for two reasons:
+We benchmarked unmodified [sfumato-ai/tela](https://github.com/sfumato-ai/tela) on both an L40S (`48 GB`) and an RTX PRO 6000 (`96 GB`) using its recommended fast configuration (default Spark attention at 20% top-k with 2 dense warmup steps, 8-step LightX2V v1.1 LoRA, full 36-layer Video VAE, standard build). Running stock `tela` on a cheaper L40S takes `157.2 s` warm (`174.8 s` on `Ref2VA`) — slower and more expensive per clip than an RTX PRO 6000. Moving to an RTX PRO 6000 cuts warm latency to `88.0 s` (`98.9 s` on `Ref2VA`) and cold boot to `16.6 s` (vs. `140.2 s` on B200 `vLLM-Omni`), but still trails B200's `65.7 s` (`68.8 s`) for two reasons:
 
 - **Memory-conservative staging and redundant work:** Engineered for smaller GPUs, stock `tela` stages sparse attention routing tables through host memory over PCIe, disables CUDA Graphs at 10 s token counts, and evaluates all 8 DiT steps (2 dense warmup steps + 6 sparse steps at 20% top-k) — even though `96 GB` of VRAM easily holds the entire 8-bit DiT (`21 GB`), 32B Qwen3-VL encoder, full 36-layer Video VAE, and attention caches resident simultaneously with zero offloading.
 - **Unfused kernels and cold-start JIT:** Runtime LoRA math, unfused intermediate memory writes, and virtual PTX compilation add extra GPU overhead on every step plus a `+10 s` JIT stall on the first cold job.
@@ -75,12 +75,13 @@ To remove these bottlenecks, we fuse SwiGLU activation with INT8 quantization di
 |---|---:|---:|---:|---:|
 | **RTX PRO 6000 · `minimax-h3-blackwell`** | **`68.9 s`** | **`$0.0067`** | **`$0.067`** | **`1.0×`** |
 | **RTX PRO 6000 · stock `tela`** | `98.9 s` | `$0.0100` | `$0.100` | `1.5×` |
+| **L40S · stock `tela`** | `174.8 s` | `$0.0108` | `$0.108` | `1.6×` |
 | **B200 · `vLLM-Omni`** | `68.8 s` | `$0.0160` | `$0.160` | `2.4×` |
 | Hosted **MiniMax H3 Turbo** (`fal.ai`) | — | `$0.0400` | `$0.400` | `6.0×` |
 | Hosted **MiniMax H3** (`fal.ai`) | — | `$0.0600` | `$0.600` | `9.0×` |
 | Hosted **MiniMax H3** (`OpenRouter` / MiniMax API) | — | `$0.0800` | `$0.800` | `11.9×` |
 
-<sub>Table 1: Worst-case (`Ref2VA`) self-hosted cost using on-demand Modal all-in hourly rates (`$3.52/hr` RTX PRO 6000 `2c/4G`, `$3.64/hr` stock `tela` `4c/8G`, `$8.38/hr` B200 `8c/64G`; all three self-hosted setups run the identical full 36-layer Video VAE) versus published pay-as-you-go `768p` hosted API output rates, excluding extra reference-input surcharges.</sub>
+<sub>Table 1: Worst-case (`Ref2VA`) self-hosted cost using on-demand Modal all-in hourly rates (`$3.52/hr` RTX PRO 6000 `2c/4G`, `$3.64/hr` RTX PRO 6000 stock `tela` `4c/8G`, `$2.23/hr` L40S `4c/8G`, `$8.38/hr` B200 `8c/64G`; all four self-hosted setups run the identical full 36-layer Video VAE) versus published pay-as-you-go `768p` hosted API output rates, excluding extra reference-input surcharges.</sub>
 
 ## Quickstart
 
