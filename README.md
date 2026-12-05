@@ -1,20 +1,20 @@
 # minimax-h3-blackwell
 
-Serving MiniMax-H3 on `vLLM-Omni` requires an NVIDIA B200 (`150 GiB` VRAM, `20+ GB` PyTorch image, `$8.38/hr`) and takes **155 s** to cold-boot — designed to stay warm 24/7, not to scale to zero. Bare-metal C++20/CUDA inference via [sfumato-ai/tela](https://github.com/sfumato-ai/tela) eliminates the Python ML stack and boots in seconds on `4 GiB` of host RAM, **but out of the box on RTX PRO 6000 Blackwell it is slower than B200** (`88.0 s` Spark / `145.1 s` Dense per 10 s clip, plus `+10 s` of Job-1 PTX JIT).
+Serving MiniMax-H3 on `vLLM-Omni` needs an NVIDIA B200 (`150 GiB` VRAM, `20+ GB` PyTorch image) and takes **155 s** to cold-boot. Bare-metal C++20/CUDA inference via [sfumato-ai/tela](https://github.com/sfumato-ai/tela) eliminates the Python ML stack and boots in seconds, enabling aggressive scale-down serving, though out of the box it is still slower than B200.
 
-`minimax-h3-blackwell` optimizes the engine specifically for the **RTX Blackwell (`sm_120`)** GPU generation (RTX PRO 6000, RTX 5090, RTX PRO 5000/4500, RTX 5080) across **every MiniMax-H3 task** — Text-to-Video (`T2V`), Image/First-Frame-to-Video (`I2V`/`FL2VA`), and Reference-to-Video lip-sync (`Ref2VA`) — beating B200 `vLLM-Omni` on both warm and cold throughput while keeping all of bare-metal C++'s memory and cold-start advantages.
+The goal of this project is faster-than-B200 throughput with a 7-second cold boot at nearly **4× lower cost per clip**, targeting the **Blackwell `sm_120` GPU generation** (RTX PRO 6000, RTX 5090, RTX PRO 5000/4500, RTX 5080) across **every MiniMax-H3 task**. It includes Text-to-Video (`T2V`), Image/First-Frame-to-Video (`I2V`/`FL2VA`), and Reference-to-Video (`Ref2VA`).
 
-We ship one stripped C++20/CUDA binary (`120a-real`, zero PTX) in a **~1.1 GB** PyTorch-less runtime image. On an NVIDIA RTX PRO 6000 Blackwell (`$3.52/hr` all-in on Modal with `2 CPU / 4 GiB RAM`), it boots in **6.9 s** (`4c/8G`), renders a 10 s `1344×768` clip in **37.2 s** warm (**`$0.036`**) and **44.1 s** cold (**`$0.045`**) — **2.36×–3.90× faster than stock `tela`** on the same GPU, and **1.66× faster warm, 4.91× faster cold, and 3.96×–11.2× cheaper** than B200 `vLLM-Omni`.
+We ship one stripped C++20/CUDA binary (`120a-real` zero-PTX) in a **~1.1 GB** PyTorch-less runtime image. On an NVIDIA RTX PRO 6000 Blackwell (`$3.52/hr` with `2 CPU / 4 GiB RAM`), it boots in **6.9 s** (`4c/8G`), renders a 10 s `1344×768` clip in **37.2 s** warm (**`$0.036`**) and **44.1 s** cold (**`$0.045`**) — **1.66× faster warm, 4.91× faster cold, and 3.96×–11.2× cheaper** than B200 `vLLM-Omni` (`$8.38/hr`).
 
 <p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=3" />
     <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=3" />
-    <img alt="10s 1344x768 MiniMax-H3 warm and cold time-to-clip and all-in Modal cost comparing B200 vLLM-Omni, RTX PRO 6000 stock tela (Dense and Spark 0.20), and RTX PRO 6000 minimax-h3-blackwell" src="assets/gpu-benchmarks-light.svg?v=3" width="100%" />
+    <img alt="10s 1344x768 MiniMax-H3 warm and cold time-to-clip and all-in cost comparing B200 vLLM-Omni, RTX PRO 6000 stock tela (Dense and Spark 0.20), and RTX PRO 6000 minimax-h3-blackwell" src="assets/gpu-benchmarks-light.svg?v=3" width="100%" />
   </picture>
 </p>
 
-<sub>Modal all-in billing (GPU + CPU + RAM) · 10 s `1344×768` 24 fps clip (`243` frames, 8-step LightX2V v1.1, identical 8-bit DiT weights) · Warm steady-state vs Cold (container boot + first 10 s clip)</sub>
+<sub>All-in serverless GPU + CPU + RAM pricing (`$3.52–$3.64/hr` RTX PRO 6000 vs `$8.38/hr` B200) · 10 s `1344×768` 24 fps clip (`243` frames, 8-step LightX2V v1.1, identical 8-bit DiT weights) · Warm steady-state vs Cold (container boot + first 10 s clip)</sub>
 
 ## Contents
 
@@ -23,7 +23,7 @@ We ship one stripped C++20/CUDA binary (`120a-real`, zero PTX) in a **~1.1 GB** 
 - [3. Kernel fusion and CUPTI flame-graph profile](#3-kernel-fusion-and-cupti-flame-graph-profile)
 - [4. Cold start, scaling curves, and container sizing](#4-cold-start-scaling-curves-and-container-sizing)
 - [5. Summary](#5-summary)
-- [Quickstart](#quickstart) · [Serverless integration](#serverless-integration) · [Samples](#samples) · [Tried and dropped](#tried-and-dropped) · [License](#license)
+- [Quickstart](#quickstart) · [Python API](#python-api) · [Samples](#samples) · [Tried and dropped](#tried-and-dropped) · [License](#license)
 
 ## 1. MiniMax-H3 architecture and Blackwell `sm_120` fit
 
@@ -93,7 +93,7 @@ The full interactive RTX PRO 6000 CUPTI stage flame graph is archived in [assets
 Warm-only microbenchmarks miss two production bottlenecks that dominate real serverless cost per clip:
 
 1. **Zero-PTX `120a-real` compilation + persisted `CUDA_CACHE_PATH` (`-11.2 s` cold Job-1 JIT eliminated):** A virtual `sm_120` build paid `+11.2 s` of one-time PTX JIT on the very first render (`29.6 s` vs `18.2 s` warm on 5 s clips). Compiling `-DCMAKE_CUDA_ARCHITECTURES=120a-real` (native SASS, zero PTX) and persisting `CUDA_CACHE_PATH` on the volume (`49/49` cache hits) cut cold boot to **`6.88 s`** (`4c/8G`) and cold Job 1 to **`18.43 s`** (`25.3 s` TTFC vs B200 `vLLM-Omni`'s `176.0 s`).
-2. **Host RAM & CPU billing (`-18%` to `-30%` all-in $/clip):** Because there is no Python/PyTorch host heap, the entire 33B DiT + 32B Qwen3-VL + VAE stack runs with **zero OOMs, `0/50` streamed blocks, and zero GPU slowdown in just `4 GiB` host RAM** (`2 CPU / 4 GiB RAM`). Trimming Modal containers from `8c/64G` down to `2c/4G` (`$3.52/hr`) saves `$0.76/hr` of non-GPU billing; `4c/8G` (`$3.64/hr`, +3.6%) cuts cold boot in half (`6.88 s` vs `12.93 s`) for scale-to-zero bursts.
+2. **Host RAM & CPU billing (`-18%` to `-30%` all-in $/clip):** Because there is no Python/PyTorch host heap, the entire 33B DiT + 32B Qwen3-VL + VAE stack runs with **zero OOMs, `0/50` streamed blocks, and zero GPU slowdown in just `4 GiB` host RAM** (`2 CPU / 4 GiB RAM`). Trimming containers from `8c/64G` down to `2c/4G` (`$3.52/hr`) saves `$0.76/hr` of non-GPU billing; `4c/8G` (`$3.64/hr`, +3.6%) cuts cold boot in half (`6.88 s` vs `12.93 s`) for scale-to-zero bursts.
 
 <p>
   <picture>
@@ -107,7 +107,7 @@ Because `minimax-h3-blackwell` on RTX PRO 6000 beats B200 `vLLM-Omni` on **both*
 
 ## 5. Summary
 
-All runs measured on Modal with identical prompts, seeds, `1344×768` 24 fps resolution (`124 f` = 5 s, `243 f` = 10 s), and 48 kHz forced audio on `Ref2VA`, billed at live Modal all-in rates (`GPU + $0.0000131/core/s + $0.00000222/GiB/s`):
+All runs measured with identical prompts, seeds, `1344×768` 24 fps resolution (`124 f` = 5 s, `243 f` = 10 s), and 48 kHz forced audio on `Ref2VA`, priced at all-in serverless rates (`GPU + CPU + RAM`: `$3.52–$3.64/hr` on RTX PRO 6000, `$8.38/hr` on B200):
 
 | Configuration (8-bit weights, 8-step v1.1) | All-In $/hr | Cold Boot | 5 s T2V | 10 s T2V | 5 s Ref2VA | 10 s Ref2VA | $/10 s T2V | 60 s Batch* | vs B200 (10 s) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---|
@@ -144,36 +144,26 @@ docker run --rm --gpus all -p 8765:8765 \
 
 - **Full 36-layer ViT3D VAE:** omit `--lightvae` (or pass `--no-lightvae`) to decode with the original 36-layer INT8 VAE (`--vae-tileshare 6`).
 
-## Serverless integration
+## Python API
 
-Minimal Modal worker pulling directly from GHCR with lean container sizing:
+Embed `H3Server` inside any container worker (recommended sizing: `4 CPU / 8 GiB RAM` at `$3.64/hr` for `6.9 s` scale-to-zero bursts, or `2 CPU / 4 GiB RAM` at `$3.52/hr` for warm pools):
 
 ```python
 from pathlib import Path
-import modal
+from minimax_h3_blackwell import H3Server, ServerConfig
 
-image = modal.Image.from_registry("ghcr.io/hectorrguez/minimax-h3-blackwell:sm120").entrypoint([])
-vol = modal.Volume.from_name("minimax-h3-weights")
-
-@app.cls(
-    image=image,
-    gpu="RTX-PRO-6000",
-    cpu=4,          # 4c/8G ($3.64/hr): 6.9s boot for scale-to-zero bursts
-    memory=8192,    # or cpu=2, memory=4096 ($3.52/hr) for warm steady-state pools
-    volumes={"/models": vol, "/cache": vol},
-)
-class H3Worker:
-    @modal.enter()
-    def start(self):
-        from minimax_h3_blackwell import H3Server, ServerConfig
-
-        self.server = H3Server(ServerConfig(
-            models_dir=Path("/models/models"),
-            cache_dir=Path("/cache/cache"),
-            partition="fl2va",
-            lightvae=True,
-        ))
-        self.server.start()
+with H3Server(ServerConfig(
+    models_dir=Path("/models"),
+    cache_dir=Path("/cache"),
+    partition="fl2va",
+    lightvae=True,
+)) as server:
+    result = server.render(
+        prompt="Slow cinematic push-in across a sunlit brass watchmaker workbench",
+        output_path=Path("/outputs/clip.mp4"),
+        duration_sec=10.0,
+        seed=42,
+    )
 ```
 
 ## Samples

@@ -94,8 +94,8 @@ def _cmd_info(_: argparse.Namespace) -> int:
         "options_presenter_lightvae": render_options("presenter", lightvae=True),
         "frames_5s": frame_count(5.0),
         "frames_10s": frame_count(10.0),
-        "recommended_modal_burst": {"gpu": "RTX-PRO-6000", "cpu": 4, "memory_mib": 8192},
-        "recommended_modal_warm": {"gpu": "RTX-PRO-6000", "cpu": 2, "memory_mib": 4096},
+        "recommended_container_burst": {"gpu": "RTX-PRO-6000", "cpu": 4, "memory_mib": 8192},
+        "recommended_container_warm": {"gpu": "RTX-PRO-6000", "cpu": 2, "memory_mib": 4096},
     }
     print(json.dumps(payload, indent=2))
     return 0
