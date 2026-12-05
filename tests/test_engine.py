@@ -19,10 +19,13 @@ def test_server_command_fl2va():
     assert cmd[:2] == ["/opt/tela/bin/tela", "serve"]
     assert "dit=int8" in cmd
     assert "/models/diffusion_models/minimax-h3-fl2va-v11-8step-int8.safetensors" in cmd
-    assert "--vae-tileshare" in cmd
-    assert cmd[cmd.index("--vae-tileshare") + 1] == "0"
-    assert "--radial-warmup" in cmd
-    assert cmd[cmd.index("--radial-warmup") + 1] == "0"
+    assert "--spark-warmup" in cmd
+    assert cmd[cmd.index("--spark-warmup") + 1] == "0.25"
+    assert "--spark-topk" in cmd
+    assert cmd[cmd.index("--spark-topk") + 1] == "0.2"
+    assert "--vae-tileshare" not in cmd
+    assert "--radial-warmup" not in cmd
+    assert "--pv-tau" not in cmd
     assert "--lora" in cmd and cmd[cmd.index("--lora") + 1] == "none"
 
 
@@ -30,7 +33,7 @@ def test_server_command_ref2va():
     cfg = ServerConfig(models_dir=Path("/models"), partition="ref2va")
     cmd = cfg.build_command()
     assert "/models/diffusion_models/minimax-h3-ref2va-v11-8step-int8.safetensors" in cmd
-    assert cmd[cmd.index("--vae-tileshare") + 1] == "0"
+    assert cmd[cmd.index("--spark-topk") + 1] == "0.2"
 
 
 def test_server_base_url_normalizes_wildcard():
@@ -50,8 +53,8 @@ def test_server_render_seconds_and_frames():
     payload = srv._client.post.call_args.kwargs["json"]
     assert payload["frames"] == 243
     assert payload["out"] == "/outputs/clip.mp4"
-    assert "vae-tileshare=0" in payload["options"]
-    assert "radial-warmup=0" in payload["options"]
+    assert "spark-warmup=0.25" in payload["options"]
+    assert "spark-topk=0.2" in payload["options"]
 
     with pytest.raises(ValueError):
         srv.render(prompt="test", out="/tmp/a.mp4", seconds=5.0, frames=124)
@@ -61,10 +64,12 @@ def test_cli_serve_dry_run_and_info(capsys):
     rc = main(["serve", "--dry-run", "--partition", "fl2va"])
     assert rc == 0
     out = capsys.readouterr().out
-    assert "--vae-tileshare 0" in out
-    assert "--radial-warmup 0" in out
+    assert "--spark-warmup 0.25" in out
+    assert "--spark-topk 0.2" in out
+    assert "--vae-tileshare" not in out
+    assert "--radial-warmup" not in out
 
     rc_info = main(["info"])
     assert rc_info == 0
     info_out = capsys.readouterr().out
-    assert '"vae-tileshare=0"' in info_out
+    assert '"spark-warmup=0.25"' in info_out

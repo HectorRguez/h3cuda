@@ -35,16 +35,15 @@ def frame_count(seconds: float, fps: int = DEFAULT_FPS) -> int:
 
 @dataclass(frozen=True)
 class RenderPreset:
-    """Sparse-attention and velocity-extrapolation parameters (dense Step 0, untouched 36L VAE)."""
+    """Stock 2-dense-step Spark attention (20% top-k), VRAM routing reuse, and 5+3 Taylor skipping."""
 
     spark: str = "on"
-    spark_warmup: float = 0.125
-    spark_topk: float = 0.12
-    spark_topk_late: float = 0.08
+    spark_warmup: float = 0.25
+    spark_topk: float = 0.20
     reblock_reuse_all: str = "on"
+    step_cache: str = "taylor"
     taylor_skips: int = 3
     step_cache_alpha: float = 0.0
-    reuse_blocks_presenter: int = 45
 
     def request_options(
         self,
@@ -53,6 +52,9 @@ class RenderPreset:
         checkpoint: str | None = None,
     ) -> list[str]:
         """Build per-request `options` list for POST /render."""
+        if mode not in ("broll", "fl2va", "presenter"):
+            raise ValueError(f"Unsupported render mode: {mode!r}")
+
         opts: list[str] = []
         if checkpoint:
             opts.append(f"checkpoint={checkpoint}")
@@ -61,26 +63,10 @@ class RenderPreset:
             f"spark={self.spark}",
             f"spark-warmup={self.spark_warmup}",
             f"spark-topk={self.spark_topk}",
-            f"spark-topk-late={self.spark_topk_late}",
-            "radial-warmup=0",
             f"reblock-reuse-all={self.reblock_reuse_all}",
-        ])
-
-        if mode == "broll":
-            opts.append("step-cache=taylor")
-        elif mode == "fl2va":
-            opts.append("step-cache=reuse+taylor")
-        elif mode == "presenter":
-            opts.append("step-cache=reuse+taylor")
-            opts.append(f"reuse-blocks={self.reuse_blocks_presenter}")
-        else:
-            raise ValueError(f"Unsupported render mode: {mode!r}")
-
-        opts.extend([
+            f"step-cache={self.step_cache}",
             f"taylor-skips={self.taylor_skips}",
             f"step-cache-alpha={self.step_cache_alpha}",
-            "pv-tau=0.0",
-            "vae-tileshare=0",
         ])
         return opts
 

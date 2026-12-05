@@ -23,7 +23,7 @@
   <rect x="324" y="82" width="148" height="100" rx="6" fill="#35a877" />
   <text x="398" y="104" text-anchor="middle" font-size="13" font-weight="800" fill="#0d1117">33B Omni DiT</text>
   <text x="398" y="121" text-anchor="middle" font-size="10.5" font-weight="600" fill="#0d1117" opacity="0.93">50 joint blocks · MM-RoPE</text>
-  <text x="398" y="137" text-anchor="middle" font-size="10.2" font-weight="500" fill="#0d1117" opacity="0.90">Dense Step-0 + Spark</text>
+  <text x="398" y="137" text-anchor="middle" font-size="10.2" font-weight="500" fill="#0d1117" opacity="0.90">2-Dense + Spark 20%</text>
   <text x="398" y="153" text-anchor="middle" font-size="10.2" font-weight="500" fill="#0d1117" opacity="0.90">Tile-INT8 SwiGLU</text>
   <text x="398" y="169" text-anchor="middle" font-size="10.2" font-weight="500" fill="#0d1117" opacity="0.90">VRAM CUDA Graphs</text>
   <rect x="490" y="82" width="96" height="100" rx="6" fill="#35a877" />
