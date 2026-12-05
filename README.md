@@ -128,21 +128,21 @@ Side-by-side outputs (`1344×768`, 24 fps, identical prompts and reference input
 
 ### 10 s Text-to-Video (Cinematic Tracking Shot)
 
-| B200 · `vLLM-Omni` (`61.9 s` · `$0.144`) | RTX PRO 6000 · `minimax-h3-blackwell` (`61.6 s` · `$0.060`) |
+| B200 · `vLLM-Omni` (`61.9 s`) | RTX PRO 6000 · `minimax-h3-blackwell` (`61.6 s`) |
 |---|---|
 | ![B200 10s Kyoto rain alley preview](assets/samples/kyoto_b200_preview.webp?v=3) | ![RTX PRO 6000 10s Kyoto rain alley preview](assets/samples/kyoto_rtx6000_preview.webp?v=3) |
 | [Full 1344×768 MP4 (17.8 MB)](assets/samples/kyoto_10s_b200_vllm_omni.mp4) | [Full 1344×768 MP4 (5.5 MB)](assets/samples/kyoto_10s_rtx6000_int8.mp4) |
 
 ### 5 s Image-to-Video (Animated Diagram · Text Preservation)
 
-| B200 · `vLLM-Omni` (`35.6 s` · `$0.083`) | RTX PRO 6000 · `minimax-h3-blackwell` (`28.2 s` · `$0.028`) |
+| B200 · `vLLM-Omni` (`35.6 s`) | RTX PRO 6000 · `minimax-h3-blackwell` (`28.2 s`) |
 |---|---|
 | ![B200 5s diagram preview](assets/samples/diagram_b200_preview.webp?v=3) | ![RTX PRO 6000 5s diagram preview](assets/samples/diagram_rtx6000_preview.webp?v=3) |
 | [Full 1344×768 MP4 (5.1 MB)](assets/samples/diagram_5s_b200_vllm_omni.mp4) | [Full 1344×768 MP4 (0.8 MB)](assets/samples/diagram_5s_rtx6000_int8.mp4) |
 
 ### 10 s Reference-to-Video (English Forced-Audio Lip-Sync)
 
-| B200 · `vLLM-Omni` (`65.5 s` · `$0.152`) | RTX PRO 6000 · `minimax-h3-blackwell` (`68.9 s` · `$0.067`) |
+| B200 · `vLLM-Omni` (`65.5 s`) | RTX PRO 6000 · `minimax-h3-blackwell` (`68.9 s`) |
 |---|---|
 | ![B200 10s English Ref2VA preview](assets/samples/presenter_en_b200_preview.webp?v=3) | ![RTX PRO 6000 10s English Ref2VA preview](assets/samples/presenter_en_rtx6000_preview.webp?v=3) |
 | [Full 1344×768 MP4 + English audio (6.8 MB)](assets/samples/presenter_en_10s_b200_vllm_omni.mp4) | [Full 1344×768 MP4 + 48 kHz English audio (2.5 MB)](assets/samples/presenter_en_10s_rtx6000_int8.mp4) |
