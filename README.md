@@ -2,7 +2,7 @@
 
 Serving MiniMax-H3 on `vLLM-Omni` needs an NVIDIA B200 (`150 GiB` VRAM, `20+ GB` PyTorch image) and takes **140 s** to cold-boot.
 
-Bare-metal C++20/CUDA inference via [sfumato-ai/tela](https://github.com/sfumato-ai/tela) eliminates the Python ML stack and boots in seconds, enabling aggressive scale-down serving. Out of the box on an RTX PRO 6000, however, its warm throughput still trails B200.
+Bare-metal C++20/CUDA inference via [sfumato-ai/tela](https://github.com/sfumato-ai/tela) eliminates the Python ML stack and boots in seconds, enabling aggressive scale-down serving. Because upstream `tela` is designed to fit MiniMax-H3 onto memory-constrained consumer GPUs, its defaults stay memory-conservative even on a **`96 GB` RTX PRO 6000 Blackwell** — where we are not memory-limited at all — leaving warm throughput behind B200.
 
 The goal of this project is B200-class warm throughput with fast cold boots at less than half the cost, targeting an **RTX PRO 6000 Blackwell** across **every MiniMax-H3 task** without compromising visual fidelity.
 
@@ -43,14 +43,14 @@ MiniMax-H3 models joint video and audio generation through a single unified pipe
 
 We benchmarked unmodified [sfumato-ai/tela](https://github.com/sfumato-ai/tela) on an RTX PRO 6000 using its recommended fast configuration (default Spark attention at 20% top-k with 2 dense warmup steps, 8-step LightX2V v1.1 LoRA, full 36-layer Video VAE, standard build). Although cold boot drops from `140.2 s` on B200 `vLLM-Omni` to `16.6 s`, a 10 s clip still takes `88.0 s` warm (`98.9 s` on `Ref2VA`) versus `65.7 s` (`68.8 s`) on B200 for two reasons:
 
-- **Redundant denoising and attention work:** Stock `tela` evaluates all 8 DiT steps (2 dense warmup steps + 6 sparse steps at 20% top-k), recomputing sparse attention maps and copying them over PCIe on every step without CUDA Graphs.
+- **Memory-conservative staging and redundant work:** Engineered for smaller GPUs, stock `tela` stages sparse attention routing tables through host memory over PCIe, disables CUDA Graphs at 10 s token counts, and evaluates all 8 DiT steps (2 dense warmup steps + 6 sparse steps at 20% top-k) — even though `96 GB` of VRAM easily holds the entire 8-bit DiT (`21 GB`), 32B Qwen3-VL encoder, full 36-layer Video VAE, and attention caches resident simultaneously with zero offloading.
 - **Unfused kernels and cold-start JIT:** Runtime LoRA math, unfused intermediate memory writes, and virtual PTX compilation add extra GPU overhead on every step plus a `+10 s` JIT stall on the first cold job.
 
 ## 3. Schedule and Attention
 
 Two minimal schedule changes address the first bottleneck while keeping **stock `tela`'s exact 2 full dense warmup steps (`spark-warmup=0.25`)**, **stock 20% Spark top-k (`spark-topk=0.20`)**, **8-bit (`INT8`) weights**, **8-step LightX2V v1.1 schedule**, and **full untiled 36-layer Video VAE** completely untouched across every task:
 
-- **Offline LoRA folding and VRAM Spark map reuse:** We merge the 8-step LoRA into the weights ahead of time (eliminating runtime adapter math and speeding up cold boot), keep Steps 0 and 1 100% dense to lock scene composition and sharp detail, compute the 20% sparse routing table once on Step 2, and reuse it directly from GPU memory across Steps 4 and 7 inside CUDA Graphs.
+- **Offline LoRA folding and VRAM-resident Spark reuse:** Because `96 GB` VRAM removes memory pressure, we keep all weights, codecs, and sparse routing tables permanently resident on GPU with zero PCIe staging or eviction. We merge the 8-step LoRA into the weights ahead of time (eliminating runtime adapter math and speeding up cold boot), keep Steps 0 and 1 100% dense to lock scene composition and sharp detail, compute the 20% sparse routing table once on Step 2, and reuse it directly from VRAM across Steps 4 and 7 inside CUDA Graphs.
 - **Skipping redundant denoising steps:** Once global layout is locked after the two dense steps, we estimate 3 middle steps (Steps 3, 5, and 6) from prior velocities instead of running the full DiT — reducing full evaluations from 8 to 5 while staying at `31.3–33.3 dB` PSNR against full 8-step inference.
 
 ## 4. Blackwell Kernel Optimizations
