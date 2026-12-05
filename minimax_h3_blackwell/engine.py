@@ -1,4 +1,4 @@
-"""Process and HTTP client wrapper around `tela serve`."""
+"""Process and HTTP client wrapper around the native CUDA MiniMax-H3 server."""
 from __future__ import annotations
 
 import os
@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx
 
-from minimax_h3_tela.presets import (
+from minimax_h3_blackwell.presets import (
     DEFAULT_CHECKPOINTS,
     DEFAULT_HEIGHT,
     DEFAULT_WIDTH,
@@ -20,7 +20,6 @@ from minimax_h3_tela.presets import (
     VIDEO_VAE_LIGHT12L,
     Partition,
     RenderMode,
-    Track,
     mode_b_options,
 )
 
@@ -29,9 +28,8 @@ from minimax_h3_tela.presets import (
 class ServerConfig:
     models_dir: Path = Path("/models")
     cache_dir: Path = Path("/cache")
-    tela_bin: Path = Path(os.environ.get("TELA_BIN", "/opt/tela/bin/tela"))
+    engine_bin: Path = Path(os.environ.get("TELA_BIN", "/opt/tela/bin/tela"))
     partition: Partition = "fl2va"
-    track: Track = "int8"
     lightvae: bool = True
     listen: str = "127.0.0.1:8765"
     checkpoint: str | None = None
@@ -45,17 +43,16 @@ class ServerConfig:
             p = Path(self.checkpoint)
             return p if p.is_absolute() else self.models_dir / p
         part = partition or self.partition
-        return self.models_dir / DEFAULT_CHECKPOINTS[(part, self.track)]
+        return self.models_dir / DEFAULT_CHECKPOINTS[part]
 
     def build_command(self) -> list[str]:
         ckpt = self.resolve_checkpoint()
-        quant_dit = "nvfp4" if self.track == "nvfp4" else "int8"
         cmd = [
-            str(self.tela_bin),
+            str(self.engine_bin),
             "serve",
             "--models", str(self.models_dir),
             "--checkpoint", str(ckpt),
-            "--quant", f"dit={quant_dit}",
+            "--quant", "dit=int8",
             "--quant", "vae-video-dec=int8",
             "--quant", "text=int8",
             "--sampler", "euler",
@@ -96,8 +93,8 @@ class ServerConfig:
         return env
 
 
-class TelaServer:
-    """Lifecycle manager and typed `/render` client for a local `tela serve` process."""
+class H3Server:
+    """Lifecycle manager and typed `/render` client for a local MiniMax-H3 CUDA server."""
 
     def __init__(self, config: ServerConfig):
         self.config = config
@@ -113,7 +110,7 @@ class TelaServer:
 
     def start(self, ready_timeout: float = 300.0) -> dict[str, Any]:
         if self._proc is not None:
-            raise RuntimeError("TelaServer is already running")
+            raise RuntimeError("H3Server is already running")
         self.config.cache_dir.mkdir(parents=True, exist_ok=True)
         env = self.config.build_env()
         Path(env["CUDA_CACHE_PATH"]).mkdir(parents=True, exist_ok=True)
@@ -127,7 +124,7 @@ class TelaServer:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if self._proc is not None and self._proc.poll() is not None:
-                raise RuntimeError(f"tela serve exited prematurely with code {self._proc.returncode}")
+                raise RuntimeError(f"H3 server exited prematurely with code {self._proc.returncode}")
             try:
                 resp = self._client.get("/health", timeout=2.0)
                 if resp.status_code == 200:
@@ -135,7 +132,7 @@ class TelaServer:
             except httpx.HTTPError:
                 pass
             time.sleep(0.2)
-        raise TimeoutError(f"tela serve did not pass /health within {timeout:.1f}s")
+        raise TimeoutError(f"H3 server did not pass /health within {timeout:.1f}s")
 
     def render(
         self,
@@ -156,7 +153,7 @@ class TelaServer:
         extra_options: list[str] | None = None,
     ) -> dict[str, Any]:
         if self._client is None:
-            raise RuntimeError("TelaServer is not started")
+            raise RuntimeError("H3Server is not started")
 
         target_ckpt = checkpoint
         if target_ckpt is None and mode == "presenter" and self.config.partition != "ref2va":
@@ -207,7 +204,7 @@ class TelaServer:
                     pass
             self._proc = None
 
-    def __enter__(self) -> TelaServer:
+    def __enter__(self) -> H3Server:
         self.start()
         return self
 

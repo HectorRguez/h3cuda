@@ -1,9 +1,9 @@
-# Multi-stage CUDA 12.9 lean PyTorch-less runtime image for MiniMax-H3 (sfumato-ai/tela + Mode B / sm_120a optimizations)
-# Override CUDA_ARCH for your target GPU, e.g.:
-#   RTX PRO 6000 Blackwell / RTX 5090 (default, 0-PTX): --build-arg CUDA_ARCH=120a-real
-#   NVIDIA L40S / L4 / RTX 4090 (Ada, 0-PTX):           --build-arg CUDA_ARCH=89-real
-#   NVIDIA H100 (Hopper):                               --build-arg CUDA_ARCH=90-real
-#   Multi-arch (L40S + H100 + RTX PRO 6000):            --build-arg CUDA_ARCH="89-real;90-real;120a-real"
+# Multi-stage CUDA 12.9 lean PyTorch-less runtime image for MiniMax-H3 on Blackwell (sm_120) & Ada (sm_89)
+# Override CUDA_ARCH for your target GPU generation:
+#   Blackwell sm_120 (RTX PRO 6000 / RTX 5090 / 5080, default, 0-PTX): --build-arg CUDA_ARCH=120a-real
+#   Ada sm_89 (NVIDIA L40S / L4 / RTX 4090, 0-PTX):                    --build-arg CUDA_ARCH=89-real
+#   Hopper sm_90 (NVIDIA H100):                                        --build-arg CUDA_ARCH=90-real
+#   Multi-arch (L40S + H100 + Blackwell sm_120):                       --build-arg CUDA_ARCH="89-real;90-real;120a-real"
 FROM nvidia/cuda:12.9.1-devel-ubuntu24.04 AS builder
 
 ARG CUDA_ARCH=120a-real
@@ -15,7 +15,7 @@ RUN rm -f /etc/apt/sources.list.d/cuda*.list /etc/apt/sources.list.d/nvidia*.lis
     git cmake ninja-build g++-13 pkg-config ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# Clone sfumato-ai/tela at pinned commit
+# Clone upstream C++20/CUDA MiniMax-H3 runtime at pinned commit
 WORKDIR /src
 RUN git init tela \
     && cd tela \
@@ -23,11 +23,11 @@ RUN git init tela \
     && git fetch --depth 1 origin "${TELA_COMMIT}" \
     && git checkout FETCH_HEAD
 
-# Apply our unified sm_120a / sm_89 Mode B + Tile-INT8 SwiGLU + LightVAE-12L + Spark CUDA Graph patch
+# Apply Blackwell sm_120a / Ada sm_89 optimization patch (Radial Step-0, Tile-INT8 SwiGLU, Spark CUDA Graphs, 4-phase TileShare, LightVAE-12L, 0-PTX)
 COPY cpp/optimize.patch /src/optimize.patch
 RUN cd /src/tela && git apply /src/optimize.patch
 
-# Build pure C++20/CUDA `tela` CLI + server binary (zero PyTorch, zero Python ML runtime)
+# Build pure C++20/CUDA binary (zero PyTorch, zero Python ML runtime)
 RUN cmake -S /src/tela/native -B /src/build -G Ninja \
       -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_CXX_COMPILER=g++-13 \
@@ -37,7 +37,7 @@ RUN cmake -S /src/tela/native -B /src/build -G Ninja \
     && cmake --build /src/build --target h3-cli --parallel "$(nproc)" \
     && strip /src/build/tela
 
-# Collect ONLY the minimal CUDA shared libraries linked by `tela` (libcuda.so.1 comes from host driver)
+# Collect ONLY the minimal CUDA shared libraries linked by the binary (libcuda.so.1 comes from host driver)
 RUN mkdir -p /cuda-libs \
     && ldd /src/build/tela \
     && cp -a /usr/local/cuda/lib64/libcudart.so.12* \
@@ -49,8 +49,8 @@ RUN mkdir -p /cuda-libs \
 # Ultra-slim PyTorch-less Ubuntu 24.04 runtime image (~1.1 GB unpacked; weights mount at /models)
 FROM ubuntu:24.04 AS runtime
 
-LABEL org.opencontainers.image.source="https://github.com/HectorRguez/minimax-h3-tela" \
-      org.opencontainers.image.description="PyTorch-less CUDA MiniMax-H3 video+audio engine (RTX PRO 6000 sm_120a / Mode B / LightVAE-12L)" \
+LABEL org.opencontainers.image.source="https://github.com/HectorRguez/minimax-h3-blackwell" \
+      org.opencontainers.image.description="PyTorch-less Blackwell (sm_120) CUDA inference engine for MiniMax-H3 (T2V, I2V, Ref2VA audio+video)" \
       org.opencontainers.image.licenses="LicenseRef-Sfumato-Community-1.0 AND MIT"
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -67,7 +67,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 WORKDIR /app
 COPY pyproject.toml README.md LICENSE LICENSE-TELA /app/
-COPY minimax_h3_tela /app/minimax_h3_tela
+COPY minimax_h3_blackwell /app/minimax_h3_blackwell
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 python3-pip ffmpeg ca-certificates libgomp1 \
@@ -87,5 +87,5 @@ RUN chmod 0755 /opt/tela/bin/tela && ln -sf /opt/tela/bin/tela /usr/local/bin/te
 
 EXPOSE 8765
 
-ENTRYPOINT ["minimax-h3-tela"]
+ENTRYPOINT ["minimax-h3-blackwell"]
 CMD ["serve", "--listen", "0.0.0.0:8765"]

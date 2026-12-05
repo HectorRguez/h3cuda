@@ -271,12 +271,11 @@ def convert_lightvae_to_convrot_int8(
 def prepare_weights(
     models_dir: Path,
     *,
-    tela_bin: Path = Path("/opt/tela/bin/tela"),
+    engine_bin: Path = Path("/opt/tela/bin/tela"),
     bake_int8: bool = True,
-    bake_nvfp4: bool = False,
     lightvae_src: Path | None = None,
 ) -> dict[str, Any]:
-    """Download pinned base weights from HuggingFace and pre-fold 8-step v1.1 Turbo LoRAs."""
+    """Download pinned base INT8 weights from HuggingFace and pre-fold 8-step v1.1 Turbo LoRAs."""
     from huggingface_hub import hf_hub_download
 
     for sub in ("diffusion_models", "text_encoders", "vae", "loras"):
@@ -294,26 +293,22 @@ def prepare_weights(
     baked: list[str] = []
     pairs = [
         (
-            "fl2va",
             models_dir / "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
             models_dir / "loras/minimax_h3_fl2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors",
             models_dir / "diffusion_models/minimax-h3-fl2va-v11-8step-int8.safetensors",
-            models_dir / "diffusion_models/minimax-h3-fl2va-v11-8step-nvfp4.safetensors",
         ),
         (
-            "ref2va",
             models_dir / "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
             models_dir / "loras/minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors",
             models_dir / "diffusion_models/minimax-h3-ref2va-v11-8step-int8.safetensors",
-            models_dir / "diffusion_models/minimax-h3-ref2va-v11-8step-nvfp4.safetensors",
         ),
     ]
 
-    for _, base_ckpt, lora_path, int8_out, nvfp4_out in pairs:
+    for base_ckpt, lora_path, int8_out in pairs:
         if bake_int8 and not int8_out.is_file():
             subprocess.run(
                 [
-                    str(tela_bin), "quantize",
+                    str(engine_bin), "quantize",
                     "--checkpoint", str(base_ckpt),
                     "--lora", f"{lora_path}:1.0",
                     "--format", "int8",
@@ -322,19 +317,6 @@ def prepare_weights(
                 check=True,
             )
             baked.append(int8_out.name)
-        if bake_nvfp4 and not nvfp4_out.is_file():
-            subprocess.run(
-                [
-                    str(tela_bin), "quantize",
-                    "--checkpoint", str(base_ckpt),
-                    "--lora", f"{lora_path}:1.0",
-                    "--format", "nvfp4",
-                    "--hadamard", "none",
-                    "--out", str(nvfp4_out),
-                ],
-                check=True,
-            )
-            baked.append(nvfp4_out.name)
 
     lightvae_res = None
     if lightvae_src is not None:

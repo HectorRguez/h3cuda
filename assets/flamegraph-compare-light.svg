@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 405" width="896" height="405" role="img" aria-label="Proportional CUPTI GPU flame graph shrinking from 150.0s baseline down to 60.4s on L40S and 35.8s on RTX PRO 6000 Blackwell.">
+  <title>Multi-level CUPTI GPU flame graph on a shared 0-150s timeline comparing baseline L40S, optimized L40S, and Blackwell sm_120a</title>
+  <style>text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; } .mono { font-family: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace; }</style>
+  <text x="0" y="13" font-size="10.5" font-weight="600" fill="#59636e">CUPTI HARDWARE GPU FLAME GRAPH — SHARED REAL-TIME SCALE (0 s → 150 s, 10s 1344×768 CLIP)</text>
+  <line x1="0.0" y1="22" x2="0.0" y2="375" stroke="#d0d7de" stroke-width="0.9" stroke-dasharray="2,3" />
+  <text x="0.0" y="392" text-anchor="start" class="mono" font-size="10" fill="#59636e">0 s</text>
+  <line x1="179.2" y1="22" x2="179.2" y2="375" stroke="#d0d7de" stroke-width="0.9" stroke-dasharray="2,3" />
+  <text x="179.2" y="392" text-anchor="middle" class="mono" font-size="10" fill="#59636e">30 s</text>
+  <line x1="358.4" y1="22" x2="358.4" y2="375" stroke="#d0d7de" stroke-width="0.9" stroke-dasharray="2,3" />
+  <text x="358.4" y="392" text-anchor="middle" class="mono" font-size="10" fill="#59636e">60 s</text>
+  <line x1="537.6" y1="22" x2="537.6" y2="375" stroke="#d0d7de" stroke-width="0.9" stroke-dasharray="2,3" />
+  <text x="537.6" y="392" text-anchor="middle" class="mono" font-size="10" fill="#59636e">90 s</text>
+  <line x1="716.8" y1="22" x2="716.8" y2="375" stroke="#d0d7de" stroke-width="0.9" stroke-dasharray="2,3" />
+  <text x="716.8" y="392" text-anchor="middle" class="mono" font-size="10" fill="#59636e">120 s</text>
+  <line x1="896.0" y1="22" x2="896.0" y2="375" stroke="#d0d7de" stroke-width="0.9" stroke-dasharray="2,3" />
+  <text x="896.0" y="392" text-anchor="end" class="mono" font-size="10" fill="#59636e">150 s</text>
+  <text x="0" y="40" font-size="12" font-weight="700" fill="#1f2328">Stage 0 · Baseline Spark 0.20 (L40S sm_89)</text>
+  <text x="896" y="40" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#59636e">150.0 s GPU</text>
+  <rect x="0.0" y="48" width="894.5" height="22" rx="3" fill="#8c959f" />
+  <text x="5.0" y="62.5" font-size="10" font-weight="600" fill="#ffffff">Total GPU (Baseline Spark 0.20, L40S) — 150.0 s</text>
+  <rect x="0.0" y="72" width="445.3" height="22" rx="3" fill="#cf222e" />
+  <text x="5.0" y="86.5" font-size="10" font-weight="600" fill="#ffffff">DiT Attention (74.8 s · 49.9%)</text>
+  <rect x="446.8" y="72" width="343.8" height="22" rx="3" fill="#0969da" />
+  <text x="451.8" y="86.5" font-size="10" font-weight="600" fill="#ffffff">DiT GEMM + SwiGLU (57.8 s · 38.5%)</text>
+  <rect x="792.1" y="72" width="69.6" height="22" rx="3" fill="#8250df" />
+  <text x="797.1" y="86.5" font-size="10" font-weight="600" fill="#ffffff">Elem/Quan…</text>
+  <rect x="863.1" y="72" width="31.4" height="22" rx="3" fill="#1a7f37" />
+  <rect x="0.0" y="96" width="248.8" height="22" rx="3" fill="#cf222e" />
+  <text x="5.0" y="110.5" font-size="10" font-weight="600" fill="#ffffff">attend_dense&lt;PvFp8&gt; 41.9 s</text>
+  <rect x="250.3" y="96" width="183.7" height="22" rx="3" fill="#bc4c00" />
+  <text x="255.3" y="110.5" font-size="10" font-weight="600" fill="#ffffff">exact_sparse 31.0 s</text>
+  <rect x="435.5" y="96" width="9.8" height="22" rx="3" fill="#9a6700" />
+  <rect x="446.8" y="96" width="204.0" height="22" rx="3" fill="#0969da" />
+  <text x="451.8" y="110.5" font-size="10" font-weight="600" fill="#ffffff">CUTLASS GEMM 34.4 s</text>
+  <rect x="652.3" y="96" width="138.3" height="22" rx="3" fill="#1b7c83" />
+  <text x="657.3" y="110.5" font-size="10" font-weight="600" fill="#ffffff">dual_swiglu 23.4 s</text>
+  <rect x="792.1" y="96" width="29.0" height="22" rx="3" fill="#8250df" />
+  <rect x="822.5" y="96" width="39.1" height="22" rx="3" fill="#7b52c7" />
+  <rect x="863.1" y="96" width="31.4" height="22" rx="3" fill="#1a7f37" />
+  <text x="0" y="158" font-size="12" font-weight="700" fill="#1f2328">Stage 1 · Mode B + Tile-INT8 SwiGLU + Spark CUDA Graphs + LightVAE-12L (L40S sm_89)</text>
+  <text x="896" y="158" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#59636e">60.4 s GPU</text>
+  <rect x="0.0" y="166" width="359.3" height="22" rx="3" fill="#0969da" />
+  <text x="5.0" y="180.5" font-size="10" font-weight="600" fill="#ffffff">L40S · Mode B + Kernel Fusion + LightVAE-12L — 60.4 s (2…</text>
+  <rect x="0.0" y="190" width="121.0" height="22" rx="3" fill="#cf222e" />
+  <text x="5.0" y="204.5" font-size="10" font-weight="600" fill="#ffffff">Attn 20.5 s</text>
+  <rect x="122.5" y="190" width="200.4" height="22" rx="3" fill="#0969da" />
+  <text x="127.5" y="204.5" font-size="10" font-weight="600" fill="#ffffff">DiT GEMM + SwiGLU 33.8 s</text>
+  <rect x="324.4" y="190" width="23.6" height="22" rx="3" fill="#8250df" />
+  <rect x="349.4" y="190" width="9.8" height="22" rx="3" fill="#1a7f37" />
+  <rect x="0.0" y="214" width="49.3" height="22" rx="3" fill="#cf222e" />
+  <text x="5.0" y="228.5" font-size="10" font-weight="600" fill="#ffffff">dense …</text>
+  <rect x="50.8" y="214" width="64.2" height="22" rx="3" fill="#bc4c00" />
+  <text x="55.8" y="228.5" font-size="10" font-weight="600" fill="#ffffff">spark 11…</text>
+  <rect x="116.5" y="214" width="4.5" height="22" rx="3" fill="#9a6700" />
+  <rect x="122.5" y="214" width="118.0" height="22" rx="3" fill="#0969da" />
+  <text x="127.5" y="228.5" font-size="10" font-weight="600" fill="#ffffff">GEMM 20.0 s</text>
+  <rect x="241.9" y="214" width="80.9" height="22" rx="3" fill="#1b7c83" />
+  <text x="246.9" y="228.5" font-size="10" font-weight="600" fill="#ffffff">swiglu_q 13…</text>
+  <rect x="324.4" y="214" width="23.6" height="22" rx="3" fill="#8250df" />
+  <rect x="349.4" y="214" width="9.8" height="22" rx="3" fill="#1a7f37" />
+  <text x="0" y="276" font-size="12" font-weight="700" fill="#1f2328">Stage 2 · Blackwell sm_120a 0-PTX + Persistent Cache + LightVAE-12L (RTX PRO 6000)</text>
+  <text x="896" y="276" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#59636e">35.8 s GPU</text>
+  <rect x="0.0" y="284" width="212.3" height="22" rx="3" fill="#1a7f37" />
+  <text x="5.0" y="298.5" font-size="10" font-weight="600" fill="#ffffff">RTX PRO 6000 sm_120a + 12L — 35.…</text>
+  <rect x="0.0" y="308" width="66.0" height="22" rx="3" fill="#cf222e" />
+  <text x="5.0" y="322.5" font-size="10" font-weight="600" fill="#ffffff">Attn 11.…</text>
+  <rect x="67.5" y="308" width="118.6" height="22" rx="3" fill="#0969da" />
+  <text x="72.5" y="322.5" font-size="10" font-weight="600" fill="#ffffff">GEMM+SwiGLU 20.1 s</text>
+  <rect x="187.6" y="308" width="15.2" height="22" rx="3" fill="#8250df" />
+  <rect x="204.3" y="308" width="8.1" height="22" rx="3" fill="#1a7f37" />
+  <rect x="0.0" y="332" width="26.0" height="22" rx="3" fill="#cf222e" />
+  <rect x="27.5" y="332" width="35.5" height="22" rx="3" fill="#bc4c00" />
+  <rect x="64.5" y="332" width="1.5" height="22" rx="3" fill="#9a6700" />
+  <rect x="67.5" y="332" width="70.8" height="22" rx="3" fill="#0969da" />
+  <text x="72.5" y="346.5" font-size="10" font-weight="600" fill="#ffffff">GEMM 12.1…</text>
+  <rect x="139.8" y="332" width="46.3" height="22" rx="3" fill="#1b7c83" />
+  <text x="144.8" y="346.5" font-size="10" font-weight="600" fill="#ffffff">swi 8…</text>
+  <rect x="187.6" y="332" width="15.2" height="22" rx="3" fill="#8250df" />
+  <rect x="204.3" y="332" width="8.1" height="22" rx="3" fill="#1a7f37" />
+  <line x1="225.8" y1="318" x2="886" y2="318" stroke="#1a7f37" stroke-width="1.5" stroke-dasharray="4,3" />
+  <text x="554.9" y="311" text-anchor="middle" font-size="12" font-weight="700" fill="#1a7f37">-114.2 s GPU time removed (-76.1% · 4.19× fewer GPU-seconds)</text>
+  <text x="554.9" y="335" text-anchor="middle" font-size="10.5" fill="#59636e">Exact same 8-bit INT8 DiT weights · 0 perf_lint violations · 38.7 dB / 0.975 SSIM LightVAE-12L</text>
+</svg>

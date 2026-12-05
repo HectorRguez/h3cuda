@@ -1,46 +1,80 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 308" width="896" height="308" role="img" aria-label="RTX PRO 6000 Track A INT8 + LightVAE-12L reaches 96.7 clips/hr at $0.036/clip (1.66x faster and 3.96x cheaper than B200 vLLM-Omni at 58.2 clips/hr and $0.144/clip). Track B baked NVFP4 reaches 106.2 clips/hr at $0.033/clip.">
-  <title>10s 1344x768 MiniMax-H3 warm throughput and all-in cost per clip across Modal GPUs</title>
-  <defs><linearGradient id="h3-peak-light" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#1a7f37" /><stop offset="100%" stop-color="#2da44e" /></linearGradient><linearGradient id="h3-gold-light" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#1a7f37" /><stop offset="72%" stop-color="#2da44e" /><stop offset="100%" stop-color="#bf8700" /></linearGradient></defs>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 356" width="896" height="356" role="img" aria-label="RTX PRO 6000 Blackwell sm_120 renders a 10s 1344x768 clip in 37.2s warm ($0.036) and 44.1s cold ($0.045), vs B200 vLLM-Omni at 61.9s warm ($0.144) and 216.5s cold ($0.504).">
+  <title>10s 1344x768 MiniMax-H3 warm and cold time-to-clip and all-in cost across Modal GPUs</title>
+  <defs><linearGradient id="h3-peak-light" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#1a7f37" /><stop offset="78%" stop-color="#2da44e" /><stop offset="100%" stop-color="#bf8700" /></linearGradient><pattern id="h3-cold-pat-light" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="transparent" /><rect width="2.2" height="6" fill="#ffffff" fill-opacity="0.18" /></pattern></defs>
   <style>text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; } .mono { font-family: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace; }</style>
-  <text x="0" y="16" font-size="11" font-weight="600" fill="#59636e">GPU · ENGINE (10s 1344×768 B-ROLL, WARM)</text>
-  <text x="290" y="16" font-size="11" font-weight="600" fill="#59636e">THROUGHPUT (CLIPS / HR)</text>
-  <text x="896" y="16" text-anchor="end" font-size="11" font-weight="600" fill="#59636e">RATE · ALL-IN $/CLIP</text>
-  <text x="0" y="47" font-size="13" font-weight="700" fill="#1f2328">B200 · vLLM-Omni (prod)</text>
-  <text x="0" y="62" font-size="10.5" fill="#59636e">8c/64G · $8.38/hr · 61.9 s</text>
-  <rect x="290" y="41" width="415" height="14" rx="7" fill="#eaeef2" />
-  <rect x="290" y="41" width="227.4" height="14" rx="7" fill="#cf222e" />
-  <text x="815" y="53" text-anchor="end" class="mono" font-size="12.5" font-weight="700" fill="#1f2328">58.2/hr</text>
-  <text x="896" y="53" text-anchor="end" class="mono" font-size="12.5" font-weight="700" fill="#cf222e">$0.144</text>
-  <line x1="0" y1="70" x2="896" y2="70" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3,3" />
-  <text x="0" y="97" font-size="13" font-weight="700" fill="#59636e">A100-80GB · tela opt_v4</text>
-  <text x="0" y="112" font-size="10.5" fill="#59636e">4c/16G · $3.01/hr · 94.9 s</text>
-  <rect x="290" y="91" width="415" height="14" rx="7" fill="#eaeef2" />
-  <rect x="290" y="91" width="148.5" height="14" rx="7" fill="#afb8c1" />
-  <text x="815" y="103" text-anchor="end" class="mono" font-size="12.5" font-weight="700" fill="#59636e">38.0/hr</text>
-  <text x="896" y="103" text-anchor="end" class="mono" font-size="12.5" font-weight="700" fill="#59636e">$0.079</text>
-  <text x="0" y="139" font-size="13" font-weight="700" fill="#59636e">H100 · tela opt_v4</text>
-  <text x="0" y="154" font-size="10.5" fill="#59636e">4c/16G · $4.61/hr · 50.9 s</text>
-  <rect x="290" y="133" width="415" height="14" rx="7" fill="#eaeef2" />
-  <rect x="290" y="133" width="276.7" height="14" rx="7" fill="#afb8c1" />
-  <text x="815" y="145" text-anchor="end" class="mono" font-size="12.5" font-weight="700" fill="#59636e">70.8/hr</text>
-  <text x="896" y="145" text-anchor="end" class="mono" font-size="12.5" font-weight="700" fill="#59636e">$0.065</text>
-  <text x="0" y="181" font-size="13" font-weight="700" fill="#1f2328">L40S · opt_v5b + LightVAE-12L</text>
-  <text x="0" y="196" font-size="10.5" fill="#59636e">2c/4G · $2.12/hr · 68.2 s</text>
-  <rect x="290" y="175" width="415" height="14" rx="7" fill="#eaeef2" />
-  <rect x="290" y="175" width="206.3" height="14" rx="7" fill="#0969da" />
-  <text x="815" y="187" text-anchor="end" class="mono" font-size="12.5" font-weight="700" fill="#1f2328">52.8/hr</text>
-  <text x="896" y="187" text-anchor="end" class="mono" font-size="12.5" font-weight="700" fill="#1f2328">$0.040</text>
-  <line x1="0" y1="204" x2="896" y2="204" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3,3" />
-  <text x="0" y="231" font-size="13" font-weight="700" fill="#1f2328">RTX PRO 6000 · Track A INT8 + 12L</text>
-  <text x="0" y="246" font-size="10.5" fill="#59636e">2c/4G · $3.52/hr · 37.2 s</text>
-  <rect x="290" y="225" width="415" height="14" rx="7" fill="#eaeef2" />
-  <rect x="290" y="225" width="377.9" height="14" rx="7" fill="url(#h3-peak-light)" />
-  <text x="815" y="237" text-anchor="end" class="mono" font-size="12.5" font-weight="700" fill="#1f2328">96.7/hr</text>
-  <text x="896" y="237" text-anchor="end" class="mono" font-size="12.5" font-weight="700" fill="#1a7f37">$0.036</text>
-  <text x="0" y="273" font-size="13" font-weight="700" fill="#1f2328">RTX PRO 6000 · Track B NVFP4 + 12L</text>
-  <text x="0" y="288" font-size="10.5" fill="#59636e">2c/4G · $3.52/hr · 33.9 s</text>
-  <rect x="290" y="267" width="415" height="14" rx="7" fill="#eaeef2" />
-  <rect x="290" y="267" width="415.0" height="14" rx="7" fill="url(#h3-gold-light)" />
-  <text x="815" y="279" text-anchor="end" class="mono" font-size="12.5" font-weight="700" fill="#1f2328">106.2/hr</text>
-  <text x="896" y="279" text-anchor="end" class="mono" font-size="12.5" font-weight="700" fill="#1a7f37">$0.033</text>
+  <text x="0" y="16" font-size="11" font-weight="600" fill="#59636e">GPU · ENGINE (10s 1344×768 CLIP, 8-BIT WEIGHTS)</text>
+  <text x="310" y="16" font-size="11" font-weight="600" fill="#59636e">TIME TO 10s CLIP — WARM VS COLD (LOWER IS FASTER)</text>
+  <text x="896" y="16" text-anchor="end" font-size="11" font-weight="600" fill="#59636e">WALL · ALL-IN $/CLIP</text>
+  <text x="0" y="49" font-size="12.5" font-weight="700" fill="#1f2328">B200 · vLLM-Omni (prod)</text>
+  <text x="0" y="65" font-size="10.2" fill="#59636e">8c/64G · $8.38/hr · 154.6 s boot</text>
+  <text x="302" y="47" text-anchor="end" font-size="9.5" font-weight="600" fill="#1f2328">Warm</text>
+  <rect x="310" y="38" width="412" height="11" rx="5.5" fill="#eaeef2" />
+  <rect x="310" y="38" width="117.8" height="11" rx="5.5" fill="#cf222e" />
+  <text x="824" y="48" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#1f2328">61.9 s</text>
+  <text x="896" y="48" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#cf222e">$0.144</text>
+  <text x="302" y="66" text-anchor="end" font-size="9.5" font-weight="500" fill="#59636e">Cold</text>
+  <rect x="310" y="57" width="412" height="11" rx="5.5" fill="#eaeef2" />
+  <rect x="310" y="57" width="412.0" height="11" rx="5.5" fill="#f0a0a6" />
+  <rect x="310" y="57" width="412.0" height="11" rx="5.5" fill="url(#h3-cold-pat-light)" />
+  <text x="824" y="67" text-anchor="end" class="mono" font-size="11" font-weight="500" fill="#59636e">216.5 s</text>
+  <text x="896" y="67" text-anchor="end" class="mono" font-size="11" font-weight="600" fill="#59636e">$0.504</text>
+  <line x1="0" y1="83" x2="896" y2="83" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3,3" />
+  <text x="0" y="112" font-size="12.5" font-weight="700" fill="#59636e">A100-80GB · this engine</text>
+  <text x="0" y="128" font-size="10.2" fill="#59636e">4c/16G · $3.01/hr · 18.0 s boot</text>
+  <text x="302" y="110" text-anchor="end" font-size="9.5" font-weight="600" fill="#59636e">Warm</text>
+  <rect x="310" y="101" width="412" height="11" rx="5.5" fill="#eaeef2" />
+  <rect x="310" y="101" width="180.6" height="11" rx="5.5" fill="#8c959f" />
+  <text x="824" y="111" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#59636e">94.9 s</text>
+  <text x="896" y="111" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#59636e">$0.079</text>
+  <text x="302" y="129" text-anchor="end" font-size="9.5" font-weight="500" fill="#59636e">Cold</text>
+  <rect x="310" y="120" width="412" height="11" rx="5.5" fill="#eaeef2" />
+  <rect x="310" y="120" width="214.8" height="11" rx="5.5" fill="#c8d1da" />
+  <rect x="310" y="120" width="214.8" height="11" rx="5.5" fill="url(#h3-cold-pat-light)" />
+  <text x="824" y="130" text-anchor="end" class="mono" font-size="11" font-weight="500" fill="#59636e">112.9 s</text>
+  <text x="896" y="130" text-anchor="end" class="mono" font-size="11" font-weight="600" fill="#59636e">$0.094</text>
+  <text x="0" y="167" font-size="12.5" font-weight="700" fill="#59636e">H100 · this engine</text>
+  <text x="0" y="183" font-size="10.2" fill="#59636e">4c/16G · $4.61/hr · 20.0 s boot</text>
+  <text x="302" y="165" text-anchor="end" font-size="9.5" font-weight="600" fill="#59636e">Warm</text>
+  <rect x="310" y="156" width="412" height="11" rx="5.5" fill="#eaeef2" />
+  <rect x="310" y="156" width="96.9" height="11" rx="5.5" fill="#8c959f" />
+  <text x="824" y="166" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#59636e">50.9 s</text>
+  <text x="896" y="166" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#59636e">$0.065</text>
+  <text x="302" y="184" text-anchor="end" font-size="9.5" font-weight="500" fill="#59636e">Cold</text>
+  <rect x="310" y="175" width="412" height="11" rx="5.5" fill="#eaeef2" />
+  <rect x="310" y="175" width="134.9" height="11" rx="5.5" fill="#c8d1da" />
+  <rect x="310" y="175" width="134.9" height="11" rx="5.5" fill="url(#h3-cold-pat-light)" />
+  <text x="824" y="185" text-anchor="end" class="mono" font-size="11" font-weight="500" fill="#59636e">70.9 s</text>
+  <text x="896" y="185" text-anchor="end" class="mono" font-size="11" font-weight="600" fill="#59636e">$0.091</text>
+  <text x="0" y="222" font-size="12.5" font-weight="700" fill="#1f2328">L40S · this engine (Ada sm_89)</text>
+  <text x="0" y="238" font-size="10.2" fill="#59636e">2c/4G–4c/16G · $2.12–$2.31/hr · 13.6 s boot</text>
+  <text x="302" y="220" text-anchor="end" font-size="9.5" font-weight="600" fill="#1f2328">Warm</text>
+  <rect x="310" y="211" width="412" height="11" rx="5.5" fill="#eaeef2" />
+  <rect x="310" y="211" width="129.8" height="11" rx="5.5" fill="#0969da" />
+  <text x="824" y="221" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#1f2328">68.2 s</text>
+  <text x="896" y="221" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#0969da">$0.040</text>
+  <text x="302" y="239" text-anchor="end" font-size="9.5" font-weight="500" fill="#59636e">Cold</text>
+  <rect x="310" y="230" width="412" height="11" rx="5.5" fill="#eaeef2" />
+  <rect x="310" y="230" width="155.7" height="11" rx="5.5" fill="#80b8f8" />
+  <rect x="310" y="230" width="155.7" height="11" rx="5.5" fill="url(#h3-cold-pat-light)" />
+  <text x="824" y="240" text-anchor="end" class="mono" font-size="11" font-weight="500" fill="#59636e">81.8 s</text>
+  <text x="896" y="240" text-anchor="end" class="mono" font-size="11" font-weight="600" fill="#59636e">$0.052</text>
+  <line x1="0" y1="256" x2="896" y2="256" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3,3" />
+  <text x="0" y="285" font-size="12.5" font-weight="700" fill="#1f2328">RTX PRO 6000 · this engine (sm_120)</text>
+  <text x="0" y="301" font-size="10.2" fill="#59636e">2c/4G–4c/8G · $3.52–$3.64/hr · 6.9 s boot</text>
+  <text x="302" y="283" text-anchor="end" font-size="9.5" font-weight="600" fill="#1f2328">Warm</text>
+  <rect x="310" y="274" width="412" height="11" rx="5.5" fill="#eaeef2" />
+  <rect x="310" y="274" width="70.8" height="11" rx="5.5" fill="url(#h3-peak-light)" />
+  <text x="824" y="284" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#1f2328">37.2 s</text>
+  <text x="896" y="284" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#1a7f37">$0.036</text>
+  <text x="302" y="302" text-anchor="end" font-size="9.5" font-weight="500" fill="#59636e">Cold</text>
+  <rect x="310" y="293" width="412" height="11" rx="5.5" fill="#eaeef2" />
+  <rect x="310" y="293" width="83.9" height="11" rx="5.5" fill="#7ee09b" />
+  <rect x="310" y="293" width="83.9" height="11" rx="5.5" fill="url(#h3-cold-pat-light)" />
+  <text x="824" y="303" text-anchor="end" class="mono" font-size="11" font-weight="500" fill="#59636e">44.1 s</text>
+  <text x="896" y="303" text-anchor="end" class="mono" font-size="11" font-weight="600" fill="#59636e">$0.045</text>
+  <rect x="310" y="336" width="14" height="9" rx="4.5" fill="#1a7f37" />
+  <text x="329" y="344" font-size="10.5" fill="#59636e">Warm steady-state 10 s clip</text>
+  <rect x="492" y="336" width="14" height="9" rx="4.5" fill="#7ee09b" />
+  <rect x="492" y="336" width="14" height="9" rx="4.5" fill="url(#h3-cold-pat-light)" />
+  <text x="511" y="344" font-size="10.5" fill="#59636e">Cold start (boot to /health + first 10 s clip)</text>
 </svg>

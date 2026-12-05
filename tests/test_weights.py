@@ -2,7 +2,7 @@ from pathlib import Path
 
 import numpy as np
 
-from minimax_h3_tela.weights import (
+from minimax_h3_blackwell.weights import (
     _read_safetensors_raw,
     _write_safetensors_typed,
     bf16_u16_to_f32,

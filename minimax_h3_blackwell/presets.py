@@ -1,4 +1,4 @@
-"""Locked Mode B inference presets and MiniMax-H3 schedule constants."""
+"""Locked Mode B inference presets and MiniMax-H3 schedule constants (8-bit INT8)."""
 from __future__ import annotations
 
 import math
@@ -7,7 +7,6 @@ from typing import Literal
 
 Partition = Literal["fl2va", "ref2va"]
 RenderMode = Literal["broll", "fl2va", "presenter"]
-Track = Literal["int8", "nvfp4"]
 
 DEFAULT_WIDTH = 1344
 DEFAULT_HEIGHT = 768
@@ -20,11 +19,9 @@ KNOTS_8STEP_SHIFT6 = (
 )
 
 # Canonical relative filenames inside the mounted models directory (/models).
-DEFAULT_CHECKPOINTS: dict[tuple[Partition, Track], str] = {
-    ("fl2va", "int8"): "diffusion_models/minimax-h3-fl2va-v11-8step-int8.safetensors",
-    ("ref2va", "int8"): "diffusion_models/minimax-h3-ref2va-v11-8step-int8.safetensors",
-    ("fl2va", "nvfp4"): "diffusion_models/minimax-h3-fl2va-v11-8step-nvfp4.safetensors",
-    ("ref2va", "nvfp4"): "diffusion_models/minimax-h3-ref2va-v11-8step-nvfp4.safetensors",
+DEFAULT_CHECKPOINTS: dict[Partition, str] = {
+    "fl2va": "diffusion_models/minimax-h3-fl2va-v11-8step-int8.safetensors",
+    "ref2va": "diffusion_models/minimax-h3-ref2va-v11-8step-int8.safetensors",
 }
 
 VIDEO_VAE_36L = "vae/minimax_h3_video_vae_int8_convrot.safetensors"
@@ -62,7 +59,7 @@ class ModeBPreset:
         lightvae: bool = True,
         checkpoint: str | None = None,
     ) -> list[str]:
-        """Build per-request `options` list for `tela serve` POST /render."""
+        """Build per-request `options` list for POST /render."""
         opts: list[str] = []
         if checkpoint:
             opts.append(f"checkpoint={checkpoint}")
@@ -105,5 +102,5 @@ def mode_b_options(
     lightvae: bool = True,
     checkpoint: str | None = None,
 ) -> list[str]:
-    """Convenience wrapper returning the locked Mode B options for a render mode."""
+    """Return the locked Mode B options for a render mode."""
     return MODE_B.request_options(mode=mode, lightvae=lightvae, checkpoint=checkpoint)

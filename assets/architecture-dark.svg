@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 178" width="896" height="178" role="img" aria-label="End-to-end zero-PyTorch pipeline running in 4-8 GiB host RAM and 27.5 GiB single-model or 50.8 GiB dual-model VRAM.">
-  <title>PyTorch-less MiniMax-H3 CUDA pipeline architecture on RTX PRO 6000 Blackwell</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 178" width="896" height="178" role="img" aria-label="End-to-end zero-PyTorch pipeline supporting T2V, I2V/FL2VA, and Ref2VA lip-sync across RTX 5090 and RTX PRO 6000.">
+  <title>PyTorch-less Blackwell sm_120 MiniMax-H3 CUDA inference pipeline</title>
   <defs></defs>
   <style>text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; } .mono { font-family: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace; }</style>
   <rect x="0" y="20" width="140" height="96" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1" />
@@ -28,9 +28,9 @@
   <polygon points="788,64 792,68 788,72" fill="#9198a1" />
   <rect x="793" y="20" width="103" height="96" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1" />
   <text x="844.5" y="46" text-anchor="middle" font-size="12.5" font-weight="700" fill="#e6edf3">Output MP4</text>
-  <text x="844.5" y="70" text-anchor="middle" font-size="11" fill="#9198a1">1344×768 24fps</text>
-  <text x="844.5" y="90" text-anchor="middle" font-size="10" fill="#9198a1">+ 48 kHz audio</text>
+  <text x="844.5" y="70" text-anchor="middle" font-size="11" fill="#9198a1">T2V · I2V · Ref2VA</text>
+  <text x="844.5" y="90" text-anchor="middle" font-size="10" fill="#9198a1">1344×768 + 48 kHz</text>
   <rect x="0" y="132" width="896" height="36" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1" />
-  <text x="14" y="154" font-size="11.5" font-weight="600" fill="#e6edf3">96 GB RTX PRO 6000 VRAM Layout:</text>
-  <text x="236" y="154" font-size="11.5" fill="#9198a1">Single model: 27.5 GiB (70 GiB free)  ·  Dual-model FL2VA + Ref2VA co-resident: 50.8 / 97.9 GiB (0 ms swap)</text>
+  <text x="14" y="154" font-size="11.5" font-weight="600" fill="#e6edf3">Blackwell sm_120 VRAM Fit:</text>
+  <text x="200" y="154" font-size="11.5" fill="#9198a1">RTX 5090 (32 GB): 27.5 GiB single model (0 stream) · RTX PRO 6000 (96 GB): 50.8 GiB dual-model co-resident (0 ms swap)</text>
 </svg>

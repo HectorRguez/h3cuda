@@ -1,6 +1,6 @@
 import pytest
 
-from minimax_h3_tela.presets import KNOTS_8STEP_SHIFT6, frame_count, mode_b_options
+from minimax_h3_blackwell.presets import KNOTS_8STEP_SHIFT6, frame_count, mode_b_options
 
 
 def test_frame_count_matches_h3_latent_grid():

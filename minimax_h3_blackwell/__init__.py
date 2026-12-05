@@ -1,7 +1,7 @@
-"""PyTorch-less CUDA MiniMax-H3 Mode B orchestrator powered by sfumato-ai/tela."""
+"""PyTorch-less Blackwell (sm_120) CUDA inference engine for MiniMax-H3."""
 
-from minimax_h3_tela.engine import ServerConfig, TelaServer
-from minimax_h3_tela.presets import (
+from minimax_h3_blackwell.engine import H3Server, ServerConfig
+from minimax_h3_blackwell.presets import (
     DEFAULT_HEIGHT,
     DEFAULT_WIDTH,
     KNOTS_8STEP_SHIFT6,
@@ -13,10 +13,10 @@ from minimax_h3_tela.presets import (
 __all__ = [
     "DEFAULT_HEIGHT",
     "DEFAULT_WIDTH",
+    "H3Server",
     "KNOTS_8STEP_SHIFT6",
     "ModeBPreset",
     "ServerConfig",
-    "TelaServer",
     "frame_count",
     "mode_b_options",
 ]
