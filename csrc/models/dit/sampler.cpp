@@ -47,30 +47,42 @@ struct ScopedAttnCacheMode {
 };
 
 // Build per-step attention-cache mode (0 = normal, 1 = store, 2 = reuse).
-// Only pairs adjacent non-skipped Spark steps while keeping the final 2 steps always fresh.
+// Pairs active non-skipped Spark steps while always keeping Dense warmup and the final step fresh.
 std::vector<int> build_attn_cache_modes(int steps, int num_dense_warmup, const std::vector<bool>& skip_mask,
                                         int attn_cache_skips) {
   std::vector<int> modes(static_cast<std::size_t>(std::max(0, steps)), 0);
   if (attn_cache_skips <= 0 || steps < 5) return modes;
 
-  const int last_reuse = steps - 3;  // e.g. step 5 for 8 steps -> steps 6 & 7 stay fresh
-  std::vector<int> pair_starts;
-  for (int s = std::max(1, num_dense_warmup); s + 1 <= last_reuse;) {
-    if (!skip_mask[static_cast<std::size_t>(s)] && !skip_mask[static_cast<std::size_t>(s + 1)]) {
-      pair_starts.push_back(s);
-      s += 2;
-    } else {
-      ++s;
+  const bool has_step_skips =
+      std::any_of(skip_mask.begin(), skip_mask.end(), [](bool v) { return v; });
+  // When no full steps are skipped, keep final 2 steps (6 & 7) fresh; when step-skips are active,
+  // allow pairing up to step (steps - 2) (step 6) while always keeping the final step (step 7) fresh.
+  const int last_reuse = has_step_skips ? (steps - 2) : (steps - 3);
+
+  std::vector<int> active;
+  for (int s = std::max(1, num_dense_warmup); s <= last_reuse; ++s) {
+    if (!skip_mask[static_cast<std::size_t>(s)]) {
+      active.push_back(s);
     }
   }
-  if (pair_starts.empty()) return modes;
+  if (active.size() < 2) return modes;
 
-  const int use_pairs = std::min(attn_cache_skips, static_cast<int>(pair_starts.size()));
-  const std::size_t first_pair = pair_starts.size() - static_cast<std::size_t>(use_pairs);
-  for (std::size_t i = first_pair; i < pair_starts.size(); ++i) {
-    const int s = pair_starts[i];
-    modes[static_cast<std::size_t>(s)] = 1;      // store
-    modes[static_cast<std::size_t>(s + 1)] = 2;  // reuse
+  // Greedily build non-overlapping (store, reuse) pairs from the back so later Spark steps benefit first.
+  std::vector<std::pair<int, int>> pairs;
+  for (int i = static_cast<int>(active.size()) - 1; i >= 1 && static_cast<int>(pairs.size()) < attn_cache_skips;) {
+    const int reuse_s = active[static_cast<std::size_t>(i)];
+    const int store_s = active[static_cast<std::size_t>(i - 1)];
+    // Adjacent step (gap 1) or across a single skipped step (gap 2) keeps attention cache accurate.
+    if (reuse_s - store_s <= 2) {
+      pairs.emplace_back(store_s, reuse_s);
+      i -= 2;
+    } else {
+      --i;
+    }
+  }
+  for (const auto& [store_s, reuse_s] : pairs) {
+    modes[static_cast<std::size_t>(store_s)] = 1;  // store
+    modes[static_cast<std::size_t>(reuse_s)] = 2;  // reuse
   }
   return modes;
 }

@@ -25,13 +25,13 @@
   <text x="398" y="118" text-anchor="middle" font-size="10.2" font-weight="600" fill="#ffffff" opacity="0.93">Native FP8 · Exact AdaLN</text>
   <text x="398" y="134" text-anchor="middle" font-size="10" font-weight="500" fill="#ffffff" opacity="0.90">2-Dense + Spark 20%</text>
   <text x="398" y="150" text-anchor="middle" font-size="10" font-weight="500" fill="#ffffff" opacity="0.90">&lt;1 ms fl2va ↔ ref2va</text>
-  <text x="398" y="166" text-anchor="middle" font-size="10" font-weight="500" fill="#ffffff" opacity="0.90">8/8 CUDA Graph Replays</text>
+  <text x="398" y="166" text-anchor="middle" font-size="10" font-weight="500" fill="#ffffff" opacity="0.90">VRAM FP8 Attn Cache</text>
   <rect x="490" y="82" width="96" height="100" rx="6" fill="#2da44e" />
   <text x="538" y="107" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">Flow</text>
   <text x="538" y="123" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">Solver</text>
   <text x="538" y="143" text-anchor="middle" font-size="10.2" font-weight="600" fill="#ffffff" opacity="0.92">Euler</text>
-  <text x="538" y="158" text-anchor="middle" font-size="10.2" font-weight="600" fill="#ffffff" opacity="0.92">All 8/8 steps</text>
-  <text x="538" y="173" text-anchor="middle" font-size="9.5" font-weight="500" fill="#ffffff" opacity="0.88">Zero skips</text>
+  <text x="538" y="158" text-anchor="middle" font-size="10.2" font-weight="600" fill="#ffffff" opacity="0.92">6/8 Taylor</text>
+  <text x="538" y="173" text-anchor="middle" font-size="9.5" font-weight="500" fill="#ffffff" opacity="0.88">+ Step 4→6 cache</text>
   <path d="M538,80 L538,63 Q538,55 530,55 L406,55 Q398,55 398,63 L398,78" fill="none" stroke="#59636e" stroke-width="1.6" marker-end="url(#arr-light)" />
   <text x="468" y="48" text-anchor="middle" font-size="10.8" font-weight="700" fill="#59636e">8-step denoising loop</text>
   <rect x="608" y="62" width="126" height="62" rx="6" fill="#bf8700" />

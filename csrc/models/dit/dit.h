@@ -33,14 +33,14 @@ struct RenderRequest {
   int frames = 243;  // 17k + 5
   int seed = 42;
   int steps = 8;
-  int step_skips = 0;  // Default 0 = full 8/8 zero-skip!
+  int step_skips = 2;  // Default 2 = 6/8 non-consecutive Taylor skips (Steps 3 & 5)
   float video_shift = 6.0f;
   float audio_shift = 3.0f;
   std::vector<float> custom_knots;  // Optional 9-knot schedule (1.0 -> 0.0)
   AttnMode attn_mode = AttnMode::Spark;
   float spark_warmup = 0.25f;       // 2 dense steps out of 8
   float skip_softmax_tau = 0.0f;    // Dense attention skip-softmax threshold (0 = exact)
-  int attn_cache_skips = 0;         // Opt-in cross-step interior MSA caching (0=off, 1..2)
+  int attn_cache_skips = 1;         // Default 1 = VRAM FP8 interior-layer attention cache (Step 4 -> 6)
   SparkConfig spark_cfg{};
   bool use_cuda_graph = true;
 

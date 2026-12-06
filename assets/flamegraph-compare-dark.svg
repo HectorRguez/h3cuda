@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 276" width="896" height="276" role="img" aria-label="Measured 10s Ref2VA stage breakdown on RTX PRO 6000 comparing stock tela against standalone minimax-h3-blackwell (h3bw).">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 276" width="896" height="276" role="img" aria-label="Measured 10s Ref2VA stage breakdown on RTX PRO 6000 comparing tela and B200 vLLM-Omni against standalone minimax-h3-blackwell (h3bw).">
   <title>Measured 10s Ref2VA stage breakdown on RTX PRO 6000 Blackwell</title>
   <style>text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; } .mono { font-family: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace; }</style>
-  <text x="0" y="13" font-size="10.5" font-weight="600" fill="#8b949e">MEASURED STAGE BREAKDOWN ON RTX PRO 6000 BLACKWELL (0 s → 105 s, 10 s Ref2VA, 8/8 ZERO-SKIP, 36L VAE)</text>
+  <text x="0" y="13" font-size="10.5" font-weight="600" fill="#8b949e">MEASURED STAGE BREAKDOWN (0 s → 105 s · 10 s 1344×768 Ref2VA · FULL 36L VIDEO VAE)</text>
   <line x1="0.0" y1="22" x2="0.0" y2="246" stroke="#30363d" stroke-width="0.9" stroke-dasharray="2,3" />
   <text x="0.0" y="264" text-anchor="start" class="mono" font-size="10" fill="#8b949e">0 s</text>
   <line x1="128.0" y1="22" x2="128.0" y2="246" stroke="#30363d" stroke-width="0.9" stroke-dasharray="2,3" />
@@ -18,25 +18,25 @@
   <text x="768.0" y="264" text-anchor="middle" class="mono" font-size="10" fill="#8b949e">90 s</text>
   <line x1="896.0" y1="22" x2="896.0" y2="246" stroke="#30363d" stroke-width="0.9" stroke-dasharray="2,3" />
   <text x="896.0" y="264" text-anchor="end" class="mono" font-size="10" fill="#8b949e">105 s</text>
-  <text x="0" y="42" font-size="12" font-weight="700" fill="#e6edf3">1 · RTX PRO 6000 · tela (Sfumato License · 8/8 Zero-Skip · 36L Video VAE)</text>
+  <text x="0" y="42" font-size="12" font-weight="700" fill="#e6edf3">1 · RTX PRO 6000 · tela (Sfumato License · 36L Video VAE)</text>
   <rect x="0.0" y="50" width="843.5" height="22" rx="3" fill="#6e7681" />
-  <text x="5.0" y="64.5" font-size="10" font-weight="600" fill="#ffffff">tela (10 s Ref2VA, 8/8 zero-skip) — 98.85 s wall · 16.6 s cold boot · $0.100/clip</text>
+  <text x="5.0" y="64.5" font-size="10" font-weight="600" fill="#ffffff">tela (10 s Ref2VA) — 98.9 s wall · 16.6 s cold boot · $0.100/clip</text>
   <rect x="0.0" y="74" width="774.7" height="22" rx="3" fill="#db6d28" />
-  <text x="5.0" y="88.5" font-size="10" font-weight="600" fill="#ffffff">33B DiT · 8/8 steps (90.96 s)</text>
+  <text x="5.0" y="88.5" font-size="10" font-weight="600" fill="#ffffff">33B DiT (91.0 s)</text>
   <rect x="776.2" y="74" width="48.6" height="22" rx="3" fill="#3fb950" />
   <text x="780.2" y="88.5" font-size="9.5" font-weight="600" fill="#ffffff">VAE</text>
   <rect x="826.3" y="74" width="17.2" height="22" rx="3" fill="#a371f7" />
-  <text x="0" y="138" font-size="12" font-weight="700" fill="#e6edf3">2 · RTX PRO 6000 · minimax-h3-blackwell (Standalone MIT h3bw · FP8 · Exact AdaLN · &lt;1 ms Hot-Swap)</text>
-  <rect x="0.0" y="146" width="726.2" height="22" rx="3" fill="#3fb950" />
-  <text x="5.0" y="160.5" font-size="10" font-weight="600" fill="#ffffff">minimax-h3-blackwell (10 s Ref2VA, 8/8 zero-skip) — 85.10 s wall (−13.8 s) · 18.4 s boot · $0.083/clip</text>
-  <rect x="0.0" y="170" width="289.9" height="22" rx="3" fill="#f85149" />
-  <text x="5.0" y="184.5" font-size="10" font-weight="600" fill="#ffffff">Dense Warmup Steps 0–1 (34.0 s)</text>
-  <rect x="291.4" y="170" width="367.9" height="22" rx="3" fill="#58a6ff" />
-  <text x="296.4" y="184.5" font-size="10" font-weight="600" fill="#ffffff">Spark 20% Steps 2–7 · CUDA Graphs (43.1 s)</text>
-  <rect x="660.8" y="170" width="60.5" height="22" rx="3" fill="#39c5cf" />
-  <text x="664.8" y="184.5" font-size="9.5" font-weight="600" fill="#ffffff">VAE 7.3s</text>
-  <rect x="722.8" y="170" width="3.4" height="22" rx="3" fill="#a371f7" />
-  <text x="0" y="212" font-size="11.5" font-weight="600" fill="#8b949e">Opt-in Speed Mode · minimax-h3-blackwell (--step-skips 3 · 5/8 steps · faster than B200 wall time)</text>
-  <rect x="0.0" y="218" width="543.3" height="22" rx="3" fill="#2ea043" />
-  <text x="5.0" y="232.5" font-size="10" font-weight="600" fill="#ffffff">5/8 opt-in mode — 63.67 s wall (5.1 s faster than B200 68.8 s) · $0.062/clip</text>
+  <text x="0" y="138" font-size="12" font-weight="700" fill="#e6edf3">2 · RTX PRO 6000 · minimax-h3-blackwell (Standalone MIT h3bw · Default Preset · &lt;1 ms Hot-Swap)</text>
+  <rect x="0.0" y="146" width="575.0" height="22" rx="3" fill="#2ea043" />
+  <text x="5.0" y="160.5" font-size="10" font-weight="600" fill="#ffffff">minimax-h3-blackwell — 67.4 s wall (−31.5 s vs tela, −1.4 s vs B200) · $0.066/clip</text>
+  <rect x="0.0" y="170" width="287.8" height="22" rx="3" fill="#f85149" />
+  <text x="5.0" y="184.5" font-size="10" font-weight="600" fill="#ffffff">Dense Warmup Steps 0–1 (33.7 s)</text>
+  <rect x="289.3" y="170" width="218.0" height="22" rx="3" fill="#58a6ff" />
+  <text x="294.3" y="184.5" font-size="9.5" font-weight="600" fill="#ffffff">Spark 20% + 6/8 + Attn-Cache (25.6 s)</text>
+  <rect x="508.8" y="170" width="60.5" height="22" rx="3" fill="#39c5cf" />
+  <text x="512.8" y="184.5" font-size="9.5" font-weight="600" fill="#ffffff">VAE 7.2s</text>
+  <rect x="570.8" y="170" width="4.2" height="22" rx="3" fill="#a371f7" />
+  <text x="0" y="212" font-size="11.5" font-weight="600" fill="#8b949e">Reference · NVIDIA B200 · vLLM-Omni (150 GB VRAM · 140.2 s cold boot)</text>
+  <rect x="0.0" y="218" width="587.1" height="22" rx="3" fill="#f85149" opacity="0.82" />
+  <text x="5.0" y="232.5" font-size="10" font-weight="600" fill="#ffffff">B200 vLLM-Omni — 68.8 s warm wall · 209.0 s cold · $0.160/clip (2.4× higher cost)</text>
 </svg>

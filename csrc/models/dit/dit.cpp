@@ -573,6 +573,17 @@ struct MiniMaxH3DiT::Impl {
     std::size_t total_vram = 0;
     H3BW_CUDA_CHECK(cudaMemGetInfo(&free_vram, &total_vram));
 
+    if (active && total_vram >= kDualPartitionMinTotalVram &&
+        free_vram < needed_bytes + kDualPartitionHeadroom &&
+        (ws.d_attn_cache_fp8 || ws.d_attn_cache_scales)) {
+      // Reclaim transient cross-step MSA cache first so dual-partition standby parking succeeds;
+      // sample() will re-allocate d_attn_cache_fp8 cleanly within the remaining free VRAM.
+      H3BW_CUDA_CHECK(cudaStreamSynchronize(stream));
+      ws.d_attn_cache_fp8.free();
+      ws.d_attn_cache_scales.free();
+      H3BW_CUDA_CHECK(cudaMemGetInfo(&free_vram, &total_vram));
+    }
+
     if (active) {
       const bool can_park_standby =
           (total_vram >= kDualPartitionMinTotalVram) && (free_vram >= needed_bytes + kDualPartitionHeadroom);

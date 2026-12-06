@@ -21,7 +21,7 @@ def test_comfyui_node_mappings_and_schemas():
 
     t2v_in = MiniMaxH3BlackwellT2V.INPUT_TYPES()["required"]
     assert "prompt" in t2v_in and "attention" in t2v_in and "step_skips" in t2v_in
-    assert t2v_in["step_skips"][1]["default"] == 0
+    assert t2v_in["step_skips"][1]["default"] == 2
 
     i2v_in = MiniMaxH3BlackwellI2V.INPUT_TYPES()["required"]
     assert "first_frame" in i2v_in

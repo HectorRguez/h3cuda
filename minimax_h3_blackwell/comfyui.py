@@ -140,7 +140,7 @@ def _common_inputs() -> dict[str, Any]:
         "height": ("INT", {"default": DEFAULT_HEIGHT, "min": 256, "max": 1920, "step": 32}),
         "seed": ("INT", {"default": 42, "min": 0, "max": 2147483647}),
         "attention": (["spark", "dense"], {"default": "spark"}),
-        "step_skips": ("INT", {"default": 0, "min": 0, "max": 3}),
+        "step_skips": ("INT", {"default": 2, "min": 0, "max": 3}),
         "server_url": ("STRING", {"default": DEFAULT_SERVER_URL}),
     }
 

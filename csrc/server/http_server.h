@@ -25,12 +25,12 @@ struct ServerOptions {
   std::string checkpoint_override;  // Optional explicit DiT checkpoint path
   std::string listen = "127.0.0.1:8765";
   AttnMode attn_mode = AttnMode::Spark;
-  int step_skips = 0;  // 0..3
+  int step_skips = 2;  // 0..3 (default 2 = 6/8 non-consecutive Taylor)
   float spark_topk = 0.20f;
   float spark_warmup = 0.25f;
   bool spark_reuse_mask = true;
   float skip_softmax_tau = 0.0f;
-  int attn_cache_skips = 0;  // 0..2
+  int attn_cache_skips = 1;  // 0..2 (default 1 = VRAM FP8 attention cache on Step 4 -> 6)
   bool use_cuda_graph = true;
   float video_shift = 6.0f;
   float audio_shift = 3.0f;
