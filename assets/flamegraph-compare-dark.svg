@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 276" width="896" height="276" role="img" aria-label="Measured 10s Ref2VA stage breakdown on RTX PRO 6000 comparing default tela against standalone minimax-h3-blackwell and B200 vLLM-Omni.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 276" width="896" height="276" role="img" aria-label="Measured 10s Ref2VA stage breakdown on RTX PRO 6000 comparing default tela against standalone h3cuda and B200 vLLM-Omni.">
   <title>Measured 10s Ref2VA stage breakdown on RTX PRO 6000 Blackwell (default setups)</title>
   <style>text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; } .mono { font-family: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace; }</style>
   <text x="0" y="13" font-size="10.5" font-weight="600" fill="#8b949e">MEASURED STAGE BREAKDOWN (0 s → 105 s · 10 s 1344×768 Ref2VA · DEFAULT SETUP · FULL 36L VAE)</text>
@@ -26,9 +26,9 @@
   <rect x="778.2" y="74" width="50.3" height="22" rx="3" fill="#3fb950" />
   <text x="782.2" y="88.5" font-size="9.5" font-weight="600" fill="#ffffff">VAE</text>
   <rect x="830.3" y="74" width="13.7" height="22" rx="3" fill="#a371f7" />
-  <text x="0" y="138" font-size="12" font-weight="700" fill="#e6edf3">2 · RTX PRO 6000 · minimax-h3-blackwell (Standalone MIT h3bw · Default · &lt;1 ms Hot-Swap)</text>
+  <text x="0" y="138" font-size="12" font-weight="700" fill="#e6edf3">2 · RTX PRO 6000 · h3cuda (Standalone MIT · Default · &lt;1 ms Hot-Swap)</text>
   <rect x="0.0" y="146" width="575.1" height="22" rx="3" fill="#2ea043" />
-  <text x="6.0" y="160.5" font-size="10" font-weight="600" fill="#ffffff">minimax-h3-blackwell — 67.4 s wall (−31.5 s vs tela, −1.4 s vs B200) · $0.066/clip</text>
+  <text x="6.0" y="160.5" font-size="10" font-weight="600" fill="#ffffff">h3cuda — 67.4 s wall (−31.5 s vs tela, −1.4 s vs B200) · $0.066/clip</text>
   <rect x="0.0" y="170" width="287.6" height="22" rx="3" fill="#f85149" />
   <text x="6.0" y="184.5" font-size="10" font-weight="600" fill="#ffffff">Dense Warmup Steps 0–1 (33.7 s)</text>
   <rect x="289.3" y="170" width="218.5" height="22" rx="3" fill="#58a6ff" />

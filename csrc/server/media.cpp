@@ -14,7 +14,7 @@
 #include <sstream>
 #include <stdexcept>
 
-namespace h3bw {
+namespace h3cuda {
 
 namespace {
 
@@ -527,4 +527,4 @@ void AsyncMp4Writer::finish() {
   }
 }
 
-}  // namespace h3bw
+}  // namespace h3cuda

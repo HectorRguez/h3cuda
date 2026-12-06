@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace h3bw {
+namespace h3cuda {
 
 enum class TaskMode : uint8_t {
   T2VA = 0,
@@ -103,4 +103,4 @@ inline int& current_step_attn_cache_mode_slot() noexcept {
   return mode;
 }
 
-}  // namespace h3bw
+}  // namespace h3cuda

@@ -2,7 +2,7 @@
 
 #include "core/cuda_utils.h"
 
-namespace h3bw {
+namespace h3cuda {
 
 enum class AttnMode : uint8_t {
   Dense = 0,  // 100% Full Dense FP8 attention (exact vLLM-Omni attention parity)
@@ -91,4 +91,4 @@ void attend_spark_fp8_prepped_sm120(const PreppedQkvFp8& qkv_fp8, __nv_bfloat16*
 void quantize_bf16_to_fp8_prescaled_sm120(const __nv_bfloat16* x, __nv_fp8_e4m3* out,
                                           const float* scale_ptr, int64_t numel, cudaStream_t stream);
 
-}  // namespace h3bw
+}  // namespace h3cuda

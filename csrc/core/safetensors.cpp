@@ -25,7 +25,7 @@
 #include <variant>
 #include <vector>
 
-namespace h3bw {
+namespace h3cuda {
 namespace {
 
 // ---------------------------------------------------------------------------
@@ -372,7 +372,7 @@ const char* dtype_to_safetensors_str(DType dt) {
   throw std::runtime_error("Unsupported DType for safetensors serialization");
 }
 
-// Returns false if dtype is a valid safetensors dtype outside h3bw::DType (e.g. I64/BOOL),
+// Returns false if dtype is a valid safetensors dtype outside h3cuda::DType (e.g. I64/BOOL),
 // which can safely be skipped when scanning official HF checkpoints.
 bool try_parse_dtype(std::string_view s, DType& out) {
   if (s == "F32") {
@@ -807,7 +807,7 @@ void SafeTensorsReader::load_to_device(const std::string& name, void* dst, cudaS
   // Small tensors (<= 64 KiB) use CUDA's fast inline pageable H2D path without touching staging slots.
   constexpr std::size_t kInlineCopyThreshold = 64ULL << 10;
   if (m.nbytes <= kInlineCopyThreshold) {
-    H3BW_CUDA_CHECK(cudaMemcpyAsync(dst, src, m.nbytes, cudaMemcpyHostToDevice, stream));
+    H3CUDA_CUDA_CHECK(cudaMemcpyAsync(dst, src, m.nbytes, cudaMemcpyHostToDevice, stream));
     return;
   }
 
@@ -816,7 +816,7 @@ void SafeTensorsReader::load_to_device(const std::string& name, void* dst, cudaS
       (cudaStreamIsCapturing(stream, &cap_status) == cudaSuccess) && (cap_status != cudaStreamCaptureStatusNone);
 
   if (capturing || !tl_pinned_stage.ensure_ready()) {
-    H3BW_CUDA_CHECK(cudaMemcpyAsync(dst, src, m.nbytes, cudaMemcpyHostToDevice, stream));
+    H3CUDA_CUDA_CHECK(cudaMemcpyAsync(dst, src, m.nbytes, cudaMemcpyHostToDevice, stream));
     return;
   }
 
@@ -828,13 +828,13 @@ void SafeTensorsReader::load_to_device(const std::string& name, void* dst, cudaS
     tl_pinned_stage.next_slot = slot ^ 1;
 
     if (tl_pinned_stage.busy[slot]) {
-      H3BW_CUDA_CHECK(cudaEventSynchronize(tl_pinned_stage.ev[slot]));
+      H3CUDA_CUDA_CHECK(cudaEventSynchronize(tl_pinned_stage.ev[slot]));
       tl_pinned_stage.busy[slot] = false;
     }
     std::memcpy(tl_pinned_stage.buf[slot], src + offset, chunk);
-    H3BW_CUDA_CHECK(
+    H3CUDA_CUDA_CHECK(
         cudaMemcpyAsync(dst_u8 + offset, tl_pinned_stage.buf[slot], chunk, cudaMemcpyHostToDevice, stream));
-    H3BW_CUDA_CHECK(cudaEventRecord(tl_pinned_stage.ev[slot], stream));
+    H3CUDA_CUDA_CHECK(cudaEventRecord(tl_pinned_stage.ev[slot], stream));
     tl_pinned_stage.busy[slot] = true;
     offset += chunk;
   }
@@ -998,4 +998,4 @@ void write_safetensors(const std::filesystem::path& out_path, const std::vector<
   }
 }
 
-}  // namespace h3bw
+}  // namespace h3cuda

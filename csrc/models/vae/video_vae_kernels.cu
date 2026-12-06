@@ -6,7 +6,7 @@
 #include <math.h>
 #include <stdint.h>
 
-namespace h3bw {
+namespace h3cuda {
 namespace vae_kernels {
 
 namespace {
@@ -1358,29 +1358,29 @@ void scatter_patches_and_suffix_bf16(const float* embedded, const float* reg_tok
     scatter_patches_and_suffix_bf16_scalar_kernel<<<total_rows, 256, 0, stream>>>(embedded, reg_tokens_f32, x_out,
                                                                                   num_patches, num_reg, N, D);
   }
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void rmsnorm_bf16_to_fp8(const __nv_bfloat16* x, const float* weight, __nv_fp8_e4m3* out_fp8, float* out_scale,
                          float* inv_rms_buf, int M, int D, float eps, cudaStream_t stream, float* delayed_scale_out) {
   if (M <= 0 || D <= 0) return;
-  H3BW_CUDA_CHECK(cudaMemsetAsync(out_scale, 0, sizeof(float), stream));
+  H3CUDA_CUDA_CHECK(cudaMemsetAsync(out_scale, 0, sizeof(float), stream));
   const bool fast2048 = (D == 2048) && ((reinterpret_cast<std::uintptr_t>(x) & 15u) == 0) &&
                         ((reinterpret_cast<std::uintptr_t>(weight) & 15u) == 0) &&
                         ((reinterpret_cast<std::uintptr_t>(out_fp8) & 7u) == 0);
   if (fast2048) {
     rmsnorm_amax_bf16_2048_kernel<<<M, 256, 0, stream>>>(x, weight, inv_rms_buf, out_scale, eps);
-    H3BW_CUDA_CHECK(cudaGetLastError());
+    H3CUDA_CUDA_CHECK(cudaGetLastError());
     rmsnorm_quant_bf16_fp8_2048_kernel<<<M, 256, 0, stream>>>(x, weight, inv_rms_buf, out_scale, out_fp8,
                                                               delayed_scale_out);
-    H3BW_CUDA_CHECK(cudaGetLastError());
+    H3CUDA_CUDA_CHECK(cudaGetLastError());
   } else {
     const int threads = (D >= 1024) ? 256 : 128;
     rmsnorm_amax_bf16_generic_kernel<<<M, threads, 0, stream>>>(x, weight, inv_rms_buf, out_scale, D, eps);
-    H3BW_CUDA_CHECK(cudaGetLastError());
+    H3CUDA_CUDA_CHECK(cudaGetLastError());
     rmsnorm_quant_bf16_fp8_generic_kernel<<<M, threads, 0, stream>>>(x, weight, inv_rms_buf, out_scale, out_fp8,
                                                                      delayed_scale_out, D);
-    H3BW_CUDA_CHECK(cudaGetLastError());
+    H3CUDA_CUDA_CHECK(cudaGetLastError());
   }
 }
 
@@ -1400,7 +1400,7 @@ void rmsnorm_bf16_to_fp8_delayed(const __nv_bfloat16* x, const float* weight, __
     rmsnorm_bf16_to_fp8_delayed_generic_kernel<<<M, threads, 0, stream>>>(x, weight, out_fp8, scale_cur, amax_next, D,
                                                                           eps);
   }
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void residual_layerscale_add_bf16(__nv_bfloat16* x, const __nv_bfloat16* y, const float* scale, int M, int D,
@@ -1421,7 +1421,7 @@ void residual_layerscale_add_bf16(__nv_bfloat16* x, const __nv_bfloat16* y, cons
     const int blocks = static_cast<int>((numel + threads - 1) / threads);
     residual_layerscale_add_bf16_scalar_kernel<<<blocks, threads, 0, stream>>>(x, y, scale, numel, D);
   }
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void residual_layerscale_rmsnorm_bf16_to_fp8_delayed(__nv_bfloat16* x, const __nv_bfloat16* y, const float* layer_scale,
@@ -1443,7 +1443,7 @@ void residual_layerscale_rmsnorm_bf16_to_fp8_delayed(__nv_bfloat16* x, const __n
     residual_layerscale_rmsnorm_bf16_to_fp8_delayed_generic_kernel<<<M, threads, 0, stream>>>(
         x, y, layer_scale, norm_weight, out_fp8, scale_cur, amax_next, D, eps);
   }
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void quantize_bf16_to_fp8_delayed(const __nv_bfloat16* x, __nv_fp8_e4m3* out_fp8, const float* scale_cur,
@@ -1461,13 +1461,13 @@ void quantize_bf16_to_fp8_delayed(const __nv_bfloat16* x, __nv_fp8_e4m3* out_fp8
     const int blocks = static_cast<int>((raw_blocks < 2256) ? raw_blocks : 2256);
     quantize_bf16_to_fp8_delayed_scalar_kernel<<<blocks, 256, 0, stream>>>(x, out_fp8, scale_cur, amax_next, numel);
   }
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void record_delayed_scale(const float* exact_scale, float* delayed_scale_out, cudaStream_t stream) {
   if (exact_scale == nullptr || delayed_scale_out == nullptr) return;
   record_delayed_scale_kernel<<<1, 1, 0, stream>>>(exact_scale, delayed_scale_out);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void swiglu_to_fp8_fast(const __nv_bfloat16* gate_up, __nv_fp8_e4m3* out_fp8, float* out_scale, int M, int D,
@@ -1476,16 +1476,16 @@ void swiglu_to_fp8_fast(const __nv_bfloat16* gate_up, __nv_fp8_e4m3* out_fp8, fl
   const bool vec8 = ((D & 7) == 0) && ((reinterpret_cast<std::uintptr_t>(gate_up) & 15u) == 0) &&
                     ((reinterpret_cast<std::uintptr_t>(out_fp8) & 7u) == 0);
   if (vec8) {
-    H3BW_CUDA_CHECK(cudaMemsetAsync(out_scale, 0, sizeof(float), stream));
+    H3CUDA_CUDA_CHECK(cudaMemsetAsync(out_scale, 0, sizeof(float), stream));
     swiglu_amax_vec8_kernel<<<M, 256, 0, stream>>>(gate_up, out_scale, D);
-    H3BW_CUDA_CHECK(cudaGetLastError());
+    H3CUDA_CUDA_CHECK(cudaGetLastError());
     swiglu_quant_vec8_kernel<<<M, 256, 0, stream>>>(gate_up, out_fp8, out_scale, delayed_scale_out, D);
-    H3BW_CUDA_CHECK(cudaGetLastError());
+    H3CUDA_CUDA_CHECK(cudaGetLastError());
   } else {
-    ::h3bw::swiglu_to_fp8(gate_up, out_fp8, out_scale, M, D, stream);
+    ::h3cuda::swiglu_to_fp8(gate_up, out_fp8, out_scale, M, D, stream);
     if (delayed_scale_out != nullptr) {
       record_delayed_scale_kernel<<<1, 1, 0, stream>>>(out_scale, delayed_scale_out);
-      H3BW_CUDA_CHECK(cudaGetLastError());
+      H3CUDA_CUDA_CHECK(cudaGetLastError());
     }
   }
 }
@@ -1501,14 +1501,14 @@ void swiglu_to_fp8_delayed(const __nv_bfloat16* gate_up, __nv_fp8_e4m3* out_fp8,
   } else {
     swiglu_to_fp8_onepass_scalar_kernel<<<M, 256, 0, stream>>>(gate_up, out_fp8, scale_cur, amax_next, D);
   }
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void update_delayed_scales(float* scale_cur, float* amax_next, int num_slots, cudaStream_t stream) {
   if (num_slots <= 0) return;
   const int threads = (num_slots <= 64) ? 64 : ((num_slots <= 128) ? 128 : 256);
   update_delayed_scales_kernel<<<1, threads, 0, stream>>>(scale_cur, amax_next, num_slots);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void layernorm_strip_suffix_bf16(const __nv_bfloat16* x, const float* weight, const float* bias, __nv_bfloat16* out,
@@ -1528,7 +1528,7 @@ void layernorm_strip_suffix_bf16(const __nv_bfloat16* x, const float* weight, co
     layernorm_strip_suffix_bf16_generic_kernel<<<total_patches, threads, 0, stream>>>(x, weight, bias, out, num_patches,
                                                                                       N, D, eps);
   }
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void unpack_vit3d_patches_batched_bf16(const __nv_bfloat16* proj_out, __nv_bfloat16* tile_bf16, int B_batch, int T_t,
@@ -1537,7 +1537,7 @@ void unpack_vit3d_patches_batched_bf16(const __nv_bfloat16* proj_out, __nv_bfloa
   if (total_patches <= 0) return;
   unpack_vit3d_patches_batched_bf16_kernel<<<static_cast<int>(total_patches), 256, 0, stream>>>(
       proj_out, tile_bf16, B_batch, T_t, H_t, W_t);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void blend_and_place_tile_bf16(const __nv_bfloat16* curr_tile, const __nv_bfloat16* prev_row_bottom,
@@ -1551,7 +1551,7 @@ void blend_and_place_tile_bf16(const __nv_bfloat16* curr_tile, const __nv_bfloat
   blend_and_place_tile_bf16_kernel<<<grid, threads, 0, stream>>>(curr_tile, prev_row_bottom, left_tile_right, canvas, F,
                                                                  tile_h, tile_w, keep_h, keep_w, y_ov_prev, x_ov_prev,
                                                                  y_start, x_start, full_h, full_w);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void extract_tile_bottom_bf16(const __nv_bfloat16* curr_tile, __nv_bfloat16* dst_bottom, int F, int tile_h, int tile_w,
@@ -1573,7 +1573,7 @@ void extract_tile_bottom_bf16(const __nv_bfloat16* curr_tile, __nv_bfloat16* dst
     extract_tile_bottom_bf16_scalar_kernel<<<grid, threads, 0, stream>>>(curr_tile, dst_bottom, F, tile_h, tile_w,
                                                                          y_ov);
   }
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void extract_tile_right_bf16(const __nv_bfloat16* curr_tile, __nv_bfloat16* dst_right, int F, int tile_h, int tile_w,
@@ -1597,7 +1597,7 @@ void extract_tile_right_bf16(const __nv_bfloat16* curr_tile, __nv_bfloat16* dst_
     const dim3 grid(static_cast<unsigned int>((frame_elems + threads - 1) / threads), static_cast<unsigned int>(F));
     extract_tile_right_bf16_scalar_kernel<<<grid, threads, 0, stream>>>(curr_tile, dst_right, F, tile_h, tile_w, x_ov);
   }
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void temporal_blend_bf16(__nv_bfloat16* chunk_frames, const __nv_bfloat16* prev_overlap, int overlap_frames, int H,
@@ -1620,7 +1620,7 @@ void temporal_blend_bf16(__nv_bfloat16* chunk_frames, const __nv_bfloat16* prev_
     temporal_blend_bf16_scalar_kernel<<<blocks, threads, 0, stream>>>(chunk_frames, prev_overlap, overlap_frames,
                                                                       frame_elems);
   }
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void imagenet_denorm_bf16_to_u8(const __nv_bfloat16* frames_bf16, uint8_t* out_u8, int num_frames, int H, int W,
@@ -1639,7 +1639,7 @@ void imagenet_denorm_bf16_to_u8(const __nv_bfloat16* frames_bf16, uint8_t* out_u
     const int blocks = static_cast<int>((total + threads - 1) / threads);
     imagenet_denorm_bf16_to_u8_kernel<<<blocks, threads, 0, stream>>>(frames_bf16, out_u8, total);
   }
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void imagenet_norm_u8_to_hwc_f32(const uint8_t* rgb_u8, float* out_hwc, int H, int W, cudaStream_t stream) {
@@ -1647,7 +1647,7 @@ void imagenet_norm_u8_to_hwc_f32(const uint8_t* rgb_u8, float* out_hwc, int H, i
   int threads = 256;
   int blocks = static_cast<int>((total + threads - 1) / threads);
   imagenet_norm_u8_to_hwc_f32_kernel<<<blocks, threads, 0, stream>>>(rgb_u8, out_hwc, total);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void extract_hwc_tile_f32(const float* full_hwc, float* tile_hwc, int full_w, int y0, int x0, int tile_h, int tile_w,
@@ -1656,13 +1656,13 @@ void extract_hwc_tile_f32(const float* full_hwc, float* tile_hwc, int full_w, in
   int threads = 256;
   int blocks = static_cast<int>((total + threads - 1) / threads);
   extract_hwc_tile_f32_kernel<<<blocks, threads, 0, stream>>>(full_hwc, tile_hwc, full_w, y0, x0, tile_h, tile_w, C);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void groupnorm_silu_hwc_f32(const float* x, const float* weight, const float* bias, float* out, int HW, int C,
                             int num_groups, float eps, cudaStream_t stream) {
   groupnorm_silu_hwc_f32_kernel<<<num_groups, 512, 0, stream>>>(x, weight, bias, out, HW, C, num_groups, eps);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void im2col_hwc_3x3_reflect_f32(const float* x_hwc, float* col, int H_in, int W_in, int C_in, int W_out, int row_start,
@@ -1672,15 +1672,15 @@ void im2col_hwc_3x3_reflect_f32(const float* x_hwc, float* col, int H_in, int W_
   int blocks = static_cast<int>((total + threads - 1) / threads);
   im2col_hwc_3x3_reflect_f32_kernel<<<blocks, threads, 0, stream>>>(x_hwc, col, H_in, W_in, C_in, W_out, row_start,
                                                                     row_count, stride, pad_top, pad_left);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void add_f32(float* dst, const float* a, const float* b, int64_t numel, cudaStream_t stream) {
   int threads = 256;
   int blocks = static_cast<int>((numel + threads - 1) / threads);
   add_f32_kernel<<<blocks, threads, 0, stream>>>(dst, a, b, numel);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 }  // namespace vae_kernels
-}  // namespace h3bw
+}  // namespace h3cuda

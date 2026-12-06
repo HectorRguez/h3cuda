@@ -17,7 +17,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace h3bw {
+namespace h3cuda {
 
 struct ServerOptions {
   std::filesystem::path models_dir = "/models";
@@ -69,7 +69,7 @@ struct RenderMetrics {
   bool cache_hit = false;
 };
 
-// Stateful MiniMax-H3 Blackwell inference engine backing both `h3bw serve` and `h3bw render`.
+// Stateful MiniMax-H3 Blackwell inference engine backing both `h3cuda serve` and `h3cuda render`.
 class RenderEngine {
  public:
   RenderEngine();
@@ -149,4 +149,4 @@ std::string render_metrics_to_json(const RenderMetrics& m);
 std::vector<float> parse_csv_floats(const std::string& csv);
 bool parse_size_wh(const std::string& size_str, int& w, int& h);
 
-}  // namespace h3bw
+}  // namespace h3cuda

@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace h3bw {
+namespace h3cuda {
 
 namespace {
 
@@ -27,7 +27,7 @@ inline double invert_flow_shift(double sigma, double shift) noexcept {
 
 class ScopedCudaEvent {
  public:
-  ScopedCudaEvent() { H3BW_CUDA_CHECK(cudaEventCreate(&ev_)); }
+  ScopedCudaEvent() { H3CUDA_CUDA_CHECK(cudaEventCreate(&ev_)); }
   ~ScopedCudaEvent() {
     if (ev_) cudaEventDestroy(ev_);
   }
@@ -209,7 +209,7 @@ SampleResult run_euler_flow_sampler(const RenderRequest& req, const PackedSequen
 
     const bool skip_this_step = (step > 0) && skip_mask[static_cast<std::size_t>(step)];
 
-    H3BW_CUDA_CHECK(cudaEventRecord(ev_step_start, stream));
+    H3CUDA_CUDA_CHECK(cudaEventRecord(ev_step_start, stream));
 
     if (!skip_this_step) {
       const bool use_spark = (req.attn_mode == AttnMode::Spark) && (step >= num_dense_warmup);
@@ -239,11 +239,11 @@ SampleResult run_euler_flow_sampler(const RenderRequest& req, const PackedSequen
                           dit_cfg::kAudioPatchDim, stream);
     }
 
-    H3BW_CUDA_CHECK(cudaEventRecord(ev_step_end, stream));
-    H3BW_CUDA_CHECK(cudaEventSynchronize(ev_step_end));
+    H3CUDA_CUDA_CHECK(cudaEventRecord(ev_step_end, stream));
+    H3CUDA_CUDA_CHECK(cudaEventSynchronize(ev_step_end));
 
     float elapsed_ms = 0.0f;
-    H3BW_CUDA_CHECK(cudaEventElapsedTime(&elapsed_ms, ev_step_start, ev_step_end));
+    H3CUDA_CUDA_CHECK(cudaEventElapsedTime(&elapsed_ms, ev_step_start, ev_step_end));
     result.step_ms.push_back(static_cast<double>(elapsed_ms));
     total_dit_ms += static_cast<double>(elapsed_ms);
   }
@@ -256,7 +256,7 @@ SampleResult run_euler_flow_sampler(const RenderRequest& req, const PackedSequen
   if (target_video_floats > 0) {
     const float* d_target_video =
         bufs.d_video_latents + static_cast<std::size_t>(packed.grid.cond_rows) * dit_cfg::kVideoPatchDim;
-    H3BW_CUDA_CHECK(cudaMemcpyAsync(result.video_latents.data(), d_target_video, target_video_floats * sizeof(float),
+    H3CUDA_CUDA_CHECK(cudaMemcpyAsync(result.video_latents.data(), d_target_video, target_video_floats * sizeof(float),
                                     cudaMemcpyDeviceToHost, stream));
   }
 
@@ -267,13 +267,13 @@ SampleResult run_euler_flow_sampler(const RenderRequest& req, const PackedSequen
     if (lock_audio && packed.locked_audio_latents.size() == target_audio_floats) {
       result.audio_latents = packed.locked_audio_latents;
     } else {
-      H3BW_CUDA_CHECK(cudaMemcpyAsync(result.audio_latents.data(), bufs.d_audio_latents,
+      H3CUDA_CUDA_CHECK(cudaMemcpyAsync(result.audio_latents.data(), bufs.d_audio_latents,
                                       target_audio_floats * sizeof(float), cudaMemcpyDeviceToHost, stream));
     }
   }
 
-  H3BW_CUDA_CHECK(cudaStreamSynchronize(stream));
+  H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
   return result;
 }
 
-}  // namespace h3bw
+}  // namespace h3cuda

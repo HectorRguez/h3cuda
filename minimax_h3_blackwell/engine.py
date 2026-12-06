@@ -1,4 +1,4 @@
-"""Process and HTTP client wrapper around the standalone `h3bw` Blackwell CUDA server."""
+"""Process and HTTP client wrapper around the standalone `h3cuda` Blackwell CUDA server."""
 from __future__ import annotations
 
 import os
@@ -29,7 +29,7 @@ from minimax_h3_blackwell.presets import (
 class ServerConfig:
     models_dir: Path = Path("/models")
     cache_dir: Path = Path("/cache")
-    engine_bin: Path = Path(os.environ.get("H3BW_BIN", "/opt/h3bw/bin/h3bw"))
+    engine_bin: Path = Path(os.environ.get("H3CUDA_BIN", "/opt/h3cuda/bin/h3cuda"))
     partition: Partition = "fl2va"
     listen: str = "127.0.0.1:8765"
     checkpoint: str | None = None
@@ -77,8 +77,8 @@ class ServerConfig:
 
     def build_env(self) -> dict[str, str]:
         env = os.environ.copy()
-        env["H3BW_MODELS"] = str(self.models_dir)
-        env["H3BW_CACHE"] = str(self.cache_dir)
+        env["H3CUDA_MODELS"] = str(self.models_dir)
+        env["H3CUDA_CACHE"] = str(self.cache_dir)
         cache_path = self.cuda_cache_path or (self.cache_dir / "nv_compute_cache_sm120")
         env.setdefault("CUDA_CACHE_PATH", str(cache_path))
         env.setdefault("CUDA_CACHE_MAXSIZE", "2147483648")
@@ -86,7 +86,7 @@ class ServerConfig:
 
 
 class H3Server:
-    """Lifecycle manager and typed `/render` client for the standalone `h3bw` CUDA server."""
+    """Lifecycle manager and typed `/render` client for the standalone `h3cuda` CUDA server."""
 
     def __init__(self, config: ServerConfig):
         self.config = config
@@ -116,7 +116,7 @@ class H3Server:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if self._proc is not None and self._proc.poll() is not None:
-                raise RuntimeError(f"h3bw server exited prematurely with code {self._proc.returncode}")
+                raise RuntimeError(f"h3cuda server exited prematurely with code {self._proc.returncode}")
             try:
                 resp = self._client.get("/health", timeout=2.0)
                 if resp.status_code == 200:
@@ -124,7 +124,7 @@ class H3Server:
             except httpx.HTTPError:
                 pass
             time.sleep(0.2)
-        raise TimeoutError(f"h3bw server did not pass /health within {timeout:.1f}s")
+        raise TimeoutError(f"h3cuda server did not pass /health within {timeout:.1f}s")
 
     def render(
         self,

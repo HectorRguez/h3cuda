@@ -8,7 +8,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace h3bw {
+namespace h3cuda {
 namespace qwen3vl_kernels {
 
 namespace {
@@ -379,14 +379,14 @@ void embed_lookup_bf16(const __nv_bfloat16* table, const int32_t* token_ids, __n
                        int hidden_size, cudaStream_t stream) {
   if (seq_len <= 0) return;
   embed_lookup_bf16_kernel<<<seq_len, 256, 0, stream>>>(table, token_ids, out, seq_len, hidden_size);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void scatter_add_rows_bf16(const __nv_bfloat16* src, const int32_t* dst_indices, __nv_bfloat16* dst, int num_rows,
                            int D, cudaStream_t stream) {
   if (num_rows <= 0) return;
   scatter_add_rows_bf16_kernel<<<num_rows, 256, 0, stream>>>(src, dst_indices, dst, num_rows, D);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void qwen3_qk_norm_mrope_bf16(__nv_bfloat16* q, __nv_bfloat16* k, const __nv_bfloat16* q_norm_w,
@@ -396,18 +396,18 @@ void qwen3_qk_norm_mrope_bf16(__nv_bfloat16* q, __nv_bfloat16* k, const __nv_bfl
   dim3 grid(static_cast<unsigned int>(seq_len), static_cast<unsigned int>(H_q + H_kv));
   qwen3_qk_norm_mrope_bf16_kernel<<<grid, 64, 0, stream>>>(q, k, q_norm_w, k_norm_w, cos_table, sin_table, seq_len, H_q,
                                                            H_kv, eps);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void swiglu_split_to_fp8(const __nv_bfloat16* gate, const __nv_bfloat16* up, __nv_fp8_e4m3* out_fp8, float* out_scale,
                          int64_t numel, cudaStream_t stream) {
   if (numel <= 0) return;
-  H3BW_CUDA_CHECK(cudaMemsetAsync(out_scale, 0, sizeof(float), stream));
+  H3CUDA_CUDA_CHECK(cudaMemsetAsync(out_scale, 0, sizeof(float), stream));
   int blocks = static_cast<int>(std::min<int64_t>((numel + 255) / 256, 1024));
   swiglu_split_amax_kernel<<<blocks, 256, 0, stream>>>(gate, up, out_scale, numel);
   finalize_fp8_scale_kernel<<<1, 1, 0, stream>>>(out_scale);
   swiglu_split_quant_kernel<<<blocks, 256, 0, stream>>>(gate, up, out_scale, out_fp8, numel);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void swiglu_split_bf16(const __nv_bfloat16* gate, const __nv_bfloat16* up, __nv_bfloat16* out_bf16, int64_t numel,
@@ -415,14 +415,14 @@ void swiglu_split_bf16(const __nv_bfloat16* gate, const __nv_bfloat16* up, __nv_
   if (numel <= 0) return;
   int blocks = static_cast<int>(std::min<int64_t>((numel + 255) / 256, 1024));
   swiglu_split_bf16_kernel<<<blocks, 256, 0, stream>>>(gate, up, out_bf16, numel);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void layernorm_bf16(const __nv_bfloat16* x, const __nv_bfloat16* weight, const __nv_bfloat16* bias, __nv_bfloat16* out,
                     int M, int D, float eps, cudaStream_t stream) {
   if (M <= 0) return;
   layernorm_bf16_kernel<<<M, 256, 0, stream>>>(x, weight, bias, out, M, D, eps);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void vision_qkv_split_rope_bf16(const __nv_bfloat16* qkv, const float* cos_table, const float* sin_table,
@@ -431,7 +431,7 @@ void vision_qkv_split_rope_bf16(const __nv_bfloat16* qkv, const float* cos_table
   if (S <= 0) return;
   dim3 grid(static_cast<unsigned int>(S), static_cast<unsigned int>(H));
   vision_qkv_split_rope_bf16_kernel<<<grid, 64, 0, stream>>>(qkv, cos_table, sin_table, q_out, k_out, v_out, S, H, D);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void vision_attn_bf16(const __nv_bfloat16* Q, const __nv_bfloat16* K, const __nv_bfloat16* V, __nv_bfloat16* O, int S,
@@ -447,22 +447,22 @@ void vision_attn_bf16(const __nv_bfloat16* Q, const __nv_bfloat16* K, const __nv
   } else {
     throw std::runtime_error("vision_attn_bf16: unsupported head_dim=" + std::to_string(D));
   }
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void gelu_tanh_bf16(__nv_bfloat16* x, int64_t numel, cudaStream_t stream) {
   if (numel <= 0) return;
   int blocks = static_cast<int>(std::min<int64_t>((numel + 255) / 256, 1024));
   gelu_tanh_bf16_kernel<<<blocks, 256, 0, stream>>>(x, numel);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void gelu_exact_bf16(__nv_bfloat16* x, int64_t numel, cudaStream_t stream) {
   if (numel <= 0) return;
   int blocks = static_cast<int>(std::min<int64_t>((numel + 255) / 256, 1024));
   gelu_exact_bf16_kernel<<<blocks, 256, 0, stream>>>(x, numel);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 }  // namespace qwen3vl_kernels
-}  // namespace h3bw
+}  // namespace h3cuda

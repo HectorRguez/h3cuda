@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "minimax-h3-blackwell"
 version = "0.2.0"
-description = "Standalone MIT-licensed Blackwell (sm_120a) C++/CUDA inference engine and container for MiniMax-H3 (T2V, I2V, Ref2VA lip-sync)"
+description = "h3cuda — the cheapest way to self-host 8-step MiniMax-H3 on a single RTX Blackwell GPU (pure-MIT C++/CUDA, zero PyTorch)"
 readme = "README.md"
 license = {file = "LICENSE"}
 requires-python = ">=3.10"
@@ -22,6 +22,7 @@ dev = [
 ]
 
 [project.scripts]
+h3cuda = "minimax_h3_blackwell.cli:main"
 minimax-h3-blackwell = "minimax_h3_blackwell.cli:main"
 
 [project.urls]

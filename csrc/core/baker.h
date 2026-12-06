@@ -3,7 +3,7 @@
 #include <filesystem>
 #include <string>
 
-namespace h3bw {
+namespace h3cuda {
 
 struct BakeConfig {
   // Path to official HuggingFace MiniMaxAI/MiniMax-H3 snapshot directory (containing FL2VA/, Ref2VA/).
@@ -25,4 +25,4 @@ struct BakeConfig {
 // LightX2V Turbo LoRAs into compact, native Blackwell FP8 E4M3 single-file safetensors for ~6-8s cold boot.
 void bake_official_weights(const BakeConfig& cfg);
 
-}  // namespace h3bw
+}  // namespace h3cuda

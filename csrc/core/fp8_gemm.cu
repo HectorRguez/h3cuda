@@ -6,7 +6,7 @@
 #include <string>
 #include <unordered_map>
 
-namespace h3bw {
+namespace h3cuda {
 namespace {
 
 enum class GemmKind : uint8_t {
@@ -57,7 +57,7 @@ std::unordered_map<GemmKey, CachedAlgo, GemmKeyHash> g_algo_cache;
 struct MatmulDescGuard {
   cublasLtMatmulDesc_t desc = nullptr;
   MatmulDescGuard(cublasComputeType_t compute_type, cudaDataType_t scale_type) {
-    H3BW_CUBLAS_CHECK(cublasLtMatmulDescCreate(&desc, compute_type, scale_type));
+    H3CUDA_CUBLAS_CHECK(cublasLtMatmulDescCreate(&desc, compute_type, scale_type));
   }
   ~MatmulDescGuard() {
     if (desc) cublasLtMatmulDescDestroy(desc);
@@ -69,7 +69,7 @@ struct MatmulDescGuard {
 struct MatrixLayoutGuard {
   cublasLtMatrixLayout_t layout = nullptr;
   MatrixLayoutGuard(cudaDataType_t dtype, uint64_t rows, uint64_t cols, int64_t ld) {
-    H3BW_CUBLAS_CHECK(cublasLtMatrixLayoutCreate(&layout, dtype, rows, cols, ld));
+    H3CUDA_CUBLAS_CHECK(cublasLtMatrixLayoutCreate(&layout, dtype, rows, cols, ld));
   }
   ~MatrixLayoutGuard() {
     if (layout) cublasLtMatrixLayoutDestroy(layout);
@@ -81,8 +81,8 @@ struct MatrixLayoutGuard {
 struct PrefGuard {
   cublasLtMatmulPreference_t pref = nullptr;
   explicit PrefGuard(std::size_t max_ws) {
-    H3BW_CUBLAS_CHECK(cublasLtMatmulPreferenceCreate(&pref));
-    H3BW_CUBLAS_CHECK(
+    H3CUDA_CUBLAS_CHECK(cublasLtMatmulPreferenceCreate(&pref));
+    H3CUDA_CUBLAS_CHECK(
         cublasLtMatmulPreferenceSetAttribute(pref, CUBLASLT_MATMUL_PREF_MAX_WORKSPACE_BYTES, &max_ws, sizeof(max_ws)));
   }
   ~PrefGuard() {
@@ -94,7 +94,7 @@ struct PrefGuard {
 
 struct CudaEventGuard {
   cudaEvent_t ev = nullptr;
-  CudaEventGuard() { H3BW_CUDA_CHECK(cudaEventCreate(&ev)); }
+  CudaEventGuard() { H3CUDA_CUDA_CHECK(cudaEventCreate(&ev)); }
   ~CudaEventGuard() {
     if (ev) cudaEventDestroy(ev);
   }
@@ -147,7 +147,7 @@ bool select_best_heuristic_algo(cublasLtHandle_t lt, cublasLtMatmulDesc_t desc, 
     if (st != CUBLAS_STATUS_SUCCESS) continue;
 
     // 3 timed reps
-    H3BW_CUDA_CHECK(cudaEventRecord(start_ev.ev, stream));
+    H3CUDA_CUDA_CHECK(cudaEventRecord(start_ev.ev, stream));
     for (int rep = 0; rep < 3; ++rep) {
       st = cublasLtMatmul(lt, desc, alpha, A_lt, a_layout, B_lt, b_layout, beta, C_lt, c_layout, C_lt, c_layout,
                           &heurs[i].algo, workspace, ws_bytes, stream);
@@ -155,10 +155,10 @@ bool select_best_heuristic_algo(cublasLtHandle_t lt, cublasLtMatmulDesc_t desc, 
     }
     if (st != CUBLAS_STATUS_SUCCESS) continue;
 
-    H3BW_CUDA_CHECK(cudaEventRecord(stop_ev.ev, stream));
-    H3BW_CUDA_CHECK(cudaEventSynchronize(stop_ev.ev));
+    H3CUDA_CUDA_CHECK(cudaEventRecord(stop_ev.ev, stream));
+    H3CUDA_CUDA_CHECK(cudaEventSynchronize(stop_ev.ev));
     float ms = 0.0f;
-    H3BW_CUDA_CHECK(cudaEventElapsedTime(&ms, start_ev.ev, stop_ev.ev));
+    H3CUDA_CUDA_CHECK(cudaEventElapsedTime(&ms, start_ev.ev, stop_ev.ev));
     if (ms < best_ms) {
       best_ms = ms;
       best_idx = i;
@@ -196,7 +196,7 @@ void launch_add_bias(T* C, const T* bias, int M, int N, cudaStream_t stream) {
   int blocks = static_cast<int>((total + kThreads - 1) / kThreads);
   if (blocks > 65535) blocks = 65535;
   add_bias_2d_kernel<T><<<blocks, kThreads, 0, stream>>>(C, bias, M, N);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 inline uint8_t check_aligned16(const void* a, const void* b, const void* c) noexcept {
@@ -222,12 +222,12 @@ void configure_common_tn_desc(cublasLtMatmulDesc_t desc, cublasLtEpilogue_t epil
                               cudaDataType_t bias_dtype) {
   cublasOperation_t op_a = CUBLAS_OP_T;
   cublasOperation_t op_b = CUBLAS_OP_N;
-  H3BW_CUBLAS_CHECK(cublasLtMatmulDescSetAttribute(desc, CUBLASLT_MATMUL_DESC_TRANSA, &op_a, sizeof(op_a)));
-  H3BW_CUBLAS_CHECK(cublasLtMatmulDescSetAttribute(desc, CUBLASLT_MATMUL_DESC_TRANSB, &op_b, sizeof(op_b)));
-  H3BW_CUBLAS_CHECK(cublasLtMatmulDescSetAttribute(desc, CUBLASLT_MATMUL_DESC_EPILOGUE, &epilogue, sizeof(epilogue)));
+  H3CUDA_CUBLAS_CHECK(cublasLtMatmulDescSetAttribute(desc, CUBLASLT_MATMUL_DESC_TRANSA, &op_a, sizeof(op_a)));
+  H3CUDA_CUBLAS_CHECK(cublasLtMatmulDescSetAttribute(desc, CUBLASLT_MATMUL_DESC_TRANSB, &op_b, sizeof(op_b)));
+  H3CUDA_CUBLAS_CHECK(cublasLtMatmulDescSetAttribute(desc, CUBLASLT_MATMUL_DESC_EPILOGUE, &epilogue, sizeof(epilogue)));
   if (epilogue == CUBLASLT_EPILOGUE_BIAS && bias != nullptr) {
-    H3BW_CUBLAS_CHECK(cublasLtMatmulDescSetAttribute(desc, CUBLASLT_MATMUL_DESC_BIAS_POINTER, &bias, sizeof(bias)));
-    H3BW_CUBLAS_CHECK(
+    H3CUDA_CUBLAS_CHECK(cublasLtMatmulDescSetAttribute(desc, CUBLASLT_MATMUL_DESC_BIAS_POINTER, &bias, sizeof(bias)));
+    H3CUDA_CUBLAS_CHECK(
         cublasLtMatmulDescSetAttribute(desc, CUBLASLT_MATMUL_DESC_BIAS_DATA_TYPE, &bias_dtype, sizeof(bias_dtype)));
   }
 }
@@ -256,7 +256,7 @@ void run_standard_tn(cublasLtHandle_t lt, void* workspace, std::size_t ws_bytes,
     configure_common_tn_desc(desc.desc, cached.fused_bias ? CUBLASLT_EPILOGUE_BIAS : CUBLASLT_EPILOGUE_DEFAULT,
                              cached.fused_bias ? bias : nullptr, dtype);
     const float alpha = 1.0f;
-    H3BW_CUBLAS_CHECK(cublasLtMatmul(lt, desc.desc, &alpha, B_row, a_layout.layout, A_row, b_layout.layout, &beta,
+    H3CUDA_CUBLAS_CHECK(cublasLtMatmul(lt, desc.desc, &alpha, B_row, a_layout.layout, A_row, b_layout.layout, &beta,
                                      C_row, c_layout.layout, C_row, c_layout.layout, &cached.algo, workspace, ws_bytes,
                                      stream));
     did_fused_bias = cached.fused_bias;
@@ -283,7 +283,7 @@ void run_standard_tn(cublasLtHandle_t lt, void* workspace, std::size_t ws_bytes,
                                    cached.algo)) {
       cached.fused_bias = true;
       store_cached_algo(key, cached);
-      H3BW_CUBLAS_CHECK(cublasLtMatmul(lt, bias_desc.desc, &alpha, B_row, a_layout.layout, A_row, b_layout.layout,
+      H3CUDA_CUBLAS_CHECK(cublasLtMatmul(lt, bias_desc.desc, &alpha, B_row, a_layout.layout, A_row, b_layout.layout,
                                        &beta, C_row, c_layout.layout, C_row, c_layout.layout, &cached.algo, workspace,
                                        ws_bytes, stream));
       did_fused_bias = true;
@@ -293,7 +293,7 @@ void run_standard_tn(cublasLtHandle_t lt, void* workspace, std::size_t ws_bytes,
 
   MatmulDescGuard def_desc(compute_type, CUDA_R_32F);
   configure_common_tn_desc(def_desc.desc, CUBLASLT_EPILOGUE_DEFAULT, nullptr, dtype);
-  H3BW_CUBLAS_CHECK(cublasLtMatmulAlgoGetHeuristic(lt, def_desc.desc, a_layout.layout, b_layout.layout, c_layout.layout,
+  H3CUDA_CUBLAS_CHECK(cublasLtMatmulAlgoGetHeuristic(lt, def_desc.desc, a_layout.layout, b_layout.layout, c_layout.layout,
                                                    c_layout.layout, pref.pref, req_heurs, heurs, &returned));
   if (returned <= 0 ||
       !select_best_heuristic_algo(lt, def_desc.desc, a_layout.layout, b_layout.layout, c_layout.layout, B_row, A_row,
@@ -305,7 +305,7 @@ void run_standard_tn(cublasLtHandle_t lt, void* workspace, std::size_t ws_bytes,
   cached.fused_bias = false;
   store_cached_algo(key, cached);
 
-  H3BW_CUBLAS_CHECK(cublasLtMatmul(lt, def_desc.desc, &alpha, B_row, a_layout.layout, A_row, b_layout.layout, &beta,
+  H3CUDA_CUBLAS_CHECK(cublasLtMatmul(lt, def_desc.desc, &alpha, B_row, a_layout.layout, A_row, b_layout.layout, &beta,
                                    C_row, c_layout.layout, C_row, c_layout.layout, &cached.algo, workspace, ws_bytes,
                                    stream));
   did_fused_bias = false;
@@ -314,7 +314,7 @@ void run_standard_tn(cublasLtHandle_t lt, void* workspace, std::size_t ws_bytes,
 }  // namespace
 
 BlasEngine::BlasEngine() {
-  H3BW_CUBLAS_CHECK(cublasLtCreate(&lt_));
+  H3CUDA_CUBLAS_CHECK(cublasLtCreate(&lt_));
   workspace_.alloc(kWorkspaceBytes);
 }
 
@@ -368,13 +368,13 @@ void BlasEngine::gemm_fp8_tn(int M, int N, int K, const __nv_fp8_e4m3* A, const 
   auto init_fp8_desc = [&](cublasLtMatmulDesc_t d, cublasLtEpilogue_t ep, const __nv_bfloat16* b_ptr) {
     // Full FP32 accumulation on Blackwell sm_120 (FAST_ACCUM = 0: ~896-900 TFLOPS + full FP32 precision).
     const int8_t fast_accum = 0;
-    H3BW_CUBLAS_CHECK(
+    H3CUDA_CUBLAS_CHECK(
         cublasLtMatmulDescSetAttribute(d, CUBLASLT_MATMUL_DESC_FAST_ACCUM, &fast_accum, sizeof(fast_accum)));
     const void* a_scale_lt = static_cast<const void*>(b_scale);
     const void* b_scale_lt = static_cast<const void*>(a_scale);
-    H3BW_CUBLAS_CHECK(
+    H3CUDA_CUBLAS_CHECK(
         cublasLtMatmulDescSetAttribute(d, CUBLASLT_MATMUL_DESC_A_SCALE_POINTER, &a_scale_lt, sizeof(a_scale_lt)));
-    H3BW_CUBLAS_CHECK(
+    H3CUDA_CUBLAS_CHECK(
         cublasLtMatmulDescSetAttribute(d, CUBLASLT_MATMUL_DESC_B_SCALE_POINTER, &b_scale_lt, sizeof(b_scale_lt)));
     configure_common_tn_desc(d, ep, b_ptr, CUDA_R_16BF);
   };
@@ -386,7 +386,7 @@ void BlasEngine::gemm_fp8_tn(int M, int N, int K, const __nv_fp8_e4m3* A, const 
     MatmulDescGuard desc(CUBLAS_COMPUTE_32F, CUDA_R_32F);
     init_fp8_desc(desc.desc, cached.fused_bias ? CUBLASLT_EPILOGUE_BIAS : CUBLASLT_EPILOGUE_DEFAULT,
                   cached.fused_bias ? bias : nullptr);
-    H3BW_CUBLAS_CHECK(cublasLtMatmul(lt_, desc.desc, &alpha, B, a_layout.layout, A, b_layout.layout, &beta, C,
+    H3CUDA_CUBLAS_CHECK(cublasLtMatmul(lt_, desc.desc, &alpha, B, a_layout.layout, A, b_layout.layout, &beta, C,
                                      c_layout.layout, C, c_layout.layout, &cached.algo, workspace_.data(),
                                      kWorkspaceBytes, stream));
     if (bias != nullptr && !cached.fused_bias) {
@@ -414,7 +414,7 @@ void BlasEngine::gemm_fp8_tn(int M, int N, int K, const __nv_fp8_e4m3* A, const 
                                    stream, cached.algo)) {
       cached.fused_bias = true;
       store_cached_algo(key, cached);
-      H3BW_CUBLAS_CHECK(cublasLtMatmul(lt_, bias_desc.desc, &alpha, B, a_layout.layout, A, b_layout.layout, &beta, C,
+      H3CUDA_CUBLAS_CHECK(cublasLtMatmul(lt_, bias_desc.desc, &alpha, B, a_layout.layout, A, b_layout.layout, &beta, C,
                                        c_layout.layout, C, c_layout.layout, &cached.algo, workspace_.data(),
                                        kWorkspaceBytes, stream));
       return;
@@ -423,7 +423,7 @@ void BlasEngine::gemm_fp8_tn(int M, int N, int K, const __nv_fp8_e4m3* A, const 
 
   MatmulDescGuard def_desc(CUBLAS_COMPUTE_32F, CUDA_R_32F);
   init_fp8_desc(def_desc.desc, CUBLASLT_EPILOGUE_DEFAULT, nullptr);
-  H3BW_CUBLAS_CHECK(cublasLtMatmulAlgoGetHeuristic(lt_, def_desc.desc, a_layout.layout, b_layout.layout,
+  H3CUDA_CUBLAS_CHECK(cublasLtMatmulAlgoGetHeuristic(lt_, def_desc.desc, a_layout.layout, b_layout.layout,
                                                    c_layout.layout, c_layout.layout, pref.pref, req_heurs, heurs,
                                                    &returned));
   if (returned <= 0 ||
@@ -436,7 +436,7 @@ void BlasEngine::gemm_fp8_tn(int M, int N, int K, const __nv_fp8_e4m3* A, const 
   cached.fused_bias = false;
   store_cached_algo(key, cached);
 
-  H3BW_CUBLAS_CHECK(cublasLtMatmul(lt_, def_desc.desc, &alpha, B, a_layout.layout, A, b_layout.layout, &beta, C,
+  H3CUDA_CUBLAS_CHECK(cublasLtMatmul(lt_, def_desc.desc, &alpha, B, a_layout.layout, A, b_layout.layout, &beta, C,
                                    c_layout.layout, C, c_layout.layout, &cached.algo, workspace_.data(),
                                    kWorkspaceBytes, stream));
 
@@ -527,7 +527,7 @@ void dequant_fp8_to_bf16(const __nv_fp8_e4m3* x, const float* scale_ptr, __nv_bf
     if (blocks > 65535) blocks = 65535;
     dequant_fp8_to_bf16_scalar_kernel<<<blocks, kThreads, 0, stream>>>(x, scale_ptr, out, numel);
   }
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
-}  // namespace h3bw
+}  // namespace h3cuda

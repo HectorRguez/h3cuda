@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <string_view>
 
-namespace h3bw {
+namespace h3cuda {
 
 namespace {
 
@@ -710,4 +710,4 @@ int32_t QwenTokenizer::token_to_id(const std::string& token) const {
   return it != vocab_.end() ? it->second : -1;
 }
 
-}  // namespace h3bw
+}  // namespace h3cuda

@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace h3bw {
+namespace h3cuda {
 
 // Architectural constants for 33B MiniMax-H3 Omni-Modal DiT.
 namespace dit_cfg {
@@ -134,4 +134,4 @@ struct StepTimestepPack {
 void build_step_timesteps(const PackedSequence& packed, float t_video, float t_audio, bool lock_audio,
                           StepTimestepPack& out);
 
-}  // namespace h3bw
+}  // namespace h3cuda

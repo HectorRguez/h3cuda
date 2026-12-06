@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace h3bw {
+namespace h3cuda {
 namespace {
 
 using namespace attn_detail;
@@ -793,7 +793,7 @@ void attend_spark_sm120_dispatch(
     launch_zero_tail_bf16(O, 1, S, eff_len, H, D, stream);
   }
 
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 }  // namespace
@@ -821,7 +821,7 @@ void attend_spark_sm120(const __nv_bfloat16* Q, const __nv_bfloat16* K, const __
   const int eff_len = (valid_len > 0) ? std::min(valid_len, S) : S;
   if (eff_len <= 0) {
     const size_t o_bytes = static_cast<size_t>(S) * H * D * sizeof(__nv_bfloat16);
-    H3BW_CUDA_CHECK(cudaMemsetAsync(O, 0, o_bytes, stream));
+    H3CUDA_CUDA_CHECK(cudaMemsetAsync(O, 0, o_bytes, stream));
     return;
   }
 
@@ -849,10 +849,10 @@ void attend_spark_fp8_prepped_sm120(const PreppedQkvFp8& qkv_fp8, __nv_bfloat16*
   }
   if (qkv_fp8.eff_len <= 0) {
     const size_t o_bytes = static_cast<size_t>(qkv_fp8.S) * qkv_fp8.H * qkv_fp8.D * sizeof(__nv_bfloat16);
-    H3BW_CUDA_CHECK(cudaMemsetAsync(O, 0, o_bytes, stream));
+    H3CUDA_CUDA_CHECK(cudaMemsetAsync(O, 0, o_bytes, stream));
     if (out_scale != nullptr) {
       set_min_scale_attn_kernel<><<<1, 1, 0, stream>>>(out_scale);
-      H3BW_CUDA_CHECK(cudaGetLastError());
+      H3CUDA_CUDA_CHECK(cudaGetLastError());
     }
     return;
   }
@@ -900,7 +900,7 @@ void attend_spark_fp8_prepped_sm120(const PreppedQkvFp8& qkv_fp8, __nv_bfloat16*
   }
 
   if (out_scale != nullptr) {
-    H3BW_CUDA_CHECK(cudaMemsetAsync(out_scale, 0, sizeof(float), stream));
+    H3CUDA_CUDA_CHECK(cudaMemsetAsync(out_scale, 0, sizeof(float), stream));
   }
 
   alignas(64) CUtensorMap tma_K{};
@@ -917,7 +917,7 @@ void attend_spark_fp8_prepped_sm120(const PreppedQkvFp8& qkv_fp8, __nv_bfloat16*
   if (eff_len < S) {
     launch_zero_tail_bf16(O, 1, S, eff_len, H, 128, stream);
   }
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
-}  // namespace h3bw
+}  // namespace h3cuda

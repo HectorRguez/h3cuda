@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace h3bw {
+namespace h3cuda {
 namespace {
 
 using namespace attn_detail;
@@ -1324,7 +1324,7 @@ void attend_dense_sm120_dispatch(
     launch_zero_tail_bf16(O, B, S_q, eff_q, H_q, D, stream);
   }
 
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 }  // namespace
@@ -1346,7 +1346,7 @@ void attend_dense_sm120(const __nv_bfloat16* Q, const __nv_bfloat16* K, const __
   const int eff_k = (valid_len > 0) ? std::min(valid_len, S_k) : S_k;
   if (eff_q <= 0 || eff_k <= 0) {
     const size_t o_bytes = static_cast<size_t>(B) * S_q * H_q * D * sizeof(__nv_bfloat16);
-    H3BW_CUDA_CHECK(cudaMemsetAsync(O, 0, o_bytes, stream));
+    H3CUDA_CUDA_CHECK(cudaMemsetAsync(O, 0, o_bytes, stream));
     return;
   }
 
@@ -1413,7 +1413,7 @@ void qkv_split_qknorm_rope_to_fp8_sm120(const __nv_bfloat16* qkv, const __nv_bfl
   const bool compute_means = (out.mean_Q != nullptr && out.mean_K != nullptr);
 
   float* v_amax = scratch.alloc<float>(static_cast<size_t>(H) * 128);
-  H3BW_CUDA_CHECK(cudaMemsetAsync(v_amax, 0, static_cast<size_t>(H) * 128 * sizeof(float), stream));
+  H3CUDA_CUDA_CHECK(cudaMemsetAsync(v_amax, 0, static_cast<size_t>(H) * 128 * sizeof(float), stream));
 
   const dim3 qk_grid(num_q_tiles64, H);
   const dim3 v_grid(num_k_tiles, H);
@@ -1447,7 +1447,7 @@ void qkv_split_qknorm_rope_to_fp8_sm120(const __nv_bfloat16* qkv, const __nv_bfl
     prep_v_from_qkv_quant_transpose_d128_kernel<false><<<v_grid, 256, 0, stream>>>(
         qkv, v_amax, out.V_fp8_T, out.v_scale, H, out.eff_len, num_k_tiles);
   }
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void attend_dense_fp8_prepped_sm120(const PreppedQkvFp8& qkv_fp8, __nv_bfloat16* O,
@@ -1459,10 +1459,10 @@ void attend_dense_fp8_prepped_sm120(const PreppedQkvFp8& qkv_fp8, __nv_bfloat16*
   }
   if (qkv_fp8.eff_len <= 0) {
     const size_t o_bytes = static_cast<size_t>(qkv_fp8.S) * qkv_fp8.H * qkv_fp8.D * sizeof(__nv_bfloat16);
-    H3BW_CUDA_CHECK(cudaMemsetAsync(O, 0, o_bytes, stream));
+    H3CUDA_CUDA_CHECK(cudaMemsetAsync(O, 0, o_bytes, stream));
     if (out_scale != nullptr) {
       set_min_scale_attn_kernel<><<<1, 1, 0, stream>>>(out_scale);
-      H3BW_CUDA_CHECK(cudaGetLastError());
+      H3CUDA_CUDA_CHECK(cudaGetLastError());
     }
     return;
   }
@@ -1471,7 +1471,7 @@ void attend_dense_fp8_prepped_sm120(const PreppedQkvFp8& qkv_fp8, __nv_bfloat16*
   }
 
   if (out_scale != nullptr) {
-    H3BW_CUDA_CHECK(cudaMemsetAsync(out_scale, 0, sizeof(float), stream));
+    H3CUDA_CUDA_CHECK(cudaMemsetAsync(out_scale, 0, sizeof(float), stream));
   }
 
   alignas(64) CUtensorMap tma_K{};
@@ -1499,7 +1499,7 @@ void attend_dense_fp8_prepped_sm120(const PreppedQkvFp8& qkv_fp8, __nv_bfloat16*
   if (qkv_fp8.eff_len < qkv_fp8.S) {
     launch_zero_tail_bf16(O, 1, qkv_fp8.S, qkv_fp8.eff_len, qkv_fp8.H, 128, stream);
   }
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void attend_dense_from_qkv_d64_sm120(
@@ -1524,7 +1524,7 @@ void attend_dense_from_qkv_d64_sm120(
   float*   v_amax       = arena.alloc<float>(static_cast<size_t>(B) * H * D);
   float*   v_scale      = arena.alloc<float>(static_cast<size_t>(B) * H * D);
 
-  H3BW_CUDA_CHECK(cudaMemsetAsync(v_amax, 0, static_cast<size_t>(B) * H * D * sizeof(float), stream));
+  H3CUDA_CUDA_CHECK(cudaMemsetAsync(v_amax, 0, static_cast<size_t>(B) * H * D * sizeof(float), stream));
 
   const dim3 tile_grid(num_tiles, H, B);
   fused_qkv_qk_fp8_v_amax_d64_r48_kernel<<<tile_grid, 256, 0, stream>>>(
@@ -1543,7 +1543,7 @@ void attend_dense_from_qkv_d64_sm120(
       Q_fp8, q_scale, K_fp8, k_tile_scale, V_fp8_T, v_scale, tma_K, tma_V, O, /*out_scale=*/nullptr,
       N, H, H, /*gqa_ratio=*/1, N, N, S_pad, S_pad, sm_scale, 0.0f);
 
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void quantize_bf16_to_fp8_prescaled_sm120(const __nv_bfloat16* x, __nv_fp8_e4m3* out,
@@ -1553,7 +1553,7 @@ void quantize_bf16_to_fp8_prescaled_sm120(const __nv_bfloat16* x, __nv_fp8_e4m3*
   const int64_t vec_n = (numel + 7) >> 3;
   const int blocks = static_cast<int>(std::max<int64_t>(1, std::min<int64_t>((vec_n + kThreads - 1) / kThreads, 4096)));
   quantize_bf16_to_fp8_prescaled_kernel<<<blocks, kThreads, 0, stream>>>(x, out, scale_ptr, numel);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
-}  // namespace h3bw
+}  // namespace h3cuda

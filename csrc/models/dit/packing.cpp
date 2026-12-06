@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace h3bw {
+namespace h3cuda {
 
 namespace {
 
@@ -485,4 +485,4 @@ void build_step_timesteps(const PackedSequence& packed, float t_video, float t_a
   }
 }
 
-}  // namespace h3bw
+}  // namespace h3cuda

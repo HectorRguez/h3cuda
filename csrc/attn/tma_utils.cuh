@@ -8,7 +8,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace h3bw {
+namespace h3cuda {
 namespace attn_detail {
 
 template <int N, typename Fn>
@@ -242,7 +242,7 @@ inline void make_tma_desc_2d(
   const cuuint64_t global_strides[1] = {stride1_bytes};
   const cuuint32_t box_dim[2] = {box0, box1};
   const cuuint32_t elem_strides[2] = {1u, 1u};
-  H3BW_CU_CHECK(cuTensorMapEncodeTiled(
+  H3CUDA_CU_CHECK(cuTensorMapEncodeTiled(
       &desc,
       CU_TENSOR_MAP_DATA_TYPE_UINT8,
       2,
@@ -695,7 +695,7 @@ inline void launch_prep_qkv_fp8(
         K, K_fp8, k_tile_scale, S_k, H_kv, eff_k, S_k_pad, num_k_tiles);
   }
   // 3. V -> per-head-per-channel amax -> pre-transposed FP8 tiles [B, H_kv, num_k_tiles, D, 64]
-  H3BW_CUDA_CHECK(cudaMemsetAsync(
+  H3CUDA_CUDA_CHECK(cudaMemsetAsync(
       v_amax, 0, static_cast<size_t>(B) * H_kv * D * sizeof(float), stream));
   {
     const int num_chunks = std::max(1, std::min((eff_k + 255) / 256, 64));
@@ -715,7 +715,7 @@ inline void launch_zero_tail_bf16(
   if (eff_q >= S_q) return;
   if (B == 1) {
     const size_t tail_bytes = static_cast<size_t>(S_q - eff_q) * H_q * D * sizeof(__nv_bfloat16);
-    H3BW_CUDA_CHECK(cudaMemsetAsync(
+    H3CUDA_CUDA_CHECK(cudaMemsetAsync(
         O + static_cast<size_t>(eff_q) * H_q * D, 0, tail_bytes, stream));
   } else {
     const int row_elems = H_q * D;
@@ -727,4 +727,4 @@ inline void launch_zero_tail_bf16(
 }
 
 }  // namespace attn_detail
-}  // namespace h3bw
+}  // namespace h3cuda

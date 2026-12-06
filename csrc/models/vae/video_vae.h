@@ -9,7 +9,7 @@
 #include <memory>
 #include <vector>
 
-namespace h3bw {
+namespace h3cuda {
 
 struct VideoVAEConfig {
   int latent_channels = 24;
@@ -49,4 +49,4 @@ class VideoVAE {
   bool loaded_ = false;
 };
 
-}  // namespace h3bw
+}  // namespace h3cuda

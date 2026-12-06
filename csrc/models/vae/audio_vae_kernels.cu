@@ -4,7 +4,7 @@
 #include <math.h>
 #include <stdint.h>
 
-namespace h3bw {
+namespace h3cuda {
 namespace audio_vae_kernels {
 
 namespace {
@@ -278,7 +278,7 @@ void transpose_cl_to_lc_f32(const float* src_cl, float* dst_lc, int C, int L, cu
   int threads = 256;
   int blocks = static_cast<int>((total + threads - 1) / threads);
   transpose_cl_to_lc_f32_kernel<<<blocks, threads, 0, stream>>>(src_cl, dst_lc, C, L);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void transpose_lc_to_cl_slice_f32(const float* src_lc, float* dst_cl, int t_start, int t_count, int L_total, int C,
@@ -287,7 +287,7 @@ void transpose_lc_to_cl_slice_f32(const float* src_lc, float* dst_cl, int t_star
   int threads = 256;
   int blocks = static_cast<int>((total + threads - 1) / threads);
   transpose_lc_to_cl_slice_f32_kernel<<<blocks, threads, 0, stream>>>(src_lc, dst_cl, t_start, t_count, L_total, C);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void im2col_1d_cl_f32(const float* x_cl, float* col, int C_in, int L_in, int t_start, int t_count, int K, int stride,
@@ -297,7 +297,7 @@ void im2col_1d_cl_f32(const float* x_cl, float* col, int C_in, int L_in, int t_s
   int blocks = static_cast<int>((total + threads - 1) / threads);
   im2col_1d_cl_f32_kernel<<<blocks, threads, 0, stream>>>(x_cl, col, C_in, L_in, t_start, t_count, K, stride, pad,
                                                           dilation);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void col2im_1d_cl_slice_f32(const float* col_chunk, const float* bias, float* out_cl, int out_c, int t_in_start,
@@ -308,7 +308,7 @@ void col2im_1d_cl_slice_f32(const float* col_chunk, const float* bias, float* ou
   int blocks = static_cast<int>((total + threads - 1) / threads);
   col2im_1d_cl_slice_f32_kernel<<<blocks, threads, 0, stream>>>(col_chunk, bias, out_cl, out_c, t_in_start, t_in_count,
                                                                 L_in, t_out_start, t_out_count, L_out, K, stride, pad);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void upsample1d_snakebeta_f32(const float* x_cl, const float* filter12, const float* alpha_exp,
@@ -318,7 +318,7 @@ void upsample1d_snakebeta_f32(const float* x_cl, const float* filter12, const fl
   int blocks = static_cast<int>((total + threads - 1) / threads);
   upsample1d_snakebeta_f32_kernel<<<blocks, threads, 0, stream>>>(x_cl, filter12, alpha_exp, inv_beta_exp_eps, y_cl, C,
                                                                   L);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void downsample1d_2x_f32(const float* x_cl, const float* filter12, float* out_cl, int C, int L_out,
@@ -327,7 +327,7 @@ void downsample1d_2x_f32(const float* x_cl, const float* filter12, float* out_cl
   int threads = 256;
   int blocks = static_cast<int>((total + threads - 1) / threads);
   downsample1d_2x_f32_kernel<<<blocks, threads, 0, stream>>>(x_cl, filter12, out_cl, C, L_out);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void snake1d_f32(const float* x_cl, const float* alpha, float* out_cl, int C, int L, cudaStream_t stream) {
@@ -335,34 +335,34 @@ void snake1d_f32(const float* x_cl, const float* alpha, float* out_cl, int C, in
   int threads = 256;
   int blocks = static_cast<int>((total + threads - 1) / threads);
   snake1d_f32_kernel<<<blocks, threads, 0, stream>>>(x_cl, alpha, out_cl, C, L);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void add_inplace_f32(float* dst, const float* src, int64_t numel, cudaStream_t stream) {
   int threads = 256;
   int blocks = static_cast<int>((numel + threads - 1) / threads);
   add_inplace_f32_kernel<<<blocks, threads, 0, stream>>>(dst, src, numel);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void scale_f32(float* dst, float s, int64_t numel, cudaStream_t stream) {
   int threads = 256;
   int blocks = static_cast<int>((numel + threads - 1) / threads);
   scale_f32_kernel<<<blocks, threads, 0, stream>>>(dst, s, numel);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void clamp_f32(float* dst, float lo, float hi, int64_t numel, cudaStream_t stream) {
   int threads = 256;
   int blocks = static_cast<int>((numel + threads - 1) / threads);
   clamp_f32_kernel<<<blocks, threads, 0, stream>>>(dst, lo, hi, numel);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void causal_sdpa_f32(const float* qkv, float* attn_out, int T, int num_heads, int head_dim, cudaStream_t stream) {
   dim3 grid(T, num_heads);
   causal_sdpa_f32_kernel<<<grid, head_dim, 0, stream>>>(qkv, attn_out, T, num_heads, head_dim);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void mean_heads_adaptive_pool_f32(const float* attn_out, float* pooled, int T, int num_heads, int head_dim, int out_dim,
@@ -372,15 +372,15 @@ void mean_heads_adaptive_pool_f32(const float* attn_out, float* pooled, int T, i
   int blocks = (total + threads - 1) / threads;
   mean_heads_adaptive_pool_f32_kernel<<<blocks, threads, 0, stream>>>(attn_out, pooled, T, num_heads, head_dim,
                                                                       out_dim);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 void geglu_tanh_f32(const float* gate, const float* up, float* out, int64_t numel, cudaStream_t stream) {
   int threads = 256;
   int blocks = static_cast<int>((numel + threads - 1) / threads);
   geglu_tanh_f32_kernel<<<blocks, threads, 0, stream>>>(gate, up, out, numel);
-  H3BW_CUDA_CHECK(cudaGetLastError());
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 }  // namespace audio_vae_kernels
-}  // namespace h3bw
+}  // namespace h3cuda

@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-namespace h3bw {
+namespace h3cuda {
 
 namespace vae_kernels {
 void scatter_patches_and_suffix_bf16(const float* embedded, const float* reg_tokens_f32, __nv_bfloat16* x_out,
@@ -347,7 +347,7 @@ void load_fp8_linear(const SafeTensorsReader& r, const std::string& prefix, int 
     tmp_f32_dev.copy_from_host(wf.data(), wf.size() * sizeof(float), stream);
     quantize_f32_to_fp8_tensor(tmp_f32_dev.data<float>(), out.weight_buf.data<__nv_fp8_e4m3>(),
                                out.scale_buf.data<float>(), static_cast<int64_t>(numel), stream);
-    H3BW_CUDA_CHECK(cudaStreamSynchronize(stream));
+    H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
   }
 
   out.w.data = out.weight_buf.data<__nv_fp8_e4m3>();
@@ -467,7 +467,7 @@ class PinnedBuffer {
     }
     if (bytes <= bytes_ && ptr_) return;
     free();
-    H3BW_CUDA_CHECK(cudaHostAlloc(&ptr_, bytes, cudaHostAllocDefault));
+    H3CUDA_CUDA_CHECK(cudaHostAlloc(&ptr_, bytes, cudaHostAllocDefault));
     bytes_ = bytes;
   }
 
@@ -497,7 +497,7 @@ class PinnedBuffer {
 
 class CudaEvent {
  public:
-  CudaEvent() { H3BW_CUDA_CHECK(cudaEventCreateWithFlags(&ev_, cudaEventDisableTiming)); }
+  CudaEvent() { H3CUDA_CUDA_CHECK(cudaEventCreateWithFlags(&ev_, cudaEventDisableTiming)); }
   ~CudaEvent() {
     if (ev_) cudaEventDestroy(ev_);
   }
@@ -505,8 +505,8 @@ class CudaEvent {
   CudaEvent& operator=(const CudaEvent&) = delete;
   cudaEvent_t get() const noexcept { return ev_; }
   operator cudaEvent_t() const noexcept { return ev_; }
-  void record(cudaStream_t stream) const { H3BW_CUDA_CHECK(cudaEventRecord(ev_, stream)); }
-  void sync() const { H3BW_CUDA_CHECK(cudaEventSynchronize(ev_)); }
+  void record(cudaStream_t stream) const { H3CUDA_CUDA_CHECK(cudaEventRecord(ev_, stream)); }
+  void sync() const { H3CUDA_CUDA_CHECK(cudaEventSynchronize(ev_)); }
 
  private:
   cudaEvent_t ev_ = nullptr;
@@ -623,7 +623,7 @@ struct VideoVAE::Impl {
       }
     }
     if (need_stream_sync) {
-      H3BW_CUDA_CHECK(cudaStreamSynchronize(stream));
+      H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
     }
 
     d_canvas_buf.alloc(canvas_bytes);
@@ -884,7 +884,7 @@ struct VideoVAE::Impl {
     graph_arena.reset();
     run_tile_batch_forward(B_batch, T_t, H_t, W_t, rope_ptr, blas, stream, /*use_delayed=*/false);
     delayed_scales_initialized = true;
-    H3BW_CUDA_CHECK(cudaStreamSynchronize(stream));
+    H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
 
     // Capture 1-pass fused delayed-scale graph for all subsequent tile batches.
     graph_arena.reset();
@@ -991,7 +991,7 @@ void VideoVAE::load(const std::filesystem::path& path, cudaStream_t stream) {
     load_enc_conv1x1(reader, pfx + "quant_conv", impl->quant_conv, stream);
   }
 
-  H3BW_CUDA_CHECK(cudaStreamSynchronize(stream));
+  H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
   impl_ = std::move(impl);
   loaded_ = true;
 }
@@ -1175,8 +1175,8 @@ void VideoVAE::decode_video(const std::vector<float>& patch_latents, int latent_
     impl_->ev_u8_ready[slot].record(stream);
 
     const std::size_t nbytes = static_cast<std::size_t>(emit_count) * frame_rgb_elems;
-    H3BW_CUDA_CHECK(cudaStreamWaitEvent(impl_->copy_stream.get(), impl_->ev_u8_ready[slot].get(), 0));
-    H3BW_CUDA_CHECK(cudaMemcpyAsync(impl_->h_out_u8[slot].data<uint8_t>(), impl_->d_out_u8_buf[slot].data<uint8_t>(),
+    H3CUDA_CUDA_CHECK(cudaStreamWaitEvent(impl_->copy_stream.get(), impl_->ev_u8_ready[slot].get(), 0));
+    H3CUDA_CUDA_CHECK(cudaMemcpyAsync(impl_->h_out_u8[slot].data<uint8_t>(), impl_->d_out_u8_buf[slot].data<uint8_t>(),
                                     nbytes, cudaMemcpyDeviceToHost, impl_->copy_stream.get()));
     impl_->ev_d2h_done[slot].record(impl_->copy_stream.get());
 
@@ -1235,7 +1235,7 @@ void VideoVAE::decode_video(const std::vector<float>& patch_latents, int latent_
       }
 
       impl_->ensure_tile_workspace(B_batch, T_t, H_t, W_t);
-      H3BW_CUDA_CHECK(cudaMemcpyAsync(impl_->d_tile_in_f32.data<float>(), h_batch_ptr,
+      H3CUDA_CUDA_CHECK(cudaMemcpyAsync(impl_->d_tile_in_f32.data<float>(), h_batch_ptr,
                                       static_cast<std::size_t>(B_batch) * tile_lat_elems * sizeof(float),
                                       cudaMemcpyHostToDevice, stream));
       impl_->ev_h2d_done[tile_in_slot].record(stream);
@@ -1306,7 +1306,7 @@ void VideoVAE::decode_video(const std::vector<float>& patch_latents, int latent_
       if (c_idx == num_chunks - 1) {
         emit_device_frames(j1_ptr, j1_count);
       } else {
-        H3BW_CUDA_CHECK(cudaMemcpyAsync(impl_->d_temp_ov_buf.data<__nv_bfloat16>(), j1_ptr,
+        H3CUDA_CUDA_CHECK(cudaMemcpyAsync(impl_->d_temp_ov_buf.data<__nv_bfloat16>(), j1_ptr,
                                         static_cast<std::size_t>(j1_count) * frame_rgb_elems * sizeof(__nv_bfloat16),
                                         cudaMemcpyDeviceToDevice, stream));
       }
@@ -1316,7 +1316,7 @@ void VideoVAE::decode_video(const std::vector<float>& patch_latents, int latent_
   // Flush final pending double-buffered D2H chunks in exact FIFO order and synchronize compute stream.
   flush_slot(next_slot);
   flush_slot(next_slot ^ 1);
-  H3BW_CUDA_CHECK(cudaStreamSynchronize(stream));
+  H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
 }
 
 std::vector<float> VideoVAE::encode_image(const uint8_t* rgb, int H, int W, int seed, BlasEngine& blas, Arena& arena,
@@ -1439,7 +1439,7 @@ std::vector<float> VideoVAE::encode_image(const uint8_t* rgb, int H, int W, int 
       auto& tile_m = moment_tiles[static_cast<std::size_t>(i) * j_max + j];
       tile_m.resize(static_cast<std::size_t>(lat_hw) * 48);
       d_buf_x.copy_to_host(tile_m.data(), tile_m.size() * sizeof(float), stream);
-      H3BW_CUDA_CHECK(cudaStreamSynchronize(stream));
+      H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
     }
   }
 
@@ -1540,4 +1540,4 @@ std::vector<float> VideoVAE::encode_image(const uint8_t* rgb, int H, int W, int 
   return out;
 }
 
-}  // namespace h3bw
+}  // namespace h3cuda

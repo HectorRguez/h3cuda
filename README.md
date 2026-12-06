@@ -1,25 +1,25 @@
-# minimax-h3-blackwell
+# minimax-h3-blackwell (`h3cuda`)
 
-**A standalone, pure-MIT, PyTorch-less C++20/CUDA inference engine (`h3bw`) for MiniMax-H3 — built from the ground up for single-GPU NVIDIA RTX Blackwell (`sm_120a`).**
+**`h3cuda` — the cheapest way to self-host 8-step MiniMax-H3: a standalone, pure-MIT, PyTorch-less C++20/CUDA inference engine built from the ground up for single-GPU NVIDIA RTX Blackwell (`sm_120a`).**
 
 Serving MiniMax-H3 on `vLLM-Omni` requires an NVIDIA B200 (`150 GB` GPU memory, `20+ GB` PyTorch container) and takes **140 s** to cold-boot. Existing native C++ runtimes like `tela` remove PyTorch but rely on a source-available license with a `$1M` commercial cap, custom repacked INT8 weights, and defaults tuned for smaller consumer cards that leave RTX PRO 6000 Blackwell hardware underutilized.
 
-`minimax-h3-blackwell` is a completely independent engine (`csrc/`, zero `tela`, zero PyTorch) that loads official HuggingFace `MiniMaxAI/MiniMax-H3` checkpoints directly in native Blackwell **FP8 (`E4M3`)** with one fast, high-fidelity schedule baked in out of the box:
+`h3cuda` (`csrc/`, zero `tela`, zero PyTorch) loads official HuggingFace `MiniMaxAI/MiniMax-H3` checkpoints directly in native Blackwell **FP8 (`E4M3`)** with one fast, high-fidelity schedule baked in out of the box:
 
-- **Faster than B200 `vLLM-Omni` and `31.5 s` faster than default `tela` on a single RTX PRO 6000:** **`67.4 s`** warm 10 s `Ref2VA` (`1.4 s` faster than B200's `68.8 s` and `31.5 s` faster than default `tela`'s `98.9 s`), **`64.3 s`** warm 10 s `T2V` (`24.5 s` faster than default `tela`'s `88.9 s`), **`~19 s`** cold boot on a `2 CPU / 4 GiB RAM` container (`> 7×` faster than B200), and **`$0.066` per 10 s clip** versus **`$0.160`** on B200 (`2.4×` cheaper).
+- **The cheapest and fastest way to self-host 8-step MiniMax-H3 on a single RTX PRO 6000:** **`67.4 s`** warm 10 s `Ref2VA` (`1.4 s` faster than B200's `68.8 s` and `31.5 s` faster than default `tela`'s `98.9 s`), **`64.3 s`** warm 10 s `T2V` (`24.1 s` faster than default `tela`'s `88.4 s`), **`~19 s`** cold boot on a `2 CPU / 4 GiB RAM` container (`> 7×` faster than B200), and **`$0.066` per 10 s clip** versus **`$0.160`** on B200 (`2.4×` cheaper).
 - **Single high-fidelity default baked in:** Combines 2 full-attention warmup steps, 20% Spark block-sparse attention with VRAM mask reuse, non-consecutive `6/8` Taylor step skipping, and a VRAM-backed FP8 interior-layer attention cache (`29.6–35.4 dB PSNR` / `0.902–0.987 SSIM` vs exact `8/8`, while keeping the full 36-layer Video VAE intact).
 - **Precomputed Exact AdaLN & `< 1 ms` model hot-swapping:** Precomputing the fixed timestep modulation projections shrinks each 33B DiT checkpoint from `34 GB` to **`21.2 GB`**, keeping both `FL2VA` and `Ref2VA` DiTs, Qwen3-VL 32B, the full 36-layer Video VAE, and the VRAM FP8 attention cache resident in `96 GB` simultaneously for **`< 1 ms`** switching with `9.6 GiB` VRAM still free.
-- **Pure MIT license, official weights, and ComfyUI support:** Compiles in `~12 s` into a `~8 MB` native Blackwell binary, ships a lean `~1.1 GB` GHCR image, and drops straight into `ComfyUI/custom_nodes/`.
+- **Pure MIT license, official weights, and ComfyUI support:** Compiles in `~12 s` into a `~8 MB` native Blackwell binary (`h3cuda`), ships a lean `~1.1 GB` GHCR image, and drops straight into `ComfyUI/custom_nodes/`.
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=17" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=17" />
-    <img alt="Figure 1: 10s 1344x768 MiniMax-H3 Ref2VA warm and cold time-to-clip comparing default B200 vLLM-Omni, L40S tela, RTX PRO 6000 tela, and standalone RTX PRO 6000 minimax-h3-blackwell." src="assets/gpu-benchmarks-light.svg?v=17" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=18" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=18" />
+    <img alt="Figure 1: 10s 1344x768 MiniMax-H3 Ref2VA warm and cold time-to-clip comparing default B200 vLLM-Omni, L40S tela, RTX PRO 6000 tela, and standalone RTX PRO 6000 h3cuda." src="assets/gpu-benchmarks-light.svg?v=18" width="100%" />
   </picture>
 </p>
 
-<sub>Figure 1: Warm steady-state and cold-start wall time for a 10 s `1344×768` 24 fps `Ref2VA` clip on the full 36-layer Video VAE (default out-of-the-box setup for each engine). `minimax-h3-blackwell` finishes warm `Ref2VA` in `67.4 s` (`1.4 s` faster than B200 `vLLM-Omni`, `31.5 s` faster than default `tela`) and cold start-to-clip in `98.0 s` (`> 2×` faster than B200's `209.0 s`).</sub>
+<sub>Figure 1: Warm steady-state and cold-start wall time for a 10 s `1344×768` 24 fps `Ref2VA` clip on the full 36-layer Video VAE (default out-of-the-box setup for each engine). `h3cuda` finishes warm `Ref2VA` in `67.4 s` (`1.4 s` faster than B200 `vLLM-Omni`, `31.5 s` faster than default `tela`) and cold start-to-clip in `98.0 s` (`> 2×` faster than B200's `209.0 s`).</sub>
 
 ## Contents
 
@@ -36,25 +36,25 @@ MiniMax-H3 generates joint video and audio in one unified pipeline across Text-t
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.svg?v=11" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/architecture-light.svg?v=11" />
-    <img alt="Figure 2: Standalone h3bw MiniMax-H3 Blackwell FP8 pipeline mapped onto CPU and RTX PRO 6000 GPU." src="assets/architecture-light.svg?v=11" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.svg?v=12" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/architecture-light.svg?v=12" />
+    <img alt="Figure 2: Standalone h3cuda MiniMax-H3 Blackwell FP8 pipeline mapped onto CPU and RTX PRO 6000 GPU." src="assets/architecture-light.svg?v=12" width="100%" />
   </picture>
 </p>
 
-<sub>Figure 2: End-to-end execution of the standalone `h3bw` engine on a single RTX PRO 6000 Blackwell GPU (`2 CPU / 4 GiB RAM` host).</sub>
+<sub>Figure 2: End-to-end execution of the standalone `h3cuda` engine on a single RTX PRO 6000 Blackwell GPU (`2 CPU / 4 GiB RAM` host).</sub>
 
 ## 2. Built for Single-GPU Blackwell
 
-Rather than patching a consumer-GPU runtime or requiring a multi-GPU cluster, `h3bw` (`csrc/`) is engineered around the exact memory and compute profile of a single `96 GB` RTX PRO 6000 Blackwell card:
+Rather than patching a consumer-GPU runtime or requiring a multi-GPU cluster, `h3cuda` (`csrc/`) is engineered around the exact memory and compute profile of a single `96 GB` RTX PRO 6000 Blackwell card:
 
-- **Direct HuggingFace FP8 baking (`h3bw bake`):** Reads official `MiniMaxAI/MiniMax-H3` checkpoints and `lightx2v/Minimax-h3-Turbo` v1.1 LoRAs directly, merges all 312 LoRA adapters in FP32 on the GPU, and exports native Blackwell `E4M3` FP8 weights — no third-party repacked checkpoints needed.
-- **Exact precomputed AdaLN (`−12.8 GB` per DiT):** MiniMax-H3's per-block timestep modulation layers account for `13B` parameters (`12.2 GiB`) per DiT checkpoint, even though they depend only on the fixed 8-step schedule. Precomputing those modulation rows in FP32 during `h3bw bake` shrinks each DiT from `34.0 GB` to **`21.2 GB`** with zero quality loss, boots in `~19 s` on `2 CPU / 4 GiB RAM`, and lets both `FL2VA` and `Ref2VA` stay resident in `96 GB` VRAM simultaneously (**`< 1 ms`** hot-swap, `9.6 GiB` VRAM headroom to spare even with the FP8 attention cache active).
+- **Direct HuggingFace FP8 baking (`h3cuda bake`):** Reads official `MiniMaxAI/MiniMax-H3` checkpoints and `lightx2v/Minimax-h3-Turbo` v1.1 LoRAs directly, merges all 312 LoRA adapters in FP32 on the GPU, and exports native Blackwell `E4M3` FP8 weights — no third-party repacked checkpoints needed.
+- **Exact precomputed AdaLN (`−12.8 GB` per DiT):** MiniMax-H3's per-block timestep modulation layers account for `13B` parameters (`12.2 GiB`) per DiT checkpoint, even though they depend only on the fixed 8-step schedule. Precomputing those modulation rows in FP32 during `h3cuda bake` shrinks each DiT from `34.0 GB` to **`21.2 GB`** with zero quality loss, boots in `~19 s` on `2 CPU / 4 GiB RAM`, and lets both `FL2VA` and `Ref2VA` stay resident in `96 GB` VRAM simultaneously (**`< 1 ms`** hot-swap, `9.6 GiB` VRAM headroom to spare even with the FP8 attention cache active).
 - **Zero-PyTorch native kernels:** Hardware 2D TMA (`CUtensorMap` + `mbarrier`) Blackwell `mma.m16n8k32` FP8 FlashAttention with zero-shuffle `P@V` and 0 register spills across all kernels (3 CTAs/SM for both dense and 20% Spark block-sparse), fused QKV-split/QK-Norm/3D-RoPE-to-FP8 kernels for both DiT (`D=128`) and Video VAE (`D=64`), pre-graph autotuned `cuBLASLt` FP8 GEMMs (`~900 TFLOPS` peak), fused 1-pass residual-add + RMSNorm + AdaLN-to-FP8 kernels, full CUDA Graph replay across every evaluated step, and a BF16-residual batched (`B=14`) CUDA-Graph 36-layer Video VAE decoder with async pinned-memory FFmpeg streaming.
 
 ## 3. Default Schedule and Attention
 
-Out of the box — with zero flags — `h3bw` runs a single tuned setup designed to maximize visual fidelity while beating B200 wall time on a single RTX PRO 6000:
+Out of the box — with zero flags — `h3cuda` runs a single tuned setup designed to maximize visual fidelity while beating B200 wall time on a single RTX PRO 6000:
 
 - **2 full-attention warmup steps (Steps 0–1):** Keeps global composition, typography, and motion trajectories exact before any sparsity or caching activates.
 - **20% Spark block-sparse attention with VRAM mask reuse:** Computes the top-20% block routing mask once on Step 2 and reuses it from `334 MB` VRAM across subsequent sparse steps (`--spark-topk 0.20`).
@@ -65,23 +65,23 @@ Across our validation suite (`1344×768`, 24 fps, full 36-layer Video VAE), this
 
 ## 4. Performance Breakdown
 
-Figure 3 compares measured end-to-end stage latency for a 10 s `1344×768` `Ref2VA` clip on RTX PRO 6000 (full 36-layer Video VAE) between default `tela`, standalone `minimax-h3-blackwell` (`h3bw`), and B200 `vLLM-Omni`.
+Figure 3 compares measured end-to-end stage latency for a 10 s `1344×768` `Ref2VA` clip on RTX PRO 6000 (full 36-layer Video VAE) between default `tela`, standalone `h3cuda`, and B200 `vLLM-Omni`.
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/flamegraph-compare-dark.svg?v=13" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/flamegraph-compare-light.svg?v=13" />
-    <img alt="Figure 3: Measured 10s Ref2VA stage breakdown on RTX PRO 6000 comparing default tela against standalone minimax-h3-blackwell (h3bw) and B200 vLLM-Omni." src="assets/flamegraph-compare-light.svg?v=13" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/flamegraph-compare-dark.svg?v=14" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/flamegraph-compare-light.svg?v=14" />
+    <img alt="Figure 3: Measured 10s Ref2VA stage breakdown on RTX PRO 6000 comparing default tela against standalone h3cuda and B200 vLLM-Omni." src="assets/flamegraph-compare-light.svg?v=14" width="100%" />
   </picture>
 </p>
 
-<sub>Figure 3: Measured wall-time breakdown on RTX PRO 6000 for a 10 s `1344×768` `Ref2VA` clip (default setup, full 36-layer Video VAE). `h3bw` finishes the 33B DiT in `59.3 s` (`−31.7 s` vs default `tela`'s `91.0 s`), decodes the 36-layer Video VAE in `7.2 s`, hits `67.4 s` total (`1.4 s` faster than B200 `vLLM-Omni`), and switches `FL2VA ↔ Ref2VA` in `< 1 ms`.</sub>
+<sub>Figure 3: Measured wall-time breakdown on RTX PRO 6000 for a 10 s `1344×768` `Ref2VA` clip (default setup, full 36-layer Video VAE). `h3cuda` finishes the 33B DiT in `59.3 s` (`−31.7 s` vs default `tela`'s `91.0 s`), decodes the 36-layer Video VAE in `7.2 s`, hits `67.4 s` total (`1.4 s` faster than B200 `vLLM-Omni`), and switches `FL2VA ↔ Ref2VA` in `< 1 ms`.</sub>
 
 ## 5. Cost Comparison
 
 | Setup (`1344×768`, 10 s `Ref2VA` clip, default) | 10 s Time | $/sec of video | $/10 s clip |
 |---|---:|---:|---:|
-| **RTX PRO 6000 · `minimax-h3-blackwell`** | 67.4 s | **$0.0066** | **$0.066** |
+| **RTX PRO 6000 · `h3cuda`** | 67.4 s | **$0.0066** | **$0.066** |
 | RTX PRO 6000 · `tela` | 98.9 s | $0.0100 | $0.100 |
 | L40S · `tela` | 174.8 s | $0.0108 | $0.108 |
 | B200 · `vLLM-Omni` | 68.8 s | $0.0160 | $0.160 |
@@ -89,7 +89,7 @@ Figure 3 compares measured end-to-end stage latency for a 10 s `1344×768` `Ref2
 | Hosted MiniMax H3 (`fal.ai`) | — | $0.0600 | $0.600 |
 | Hosted MiniMax H3 (`OpenRouter` / MiniMax API) | — | $0.0800 | $0.800 |
 
-<sub>Table 1: Worst-case (`Ref2VA`, 10 s `1344×768`, default out-of-the-box setup, full 36-layer Video VAE) self-hosted cost using on-demand Modal all-in hourly rates (`$3.52/hr` RTX PRO 6000 `2c/4G` for `minimax-h3-blackwell`, `$3.64/hr` RTX PRO 6000 `4c/8G` for `tela`, `$2.23/hr` L40S `4c/8G`, `$8.38/hr` B200 `8c/64G`) versus published pay-as-you-go `768p` hosted API output rates. Passing `--step-skips 0 --attn-cache-skips 0` runs exact `8/8` on `minimax-h3-blackwell` (`85.1 s`, `$0.083/clip`).</sub>
+<sub>Table 1: Worst-case (`Ref2VA`, 10 s `1344×768`, default out-of-the-box setup, full 36-layer Video VAE) self-hosted cost using on-demand Modal all-in hourly rates (`$3.52/hr` RTX PRO 6000 `2c/4G` for `h3cuda`, `$3.64/hr` RTX PRO 6000 `4c/8G` for `tela`, `$2.23/hr` L40S `4c/8G`, `$8.38/hr` B200 `8c/64G`) versus published pay-as-you-go `768p` hosted API output rates. Passing `--step-skips 0 --attn-cache-skips 0` runs exact `8/8` on `h3cuda` (`85.1 s`, `$0.083/clip`).</sub>
 
 ## Quickstart
 
@@ -101,7 +101,7 @@ docker run --rm --gpus all -v "$(pwd)/models:/models" -v "$(pwd)/cache:/cache" \
   ghcr.io/hectorrguez/minimax-h3-blackwell:sm120 \
   prepare-weights --models-dir /models
 
-# 2. Launch the HTTP server (single high-fidelity fast default, <1 ms fl2va <-> ref2va hot-swap)
+# 2. Launch the h3cuda HTTP server (single high-fidelity fast default, <1 ms fl2va <-> ref2va hot-swap)
 docker run --rm --gpus all -p 8765:8765 \
   -v "$(pwd)/models:/models" -v "$(pwd)/cache:/cache" -v "$(pwd)/outputs:/outputs" \
   ghcr.io/hectorrguez/minimax-h3-blackwell:sm120 \
@@ -138,44 +138,44 @@ cd ComfyUI/custom_nodes
 git clone https://github.com/HectorRguez/minimax-h3-blackwell.git
 ```
 
-Restart ComfyUI to register three native nodes under **MiniMax-H3 Blackwell**:
+Restart ComfyUI to register three native nodes under **MiniMax-H3 Blackwell (`h3cuda`)**:
 - **MiniMax-H3 Blackwell (T2V)** — Text-to-Video (`IMAGE` frames + `video_path`)
 - **MiniMax-H3 Blackwell (I2V / FL2VA)** — First-frame Image-to-Video
 - **MiniMax-H3 Blackwell (Ref2VA Lip-Sync)** — Reference image + audio lip-sync (`IMAGE` + `AUDIO` + `video_path`)
 
-Point each node's `server_url` (default `http://127.0.0.1:8765`) at a running `minimax-h3-blackwell serve` instance or Docker container.
+Point each node's `server_url` (default `http://127.0.0.1:8765`) at a running `h3cuda` server instance or Docker container.
 
 ## Samples
 
-Standard **16:9 (`1920×1080`, 24 fps)** 3-way side-by-side comparisons with live synchronized detail zooms across three high-detail stress tests (identical prompts, seed `42`, reference inputs, **default out-of-the-box setup** for every engine, and full 36-layer Video VAE) comparing **B200 `vLLM-Omni`**, **RTX PRO 6000 `tela`**, and standalone **RTX PRO 6000 `minimax-h3-blackwell` (`h3bw`)**:
+Standard **16:9 (`1920×1080`, 24 fps)** 3-way side-by-side comparisons with live synchronized detail zooms across three high-detail stress tests (identical prompts, seed `42`, reference inputs, **default out-of-the-box setup** for every engine, and full 36-layer Video VAE) comparing **B200 `vLLM-Omni`**, **RTX PRO 6000 `tela`**, and standalone **RTX PRO 6000 `h3cuda`**:
 
-### 10 s Text-to-Video (Macro Swiss Tourbillon Watch · Live 2× Micro-Detail Zoom)
+### 10 s Text-to-Video (Wire-Mesh Screen over Swiss Tourbillon Watch · Live 2× Zoom)
 
-![3-way 10s macro Swiss tourbillon watch comparison with live 2x zoom](assets/samples/watch_10s_3way_preview.webp?v=1)
+![3-way 10s wire-mesh Swiss tourbillon watch comparison with live 2x zoom](assets/samples/wiremesh_10s_3way_preview.webp?v=2)
 
-- **1080p 3-Way Comparison Video:** [watch_10s_3way_compare.mp4 (13 MB)](assets/samples/watch_10s_3way_compare.mp4)
-- **Full `1344×768` Raw Clips:** [B200 `vLLM-Omni` (`67.9 s`, 19 MB)](assets/samples/watch_10s_b200_vllm_omni.mp4) · [RTX PRO 6000 `tela` (`88.9 s`, 9.2 MB)](assets/samples/watch_10s_tela_default.mp4) · [RTX PRO 6000 `minimax-h3-blackwell` (`64.4 s`, 11 MB)](assets/samples/watch_10s_rtx6000_fp8.mp4)
+- **1080p 3-Way Comparison Video:** [wiremesh_10s_3way_compare.mp4](assets/samples/wiremesh_10s_3way_compare.mp4)
+- **Full `1344×768` Raw Clips:** [B200 `vLLM-Omni` (`68.0 s`)](assets/samples/wiremesh_10s_b200_vllm_omni.mp4) · [RTX PRO 6000 `tela` (`88.4 s`)](assets/samples/wiremesh_10s_tela_default.mp4) · [RTX PRO 6000 `h3cuda` (`64.3 s`)](assets/samples/wiremesh_10s_rtx6000_fp8.mp4)
 
 ### 5 s Image-to-Video (Hohmann Orbital Transfer · Live 2× Typography & Motion Zoom)
 
-![3-way 5s Hohmann orbital transfer comparison with live 2x zoom](assets/samples/orbital_5s_3way_preview.webp?v=1)
+![3-way 5s Hohmann orbital transfer comparison with live 2x zoom](assets/samples/orbital_5s_3way_preview.webp?v=2)
 
-- **1080p 3-Way Comparison Video:** [orbital_5s_3way_compare.mp4 (1.7 MB)](assets/samples/orbital_5s_3way_compare.mp4)
-- **Full `1344×768` Raw Clips:** [B200 `vLLM-Omni` (`26.6 s`, 4.1 MB)](assets/samples/orbital_5s_b200_vllm_omni.mp4) · [RTX PRO 6000 `tela` (`39.0 s`, 0.8 MB)](assets/samples/orbital_5s_tela_default.mp4) · [RTX PRO 6000 `minimax-h3-blackwell` (`27.7 s`, 0.9 MB)](assets/samples/orbital_5s_rtx6000_fp8.mp4)
+- **1080p 3-Way Comparison Video:** [orbital_5s_3way_compare.mp4](assets/samples/orbital_5s_3way_compare.mp4)
+- **Full `1344×768` Raw Clips:** [B200 `vLLM-Omni` (`26.6 s`)](assets/samples/orbital_5s_b200_vllm_omni.mp4) · [RTX PRO 6000 `tela` (`39.0 s`)](assets/samples/orbital_5s_tela_default.mp4) · [RTX PRO 6000 `h3cuda` (`27.7 s`)](assets/samples/orbital_5s_rtx6000_fp8.mp4)
 
 ### 10 s Reference-to-Video (Master Horologist Lip-Sync · Live 1.5× Skin Texture & Mouth Zoom)
 
-![3-way 10s master horologist lip-sync comparison with live 1.5x zoom](assets/samples/craftsman_10s_3way_preview.webp?v=1)
+![3-way 10s master horologist lip-sync comparison with live 1.5x zoom](assets/samples/craftsman_10s_3way_preview.webp?v=2)
 
-- **1080p 3-Way Comparison Video (with 32 kHz English Audio):** [craftsman_10s_3way_compare.mp4 (10 MB)](assets/samples/craftsman_10s_3way_compare.mp4)
-- **Full `1344×768` Raw Clips:** [B200 `vLLM-Omni` (`66.4 s`, 13 MB)](assets/samples/craftsman_10s_b200_vllm_omni.mp4) · [RTX PRO 6000 `tela` (`99.5 s`, 6.1 MB)](assets/samples/craftsman_10s_tela_default.mp4) · [RTX PRO 6000 `minimax-h3-blackwell` (`67.8 s`, 4.4 MB)](assets/samples/craftsman_10s_rtx6000_fp8.mp4)
+- **1080p 3-Way Comparison Video (with 32 kHz English Audio):** [craftsman_10s_3way_compare.mp4](assets/samples/craftsman_10s_3way_compare.mp4)
+- **Full `1344×768` Raw Clips:** [B200 `vLLM-Omni` (`66.4 s`)](assets/samples/craftsman_10s_b200_vllm_omni.mp4) · [RTX PRO 6000 `tela` (`99.5 s`)](assets/samples/craftsman_10s_tela_default.mp4) · [RTX PRO 6000 `h3cuda` (`67.8 s`)](assets/samples/craftsman_10s_rtx6000_fp8.mp4)
 
 Figure 4 shows static 3-way detail crops taken directly from the three comparisons above on the full 36-layer Video VAE.
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/visual-parity-dark.svg?v=10" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/visual-parity-light.svg?v=10" />
-    <img alt="Figure 4: 3-way detail crops comparing default B200 vLLM-Omni, RTX PRO 6000 tela, and standalone RTX PRO 6000 minimax-h3-blackwell across macro watch T2V, orbital telemetry I2V, and weathered horologist Ref2VA lip-sync." src="assets/visual-parity-light.svg?v=10" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/visual-parity-dark.svg?v=11" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/visual-parity-light.svg?v=11" />
+    <img alt="Figure 4: 3-way detail crops comparing default B200 vLLM-Omni, RTX PRO 6000 tela, and standalone RTX PRO 6000 h3cuda across wire-mesh tourbillon watch T2V, orbital telemetry I2V, and weathered horologist Ref2VA lip-sync." src="assets/visual-parity-light.svg?v=11" width="100%" />
   </picture>
 </p>

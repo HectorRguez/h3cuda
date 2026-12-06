@@ -24,7 +24,7 @@
 #include <thread>
 #include <variant>
 
-namespace h3bw {
+namespace h3cuda {
 
 namespace {
 
@@ -536,9 +536,9 @@ void RenderEngine::init(const ServerOptions& opts) {
   }
 
   int dev = 0;
-  H3BW_CUDA_CHECK(cudaGetDevice(&dev));
+  H3CUDA_CUDA_CHECK(cudaGetDevice(&dev));
   cudaDeviceProp prop{};
-  H3BW_CUDA_CHECK(cudaGetDeviceProperties(&prop, dev));
+  H3CUDA_CUDA_CHECK(cudaGetDeviceProperties(&prop, dev));
   {
     std::lock_guard<std::mutex> slk(status_mu_);
     gpu_name_ = prop.name;
@@ -559,7 +559,7 @@ void RenderEngine::init(const ServerOptions& opts) {
                                                                     "audio_vae",
                                                                 });
 
-  std::cerr << "[h3bw] Parallel cold-boot loading (DiT=" << dit_ckpt.filename().string()
+  std::cerr << "[h3cuda] Parallel cold-boot loading (DiT=" << dit_ckpt.filename().string()
             << ", Qwen3-VL=" << text_weights_path.filename().string()
             << ", VideoVAE=" << video_vae_path.filename().string()
             << (audio_path.empty() ? "" : (", AudioVAE=" + audio_path.filename().string())) << ")...\n";
@@ -573,7 +573,7 @@ void RenderEngine::init(const ServerOptions& opts) {
     workers.emplace_back([&, idx, f = std::forward<decltype(fn)>(fn)]() mutable {
       try {
         const auto t0 = Clock::now();
-        H3BW_CUDA_CHECK(cudaSetDevice(dev));
+        H3CUDA_CUDA_CHECK(cudaSetDevice(dev));
         CudaStream local_stream;
         f(local_stream);
         local_stream.sync();
@@ -613,7 +613,7 @@ void RenderEngine::init(const ServerOptions& opts) {
   stream_.sync();
   const double total_ms = elapsed_ms(t_init0, Clock::now());
   std::ostringstream ready_ss;
-  ready_ss << std::fixed << std::setprecision(2) << "[h3bw] Engine ready on " << gpu_name_
+  ready_ss << std::fixed << std::setprecision(2) << "[h3cuda] Engine ready on " << gpu_name_
            << " (partition=" << active_partition_ << ") in " << (total_ms / 1000.0) << " s"
            << std::setprecision(1) << " [dit=" << load_ms[0] << "ms, qwen3vl=" << load_ms[1]
            << "ms, video_vae=" << load_ms[2] << "ms, audio_vae=" << load_ms[3] << "ms]\n";
@@ -648,7 +648,7 @@ std::string RenderEngine::health_json() const {
   std::ostringstream oss;
   oss << "{"
       << "\"ok\":true,"
-      << "\"engine\":\"h3bw\","
+      << "\"engine\":\"h3cuda\","
       << "\"partition\":\"" << json_escape(part) << "\","
       << "\"gpu\":\"" << json_escape(gpu) << "\","
       << "\"vram_free_mb\":" << (free_b >> 20) << ","
@@ -904,14 +904,14 @@ RenderMetrics RenderEngine::render(const RenderJob& job) {
     auto decoded_pcm = audio_vae_.decode_stereo(sample_res.audio_latents, sample_res.audio_t, blas_, arena_, stream_);
     const int num_samples = static_cast<int>(decoded_pcm.size() / 2);
     temp_wav = std::filesystem::temp_directory_path() /
-               ("h3bw_gen_" + std::to_string(::getpid()) + "_" + std::to_string(seq) + ".wav");
+               ("h3cuda_gen_" + std::to_string(::getpid()) + "_" + std::to_string(seq) + ".wav");
     write_wav_stereo_32k_f32(temp_wav, decoded_pcm.data(), num_samples);
     delete_temp_wav = true;
   } else if (req.audio_mode == AudioMode::LockSource && driving_audio.num_samples > 0) {
     const int target_samples =
         std::min(driving_audio.num_samples, static_cast<int>(std::llround(double(req.frames) / 24.0 * 32000.0)));
     temp_wav = std::filesystem::temp_directory_path() /
-               ("h3bw_drv_" + std::to_string(::getpid()) + "_" + std::to_string(seq) + ".wav");
+               ("h3cuda_drv_" + std::to_string(::getpid()) + "_" + std::to_string(seq) + ".wav");
     std::vector<float> trimmed(static_cast<std::size_t>(target_samples) * 2);
     std::memcpy(trimmed.data(), driving_audio.pcm.data(), target_samples * sizeof(float));
     std::memcpy(trimmed.data() + target_samples, driving_audio.pcm.data() + driving_audio.num_samples,
@@ -1173,7 +1173,7 @@ void HttpServer::serve_forever() {
   ::signal(SIGINT, handle_shutdown_signal);
   ::signal(SIGTERM, handle_shutdown_signal);
 
-  std::cerr << "[h3bw] HTTP server listening on http://" << listen_addr_ << "\n";
+  std::cerr << "[h3cuda] HTTP server listening on http://" << listen_addr_ << "\n";
 
   while (!stop_.load(std::memory_order_relaxed)) {
     pollfd pfd{};
@@ -1204,7 +1204,7 @@ void HttpServer::serve_forever() {
     listen_fd_ = -1;
   }
   g_signal_stop_flag = nullptr;
-  std::cerr << "[h3bw] HTTP server stopped cleanly.\n";
+  std::cerr << "[h3cuda] HTTP server stopped cleanly.\n";
 }
 
-}  // namespace h3bw
+}  // namespace h3cuda

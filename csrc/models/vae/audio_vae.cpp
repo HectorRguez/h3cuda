@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace h3bw {
+namespace h3cuda {
 
 namespace audio_vae_kernels {
 void transpose_cl_to_lc_f32(const float* src_cl, float* dst_lc, int C, int L, cudaStream_t stream);
@@ -475,7 +475,7 @@ void AudioVAE::load(const std::filesystem::path& safetensors_path, cudaStream_t 
     load_conv1d(reader, pfx + "mean_proj", impl->mean_proj, stream, true);
   }
 
-  H3BW_CUDA_CHECK(cudaStreamSynchronize(stream));
+  H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
   impl_ = std::move(impl);
   loaded_ = true;
 }
@@ -521,7 +521,7 @@ std::vector<float> AudioVAE::decode_stereo(const std::vector<float>& latents_2t_
             ch_src[static_cast<std::size_t>(t) * kLatentChannels + c] * kAudioLatentsStd[c] + kAudioLatentsMean[c];
       }
     }
-    H3BW_CUDA_CHECK(cudaMemcpyAsync(d_y.data<float>(), h_z_cl.data(), h_z_cl.size() * sizeof(float),
+    H3CUDA_CUDA_CHECK(cudaMemcpyAsync(d_y.data<float>(), h_z_cl.data(), h_z_cl.size() * sizeof(float),
                                     cudaMemcpyHostToDevice, stream));
 
     // 2. dec_in_proj (32 -> 2048, k=1)
@@ -551,7 +551,7 @@ std::vector<float> AudioVAE::decode_stereo(const std::vector<float>& latents_2t_
 
       for (int j = 0; j < kNumResKernels; ++j) {
         const auto& rb = impl_->resblocks[i * kNumResKernels + j];
-        H3BW_CUDA_CHECK(cudaMemcpyAsync(d_xr.data<float>(), d_x.data<float>(), stage_elems * sizeof(float),
+        H3CUDA_CUDA_CHECK(cudaMemcpyAsync(d_xr.data<float>(), d_x.data<float>(), stage_elems * sizeof(float),
                                         cudaMemcpyDeviceToDevice, stream));
 
         for (int m = 0; m < 3; ++m) {
@@ -575,7 +575,7 @@ std::vector<float> AudioVAE::decode_stereo(const std::vector<float>& latents_2t_
         }
 
         if (j == 0) {
-          H3BW_CUDA_CHECK(cudaMemcpyAsync(d_xsum.data<float>(), d_xr.data<float>(), stage_elems * sizeof(float),
+          H3CUDA_CUDA_CHECK(cudaMemcpyAsync(d_xsum.data<float>(), d_xr.data<float>(), stage_elems * sizeof(float),
                                           cudaMemcpyDeviceToDevice, stream));
         } else {
           audio_vae_kernels::add_inplace_f32(d_xsum.data<float>(), d_xr.data<float>(), stage_elems, stream);
@@ -593,12 +593,12 @@ std::vector<float> AudioVAE::decode_stereo(const std::vector<float>& latents_2t_
                          d_col.data<float>(), col_cap_floats, d_tmp_lc.data<float>(), tmp_lc_cap_floats, blas, stream);
     audio_vae_kernels::clamp_f32(d_x.data<float>(), -1.0f, 1.0f, out_samples, stream);
 
-    H3BW_CUDA_CHECK(cudaMemcpyAsync(pcm_out.data() + static_cast<std::size_t>(ch) * out_samples, d_x.data<float>(),
+    H3CUDA_CUDA_CHECK(cudaMemcpyAsync(pcm_out.data() + static_cast<std::size_t>(ch) * out_samples, d_x.data<float>(),
                                     static_cast<std::size_t>(out_samples) * sizeof(float), cudaMemcpyDeviceToHost,
                                     stream));
   }
 
-  H3BW_CUDA_CHECK(cudaStreamSynchronize(stream));
+  H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
   return pcm_out;
 }
 
@@ -653,7 +653,7 @@ std::vector<float> AudioVAE::encode_stereo(const std::vector<float>& pcm_stereo_
     std::fill(h_padded.begin(), h_padded.end(), 0.0f);
     std::memcpy(h_padded.data(), pcm_stereo_32k.data() + static_cast<std::size_t>(ch) * num_samples,
                 static_cast<std::size_t>(num_samples) * sizeof(float));
-    H3BW_CUDA_CHECK(cudaMemcpyAsync(d_y.data<float>(), h_padded.data(), static_cast<std::size_t>(L_pad) * sizeof(float),
+    H3CUDA_CUDA_CHECK(cudaMemcpyAsync(d_y.data<float>(), h_padded.data(), static_cast<std::size_t>(L_pad) * sizeof(float),
                                     cudaMemcpyHostToDevice, stream));
 
     // encoder.block.0: 1 -> 64, k=7, pad=3
@@ -748,9 +748,9 @@ std::vector<float> AudioVAE::encode_stereo(const std::vector<float>& pcm_stereo_
     blas.gemm_f32_tn(T_enc, 32, 32, d_skip.data<float>(), impl_->mean_proj.weight.data<float>(),
                      d_proj_out.data<float>(), impl_->mean_proj.bias.data<float>(), stream);
 
-    H3BW_CUDA_CHECK(cudaMemcpyAsync(h_ch_lat.data(), d_proj_out.data<float>(), h_ch_lat.size() * sizeof(float),
+    H3CUDA_CUDA_CHECK(cudaMemcpyAsync(h_ch_lat.data(), d_proj_out.data<float>(), h_ch_lat.size() * sizeof(float),
                                     cudaMemcpyDeviceToHost, stream));
-    H3BW_CUDA_CHECK(cudaStreamSynchronize(stream));
+    H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
 
     // Normalize (z - mean) / std and store channel-major [2 * T_enc, 32]
     float* dst_ch = out_latents.data() + static_cast<std::size_t>(ch) * T_enc * kLatentChannels;
@@ -765,4 +765,4 @@ std::vector<float> AudioVAE::encode_stereo(const std::vector<float>& pcm_stereo_
   return out_latents;
 }
 
-}  // namespace h3bw
+}  // namespace h3cuda

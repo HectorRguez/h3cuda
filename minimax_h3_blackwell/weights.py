@@ -71,11 +71,11 @@ def _find_tokenizer_in_snapshot(snapshot_dir: Path) -> Path | None:
 def prepare_weights(
     models_dir: Path,
     *,
-    engine_bin: Path = Path(os.environ.get("H3BW_BIN", "/opt/h3bw/bin/h3bw")),
+    engine_bin: Path = Path(os.environ.get("H3CUDA_BIN", "/opt/h3cuda/bin/h3cuda")),
     hf_dir: Path | None = None,
     bake_fp8: bool = True,
 ) -> dict[str, Any]:
-    """Download official MiniMaxAI/MiniMax-H3 checkpoints + LightX2V Turbo LoRAs and run `h3bw bake`."""
+    """Download official MiniMaxAI/MiniMax-H3 checkpoints + LightX2V Turbo LoRAs and run `h3cuda bake`."""
     models_dir.mkdir(parents=True, exist_ok=True)
 
     missing_baked = [name for name in BAKED_ARTIFACTS if not (models_dir / name).is_file()]

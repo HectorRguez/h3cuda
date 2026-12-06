@@ -6,7 +6,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace h3bw {
+namespace h3cuda {
 
 // Clean-room Qwen2 / Qwen3 byte-level BPE tokenizer parsing HuggingFace `tokenizer.json` directly.
 // Supports verbatim encoding (`add_special_tokens=False` — NO chat template, NO system prompt) and
@@ -73,4 +73,4 @@ class QwenTokenizer {
   bool loaded_ = false;
 };
 
-}  // namespace h3bw
+}  // namespace h3cuda

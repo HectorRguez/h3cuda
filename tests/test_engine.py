@@ -11,12 +11,12 @@ def test_server_command_fl2va():
     cfg = ServerConfig(
         models_dir=Path("/models"),
         cache_dir=Path("/cache"),
-        engine_bin=Path("/opt/h3bw/bin/h3bw"),
+        engine_bin=Path("/opt/h3cuda/bin/h3cuda"),
         partition="fl2va",
         listen="0.0.0.0:8765",
     )
     cmd = cfg.build_command()
-    assert cmd[:2] == ["/opt/h3bw/bin/h3bw", "serve"]
+    assert cmd[:2] == ["/opt/h3cuda/bin/h3cuda", "serve"]
     assert "/models/dit_fl2va_fp8.safetensors" in cmd
     assert cmd[cmd.index("--partition") + 1] == "fl2va"
     assert cmd[cmd.index("--attention") + 1] == "spark"
@@ -70,7 +70,7 @@ def test_cli_serve_dry_run_and_info(capsys):
     rc = main(["serve", "--dry-run", "--partition", "fl2va"])
     assert rc == 0
     out = capsys.readouterr().out
-    assert "/opt/h3bw/bin/h3bw serve" in out
+    assert "/opt/h3cuda/bin/h3cuda serve" in out
     assert "--attention spark" in out
     assert "--spark-warmup 0.25" in out
     assert "--spark-topk 0.2" in out
@@ -80,7 +80,7 @@ def test_cli_serve_dry_run_and_info(capsys):
     rc_info = main(["info"])
     assert rc_info == 0
     info_out = capsys.readouterr().out
-    assert '"engine": "h3bw"' in info_out
+    assert '"engine": "h3cuda"' in info_out
     assert '"license": "MIT"' in info_out
     assert '"attention=spark"' in info_out
 

@@ -12,14 +12,14 @@
 namespace {
 
 void print_usage() {
-  std::cerr << "h3bw - Standalone MiniMax-H3 Blackwell (sm_120a) CUDA Inference Engine\n\n"
+  std::cerr << "h3cuda - Standalone MiniMax-H3 Blackwell (sm_120a) CUDA Inference Engine\n\n"
             << "Usage:\n"
-            << "  h3bw bake   --hf-dir <dir> --out-dir <dir> [--fl2va-lora <p>] [--ref2va-lora <p>]\n"
-            << "  h3bw serve  --models <dir> [--partition <fl2va|ref2va>] [--listen <host:port>]\n"
+            << "  h3cuda bake   --hf-dir <dir> --out-dir <dir> [--fl2va-lora <p>] [--ref2va-lora <p>]\n"
+            << "  h3cuda serve  --models <dir> [--partition <fl2va|ref2va>] [--listen <host:port>]\n"
             << "              [--attention <spark|dense>] [--step-skips <0..3>] [--spark-topk <f>]\n"
             << "              [--spark-warmup <f>] [--skip-softmax <tau>] [--attn-cache-skips <0..2>]\n"
             << "              [--cuda-graph <on|off>]\n"
-            << "  h3bw render --models <dir> --prompt <text> --out <mp4> [options...]\n";
+            << "  h3cuda render --models <dir> --prompt <text> --out <mp4> [options...]\n";
 }
 
 int frames_from_seconds(double seconds, int fps = 24) {
@@ -36,7 +36,7 @@ std::string require_val(int& i, int argc, char** argv, const std::string& flag) 
 }
 
 int cmd_bake(int argc, char** argv) {
-  h3bw::BakeConfig cfg;
+  h3cuda::BakeConfig cfg;
   for (int i = 2; i < argc; ++i) {
     std::string a = argv[i];
     if (a == "--hf-dir") {
@@ -65,13 +65,13 @@ int cmd_bake(int argc, char** argv) {
     }
   }
   if (cfg.hf_snapshot_dir.empty() || cfg.out_models_dir.empty()) {
-    throw std::runtime_error("h3bw bake requires --hf-dir and --out-dir");
+    throw std::runtime_error("h3cuda bake requires --hf-dir and --out-dir");
   }
-  h3bw::bake_official_weights(cfg);
+  h3cuda::bake_official_weights(cfg);
   return 0;
 }
 
-bool parse_common_engine_arg(int& i, int argc, char** argv, h3bw::ServerOptions& opts) {
+bool parse_common_engine_arg(int& i, int argc, char** argv, h3cuda::ServerOptions& opts) {
   std::string a = argv[i];
   if (a == "--models" || a == "--models-dir") {
     opts.models_dir = require_val(i, argc, argv, a);
@@ -91,12 +91,12 @@ bool parse_common_engine_arg(int& i, int argc, char** argv, h3bw::ServerOptions&
     opts.listen = require_val(i, argc, argv, a);
   } else if (a == "--attention") {
     std::string v = require_val(i, argc, argv, a);
-    if (v == "dense") opts.attn_mode = h3bw::AttnMode::Dense;
-    else if (v == "spark") opts.attn_mode = h3bw::AttnMode::Spark;
+    if (v == "dense") opts.attn_mode = h3cuda::AttnMode::Dense;
+    else if (v == "spark") opts.attn_mode = h3cuda::AttnMode::Spark;
     else throw std::runtime_error("--attention must be 'spark' or 'dense'");
   } else if (a == "--spark") {
     std::string v = require_val(i, argc, argv, a);
-    opts.attn_mode = (v == "off" || v == "false" || v == "0") ? h3bw::AttnMode::Dense : h3bw::AttnMode::Spark;
+    opts.attn_mode = (v == "off" || v == "false" || v == "0") ? h3cuda::AttnMode::Dense : h3cuda::AttnMode::Spark;
   } else if (a == "--step-skips" || a == "--taylor-skips") {
     opts.step_skips = std::clamp(std::stoi(require_val(i, argc, argv, a)), 0, 3);
   } else if (a == "--step-cache") {
@@ -117,7 +117,7 @@ bool parse_common_engine_arg(int& i, int argc, char** argv, h3bw::ServerOptions&
     std::string v = require_val(i, argc, argv, a);
     opts.use_cuda_graph = !(v == "off" || v == "false" || v == "0");
   } else if (a == "--knots") {
-    opts.custom_knots = h3bw::parse_csv_floats(require_val(i, argc, argv, a));
+    opts.custom_knots = h3cuda::parse_csv_floats(require_val(i, argc, argv, a));
   } else if (a == "--shift") {
     std::string v = require_val(i, argc, argv, a);
     auto slash = v.find('/');
@@ -137,7 +137,7 @@ bool parse_common_engine_arg(int& i, int argc, char** argv, h3bw::ServerOptions&
 }
 
 int cmd_serve(int argc, char** argv) {
-  h3bw::ServerOptions opts;
+  h3cuda::ServerOptions opts;
   for (int i = 2; i < argc; ++i) {
     std::string a = argv[i];
     if (a == "-h" || a == "--help") {
@@ -149,16 +149,16 @@ int cmd_serve(int argc, char** argv) {
     }
   }
 
-  h3bw::RenderEngine engine;
+  h3cuda::RenderEngine engine;
   engine.init(opts);
-  h3bw::HttpServer server(engine, opts.listen);
+  h3cuda::HttpServer server(engine, opts.listen);
   server.serve_forever();
   return 0;
 }
 
 int cmd_render(int argc, char** argv) {
-  h3bw::ServerOptions opts;
-  h3bw::RenderJob job;
+  h3cuda::ServerOptions opts;
+  h3cuda::RenderJob job;
   bool has_frames = false;
   double seconds = -1.0;
 
@@ -181,7 +181,7 @@ int cmd_render(int argc, char** argv) {
       }
     } else if (a == "--size") {
       std::string v = require_val(i, argc, argv, a);
-      if (!h3bw::parse_size_wh(v, job.width, job.height)) {
+      if (!h3cuda::parse_size_wh(v, job.width, job.height)) {
         throw std::runtime_error("Invalid --size value (expected WxH): " + v);
       }
     } else if (a == "--width") {
@@ -216,7 +216,7 @@ int cmd_render(int argc, char** argv) {
   }
 
   if (job.prompt.empty() || job.out.empty()) {
-    throw std::runtime_error("h3bw render requires --prompt and --out");
+    throw std::runtime_error("h3cuda render requires --prompt and --out");
   }
   if (!has_frames && seconds > 0.0) {
     job.frames = frames_from_seconds(seconds);
@@ -231,10 +231,10 @@ int cmd_render(int argc, char** argv) {
     }
   }
 
-  h3bw::RenderEngine engine;
+  h3cuda::RenderEngine engine;
   engine.init(opts);
-  h3bw::RenderMetrics metrics = engine.render(job);
-  std::cout << h3bw::render_metrics_to_json(metrics) << "\n";
+  h3cuda::RenderMetrics metrics = engine.render(job);
+  std::cout << h3cuda::render_metrics_to_json(metrics) << "\n";
   return 0;
 }
 
@@ -258,7 +258,7 @@ int main(int argc, char** argv) {
     print_usage();
     return 1;
   } catch (const std::exception& ex) {
-    std::cerr << "[h3bw] ERROR: " << ex.what() << "\n";
+    std::cerr << "[h3cuda] ERROR: " << ex.what() << "\n";
     return 1;
   }
 }

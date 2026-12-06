@@ -1,4 +1,4 @@
-"""Minimal ComfyUI custom nodes for the standalone `h3bw` MiniMax-H3 Blackwell CUDA server.
+"""Minimal ComfyUI custom nodes for the standalone `h3cuda` MiniMax-H3 Blackwell CUDA server.
 
 Install by cloning this repo into `ComfyUI/custom_nodes/minimax-h3-blackwell` and pointing
 `server_url` at a running `minimax-h3-blackwell serve` (or Docker container) endpoint.
@@ -16,7 +16,7 @@ from typing import Any
 
 from minimax_h3_blackwell.presets import DEFAULT_HEIGHT, DEFAULT_WIDTH, frame_count, render_options
 
-DEFAULT_SERVER_URL = os.environ.get("H3BW_SERVER_URL", "http://127.0.0.1:8765")
+DEFAULT_SERVER_URL = os.environ.get("H3CUDA_SERVER_URL", "http://127.0.0.1:8765")
 
 
 def _post_render(server_url: str, payload: dict[str, Any], timeout: float = 900.0) -> dict[str, Any]:
@@ -146,13 +146,13 @@ def _common_inputs() -> dict[str, Any]:
 
 
 def _output_mp4_path(prefix: str, seed: int) -> Path:
-    out_dir = Path(os.environ.get("H3BW_COMFY_OUTPUT_DIR", tempfile.gettempdir()))
+    out_dir = Path(os.environ.get("H3CUDA_COMFY_OUTPUT_DIR", tempfile.gettempdir()))
     out_dir.mkdir(parents=True, exist_ok=True)
     return out_dir / f"{prefix}_{seed}_{os.getpid()}.mp4"
 
 
 class MiniMaxH3BlackwellT2V:
-    """Text-to-Video node backed by the standalone `h3bw` Blackwell CUDA server."""
+    """Text-to-Video node backed by the standalone `h3cuda` Blackwell CUDA server."""
 
     CATEGORY = "MiniMax-H3 Blackwell"
     RETURN_TYPES = ("IMAGE", "STRING")
@@ -174,7 +174,7 @@ class MiniMaxH3BlackwellT2V:
         step_skips: int,
         server_url: str,
     ) -> tuple[Any, str]:
-        out_mp4 = _output_mp4_path("h3bw_t2v", seed)
+        out_mp4 = _output_mp4_path("h3cuda_t2v", seed)
         payload = build_comfy_payload(
             prompt=prompt, out_path=out_mp4, mode="broll",
             seconds=seconds, width=width, height=height, seed=seed,
@@ -185,7 +185,7 @@ class MiniMaxH3BlackwellT2V:
 
 
 class MiniMaxH3BlackwellI2V:
-    """First-Frame Image-to-Video (FL2VA) node backed by `h3bw`."""
+    """First-Frame Image-to-Video (FL2VA) node backed by `h3cuda`."""
 
     CATEGORY = "MiniMax-H3 Blackwell"
     RETURN_TYPES = ("IMAGE", "STRING")
@@ -210,8 +210,8 @@ class MiniMaxH3BlackwellI2V:
         step_skips: int,
         server_url: str,
     ) -> tuple[Any, str]:
-        out_mp4 = _output_mp4_path("h3bw_i2v", seed)
-        with tempfile.TemporaryDirectory(prefix="h3bw_comfy_") as tmp:
+        out_mp4 = _output_mp4_path("h3cuda_i2v", seed)
+        with tempfile.TemporaryDirectory(prefix="h3cuda_comfy_") as tmp:
             ff_path = Path(tmp) / "first_frame.png"
             _save_comfy_image_png(first_frame, ff_path)
             payload = build_comfy_payload(
@@ -224,7 +224,7 @@ class MiniMaxH3BlackwellI2V:
 
 
 class MiniMaxH3BlackwellRef2VA:
-    """Reference Image + Audio Lip-Sync (Ref2VA) node backed by `h3bw`."""
+    """Reference Image + Audio Lip-Sync (Ref2VA) node backed by `h3cuda`."""
 
     CATEGORY = "MiniMax-H3 Blackwell"
     RETURN_TYPES = ("IMAGE", "AUDIO", "STRING")
@@ -250,8 +250,8 @@ class MiniMaxH3BlackwellRef2VA:
         step_skips: int,
         server_url: str,
     ) -> tuple[Any, dict[str, Any], str]:
-        out_mp4 = _output_mp4_path("h3bw_ref2va", seed)
-        with tempfile.TemporaryDirectory(prefix="h3bw_comfy_") as tmp:
+        out_mp4 = _output_mp4_path("h3cuda_ref2va", seed)
+        with tempfile.TemporaryDirectory(prefix="h3cuda_comfy_") as tmp:
             img_path = Path(tmp) / "ref_image.png"
             wav_path = Path(tmp) / "ref_audio.wav"
             _save_comfy_image_png(ref_image, img_path)

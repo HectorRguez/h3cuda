@@ -9,7 +9,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace h3bw {
+namespace h3cuda {
 
 struct TensorMeta {
   std::string name;
@@ -79,4 +79,4 @@ struct WriteTensorSpec {
 void write_safetensors(const std::filesystem::path& out_path, const std::vector<WriteTensorSpec>& tensors,
                        const std::unordered_map<std::string, std::string>& metadata = {});
 
-}  // namespace h3bw
+}  // namespace h3cuda

@@ -2,7 +2,7 @@
 
 #include "core/cuda_utils.h"
 
-namespace h3bw {
+namespace h3cuda {
 
 // Quantize BF16 tensor [M, K] -> FP8 E4M3 [M, K] with single per-tensor device float scale (amax / 448.0f).
 // scratch_amax: 1 device float (will be zeroed internally).
@@ -112,4 +112,4 @@ void euler_flow_step_f32(float* x, const float* v, const uint8_t* update_mask, f
 void layernorm_f32(const float* x, const float* weight, const float* bias, float* out, int M, int D, float eps,
                    cudaStream_t stream);
 
-}  // namespace h3bw
+}  // namespace h3cuda

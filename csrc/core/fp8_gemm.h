@@ -4,7 +4,7 @@
 
 #include <cublasLt.h>
 
-namespace h3bw {
+namespace h3cuda {
 
 // Blackwell sm_120a cuBLASLt GEMM engine:
 //  - FP8 E4M3 x E4M3 -> BF16 (892 TFLOPS on RTX PRO 6000) with optional bias
@@ -48,4 +48,4 @@ class BlasEngine {
 void dequant_fp8_to_bf16(const __nv_fp8_e4m3* x, const float* scale_ptr, __nv_bfloat16* out, int64_t numel,
                          cudaStream_t stream);
 
-}  // namespace h3bw
+}  // namespace h3cuda

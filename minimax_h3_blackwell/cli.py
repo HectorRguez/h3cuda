@@ -1,4 +1,4 @@
-"""CLI entrypoint for `minimax-h3-blackwell` (standalone `h3bw` Blackwell CUDA engine)."""
+"""CLI entrypoint for `minimax-h3-blackwell` (standalone `h3cuda` Blackwell CUDA engine)."""
 from __future__ import annotations
 
 import argparse
@@ -82,9 +82,9 @@ def _cmd_prepare_weights(args: argparse.Namespace) -> int:
 
 def _cmd_info(_: argparse.Namespace) -> int:
     payload = {
-        "engine": "h3bw",
+        "engine": "h3cuda",
         "license": "MIT",
-        "engine_bin": os.environ.get("H3BW_BIN", "/opt/h3bw/bin/h3bw"),
+        "engine_bin": os.environ.get("H3CUDA_BIN", "/opt/h3cuda/bin/h3cuda"),
         "options_broll": render_options("broll"),
         "options_presenter": render_options("presenter"),
         "frames_5s": frame_count(5.0),
@@ -104,11 +104,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
 
     def add_common(sp: argparse.ArgumentParser) -> None:
-        sp.add_argument("--models-dir", default=os.environ.get("H3BW_MODELS", "/models"))
-        sp.add_argument("--cache-dir", default=os.environ.get("H3BW_CACHE", "/cache"))
-        sp.add_argument("--engine-bin", default=os.environ.get("H3BW_BIN", "/opt/h3bw/bin/h3bw"))
+        sp.add_argument("--models-dir", default=os.environ.get("H3CUDA_MODELS", "/models"))
+        sp.add_argument("--cache-dir", default=os.environ.get("H3CUDA_CACHE", "/cache"))
+        sp.add_argument("--engine-bin", default=os.environ.get("H3CUDA_BIN", "/opt/h3cuda/bin/h3cuda"))
 
-    p_srv = sub.add_parser("serve", help="Launch the standalone `h3bw` CUDA HTTP server")
+    p_srv = sub.add_parser("serve", help="Launch the standalone `h3cuda` CUDA HTTP server")
     add_common(p_srv)
     p_srv.add_argument("--partition", choices=("fl2va", "ref2va"), default="fl2va")
     p_srv.add_argument("--listen", default="0.0.0.0:8765")
@@ -132,7 +132,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_srv.add_argument("--dry-run", action="store_true", help="Print resolved command and exit")
     p_srv.set_defaults(func=_cmd_serve)
 
-    p_ren = sub.add_parser("render", help="One-shot render via local `h3bw` HTTP server")
+    p_ren = sub.add_parser("render", help="One-shot render via local `h3cuda` HTTP server")
     add_common(p_ren)
     p_ren.add_argument("--prompt", required=True)
     p_ren.add_argument("-o", "--out", required=True)

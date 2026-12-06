@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace h3bw {
+namespace h3cuda {
 
 inline void cuda_check(cudaError_t err, const char* expr, const char* file, int line) {
   if (err != cudaSuccess) {
@@ -41,9 +41,9 @@ inline void cublas_check(cublasStatus_t st, const char* expr, const char* file, 
   }
 }
 
-#define H3BW_CUDA_CHECK(expr) ::h3bw::cuda_check((expr), #expr, __FILE__, __LINE__)
-#define H3BW_CU_CHECK(expr) ::h3bw::cu_check((expr), #expr, __FILE__, __LINE__)
-#define H3BW_CUBLAS_CHECK(expr) ::h3bw::cublas_check((expr), #expr, __FILE__, __LINE__)
+#define H3CUDA_CUDA_CHECK(expr) ::h3cuda::cuda_check((expr), #expr, __FILE__, __LINE__)
+#define H3CUDA_CU_CHECK(expr) ::h3cuda::cu_check((expr), #expr, __FILE__, __LINE__)
+#define H3CUDA_CUBLAS_CHECK(expr) ::h3cuda::cublas_check((expr), #expr, __FILE__, __LINE__)
 
 inline std::size_t align_up(std::size_t n, std::size_t a = 256) noexcept {
   return (n + a - 1) & ~(a - 1);
@@ -101,7 +101,7 @@ class DeviceBuffer {
     }
     if (bytes <= bytes_ && ptr_) return;
     free();
-    H3BW_CUDA_CHECK(cudaMalloc(&ptr_, bytes));
+    H3CUDA_CUDA_CHECK(cudaMalloc(&ptr_, bytes));
     bytes_ = bytes;
   }
 
@@ -114,16 +114,16 @@ class DeviceBuffer {
   }
 
   void zero(cudaStream_t stream = nullptr) {
-    if (ptr_ && bytes_) H3BW_CUDA_CHECK(cudaMemsetAsync(ptr_, 0, bytes_, stream));
+    if (ptr_ && bytes_) H3CUDA_CUDA_CHECK(cudaMemsetAsync(ptr_, 0, bytes_, stream));
   }
 
   void copy_from_host(const void* src, std::size_t bytes, cudaStream_t stream = nullptr) {
     alloc(bytes);
-    if (bytes) H3BW_CUDA_CHECK(cudaMemcpyAsync(ptr_, src, bytes, cudaMemcpyHostToDevice, stream));
+    if (bytes) H3CUDA_CUDA_CHECK(cudaMemcpyAsync(ptr_, src, bytes, cudaMemcpyHostToDevice, stream));
   }
 
   void copy_to_host(void* dst, std::size_t bytes, cudaStream_t stream = nullptr) const {
-    if (bytes) H3BW_CUDA_CHECK(cudaMemcpyAsync(dst, ptr_, bytes, cudaMemcpyDeviceToHost, stream));
+    if (bytes) H3CUDA_CUDA_CHECK(cudaMemcpyAsync(dst, ptr_, bytes, cudaMemcpyDeviceToHost, stream));
   }
 
   template <typename T = void>
@@ -180,7 +180,7 @@ class Arena {
 
 class CudaStream {
  public:
-  CudaStream() { H3BW_CUDA_CHECK(cudaStreamCreateWithFlags(&s_, cudaStreamNonBlocking)); }
+  CudaStream() { H3CUDA_CUDA_CHECK(cudaStreamCreateWithFlags(&s_, cudaStreamNonBlocking)); }
   ~CudaStream() {
     if (s_) cudaStreamDestroy(s_);
   }
@@ -188,7 +188,7 @@ class CudaStream {
   CudaStream& operator=(const CudaStream&) = delete;
   cudaStream_t get() const noexcept { return s_; }
   operator cudaStream_t() const noexcept { return s_; }
-  void sync() const { H3BW_CUDA_CHECK(cudaStreamSynchronize(s_)); }
+  void sync() const { H3CUDA_CUDA_CHECK(cudaStreamSynchronize(s_)); }
 
  private:
   cudaStream_t s_ = nullptr;
@@ -221,7 +221,7 @@ class CudaGraphExec {
   void capture(cudaStream_t stream, Fn&& fn) {
     reset();
     cudaGraph_t graph = nullptr;
-    H3BW_CUDA_CHECK(cudaStreamBeginCapture(stream, cudaStreamCaptureModeRelaxed));
+    H3CUDA_CUDA_CHECK(cudaStreamBeginCapture(stream, cudaStreamCaptureModeRelaxed));
     try {
       fn();
     } catch (...) {
@@ -229,12 +229,12 @@ class CudaGraphExec {
       if (graph) cudaGraphDestroy(graph);
       throw;
     }
-    H3BW_CUDA_CHECK(cudaStreamEndCapture(stream, &graph));
-    H3BW_CUDA_CHECK(cudaGraphInstantiate(&exec_, graph, nullptr, nullptr, 0));
+    H3CUDA_CUDA_CHECK(cudaStreamEndCapture(stream, &graph));
+    H3CUDA_CUDA_CHECK(cudaGraphInstantiate(&exec_, graph, nullptr, nullptr, 0));
     cudaGraphDestroy(graph);
   }
 
-  void launch(cudaStream_t stream) const { H3BW_CUDA_CHECK(cudaGraphLaunch(exec_, stream)); }
+  void launch(cudaStream_t stream) const { H3CUDA_CUDA_CHECK(cudaGraphLaunch(exec_, stream)); }
   explicit operator bool() const noexcept { return exec_ != nullptr; }
 
  private:
@@ -255,4 +255,4 @@ struct BF16Weight {
   int K = 0;
 };
 
-}  // namespace h3bw
+}  // namespace h3cuda

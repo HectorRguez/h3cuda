@@ -23,7 +23,7 @@
 #include <utility>
 #include <vector>
 
-namespace h3bw {
+namespace h3cuda {
 namespace {
 
 constexpr std::size_t kDualPartitionMinTotalVram = 80ULL << 30;  // 80 GiB
@@ -242,10 +242,10 @@ class SlabLoader {
       auto f32 = reader_.load_f32(key);
       std::vector<__nv_bfloat16> tmp(f32.size());
       for (std::size_t i = 0; i < f32.size(); ++i) tmp[i] = f32_to_bf16_host(f32[i]);
-      H3BW_CUDA_CHECK(
+      H3CUDA_CUDA_CHECK(
           cudaMemcpyAsync(dst, tmp.data(), tmp.size() * sizeof(__nv_bfloat16), cudaMemcpyHostToDevice, stream_));
       // Sync because `tmp` is stack-local.
-      H3BW_CUDA_CHECK(cudaStreamSynchronize(stream_));
+      H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream_));
     }
     return dst;
   }
@@ -267,8 +267,8 @@ class SlabLoader {
       reader_.load_to_device(key, dst, stream_);
     } else {
       auto f32 = reader_.load_f32(key);
-      H3BW_CUDA_CHECK(cudaMemcpyAsync(dst, f32.data(), f32.size() * sizeof(float), cudaMemcpyHostToDevice, stream_));
-      H3BW_CUDA_CHECK(cudaStreamSynchronize(stream_));
+      H3CUDA_CUDA_CHECK(cudaMemcpyAsync(dst, f32.data(), f32.size() * sizeof(float), cudaMemcpyHostToDevice, stream_));
+      H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream_));
     }
     return dst;
   }
@@ -326,8 +326,8 @@ class SlabLoader {
           reader_.load_to_device(s_key, lw.fp8.scale, stream_);
         } else {
           auto s_f32 = reader_.load_f32(s_key);
-          H3BW_CUDA_CHECK(cudaMemcpyAsync(lw.fp8.scale, s_f32.data(), sizeof(float), cudaMemcpyHostToDevice, stream_));
-          H3BW_CUDA_CHECK(cudaStreamSynchronize(stream_));
+          H3CUDA_CUDA_CHECK(cudaMemcpyAsync(lw.fp8.scale, s_f32.data(), sizeof(float), cudaMemcpyHostToDevice, stream_));
+          H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream_));
         }
       }
     } else {
@@ -461,7 +461,7 @@ std::unique_ptr<WeightSet> load_weight_set(const SafeTensorsReader& reader, cons
   ws->refiner_head_interleaved_qkv = (refiner_qkv_layout != "split_qkv");
 
   // Ensure all async H2D copies from mmap finish before SafeTensorsReader unmaps the file!
-  H3BW_CUDA_CHECK(cudaStreamSynchronize(stream));
+  H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
   return ws;
 }
 
@@ -571,17 +571,17 @@ struct MiniMaxH3DiT::Impl {
 
     std::size_t free_vram = 0;
     std::size_t total_vram = 0;
-    H3BW_CUDA_CHECK(cudaMemGetInfo(&free_vram, &total_vram));
+    H3CUDA_CUDA_CHECK(cudaMemGetInfo(&free_vram, &total_vram));
 
     if (active && total_vram >= kDualPartitionMinTotalVram &&
         free_vram < needed_bytes + kDualPartitionHeadroom &&
         (ws.d_attn_cache_fp8 || ws.d_attn_cache_scales)) {
       // Reclaim transient cross-step MSA cache first so dual-partition standby parking succeeds;
       // sample() will re-allocate d_attn_cache_fp8 cleanly within the remaining free VRAM.
-      H3BW_CUDA_CHECK(cudaStreamSynchronize(stream));
+      H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
       ws.d_attn_cache_fp8.free();
       ws.d_attn_cache_scales.free();
-      H3BW_CUDA_CHECK(cudaMemGetInfo(&free_vram, &total_vram));
+      H3CUDA_CUDA_CHECK(cudaMemGetInfo(&free_vram, &total_vram));
     }
 
     if (active) {
@@ -621,16 +621,16 @@ struct MiniMaxH3DiT::Impl {
     auto* text_in = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(S_ref) * dit_cfg::kTextDim);
     auto* ref_h = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(S_ref) * dit_cfg::kDim);
 
-    H3BW_CUDA_CHECK(cudaMemsetAsync(text_in, 0, static_cast<std::size_t>(S_ref) * dit_cfg::kTextDim * sizeof(__nv_bfloat16),
+    H3CUDA_CUDA_CHECK(cudaMemsetAsync(text_in, 0, static_cast<std::size_t>(S_ref) * dit_cfg::kTextDim * sizeof(__nv_bfloat16),
                                     stream));
-    H3BW_CUDA_CHECK(cudaMemcpyAsync(text_in, req.text_hidden.data(),
+    H3CUDA_CUDA_CHECK(cudaMemcpyAsync(text_in, req.text_hidden.data(),
                                     static_cast<std::size_t>(L) * dit_cfg::kTextDim * sizeof(__nv_bfloat16),
                                     cudaMemcpyHostToDevice, stream));
 
     // condition_proj: [S_ref, 5120] -> [S_ref, 5376] BF16 (+ bias), then zero padding rows [L..S_ref).
     run_linear_from_bf16(blas, arena, w.condition_proj, S_ref, text_in, ref_h, stream);
     if (S_ref > L) {
-      H3BW_CUDA_CHECK(cudaMemsetAsync(ref_h + static_cast<std::size_t>(L) * dit_cfg::kDim, 0,
+      H3CUDA_CUDA_CHECK(cudaMemsetAsync(ref_h + static_cast<std::size_t>(L) * dit_cfg::kDim, 0,
                                       static_cast<std::size_t>(S_ref - L) * dit_cfg::kDim * sizeof(__nv_bfloat16),
                                       stream));
     }
@@ -728,10 +728,10 @@ struct MiniMaxH3DiT::Impl {
 
     // 2. Patch projections (FP32) + BF16 scatter into d_h [seq_len, 5376].
     __nv_bfloat16* d_h = ws.d_h.data<__nv_bfloat16>();
-    H3BW_CUDA_CHECK(
+    H3CUDA_CUDA_CHECK(
         cudaMemsetAsync(d_h, 0, static_cast<std::size_t>(seq_len) * dit_cfg::kDim * sizeof(__nv_bfloat16), stream));
     if (text_len > 0) {
-      H3BW_CUDA_CHECK(cudaMemcpyAsync(d_h, ws.d_refined_text.data<__nv_bfloat16>(),
+      H3CUDA_CUDA_CHECK(cudaMemcpyAsync(d_h, ws.d_refined_text.data<__nv_bfloat16>(),
                                       static_cast<std::size_t>(text_len) * dit_cfg::kDim * sizeof(__nv_bfloat16),
                                       cudaMemcpyDeviceToDevice, stream));
     }
@@ -1145,11 +1145,11 @@ struct MiniMaxH3DiT::Impl {
       for (int r = 0; r < step_ts.active_m; ++r) {
         const int cache_idx = find_adaln_cache_index(active->adaln_t_values, step_ts.unique_timesteps[r]);
         // Single 2D D2D copy gathers row `cache_idx` across all 50 layers into step slot `r` (CUDA Graph safe!).
-        H3BW_CUDA_CHECK(cudaMemcpy2DAsync(
+        H3CUDA_CUDA_CHECK(cudaMemcpy2DAsync(
             ws.d_step_adaln_blocks.data<__nv_bfloat16>() + static_cast<std::size_t>(r) * dit_cfg::kAdalnBlockOut,
             dpitch, active->adaln_cache_blocks + static_cast<std::size_t>(cache_idx) * dit_cfg::kAdalnBlockOut, spitch,
             row_bytes, static_cast<std::size_t>(dit_cfg::kNumLayers), cudaMemcpyDeviceToDevice, stream));
-        H3BW_CUDA_CHECK(cudaMemcpyAsync(
+        H3CUDA_CUDA_CHECK(cudaMemcpyAsync(
             ws.d_step_adaln_final.data<__nv_bfloat16>() + static_cast<std::size_t>(r) * dit_cfg::kAdalnFinalOut,
             active->adaln_cache_final + static_cast<std::size_t>(cache_idx) * dit_cfg::kAdalnFinalOut, final_row_bytes,
             cudaMemcpyDeviceToDevice, stream));
@@ -1280,7 +1280,7 @@ struct MiniMaxH3DiT::Impl {
       } else {
         std::size_t free_vram = 0;
         std::size_t total_vram = 0;
-        H3BW_CUDA_CHECK(cudaMemGetInfo(&free_vram, &total_vram));
+        H3CUDA_CUDA_CHECK(cudaMemGetInfo(&free_vram, &total_vram));
         if (free_vram >= all_masks_bytes + (2ULL << 30)) {
           ws.d_spark_masks.alloc(all_masks_bytes);
           spark_mask_stride = spark_mask_u32;
@@ -1305,7 +1305,7 @@ struct MiniMaxH3DiT::Impl {
       } else {
         std::size_t free_vram = 0;
         std::size_t total_vram = 0;
-        H3BW_CUDA_CHECK(cudaMemGetInfo(&free_vram, &total_vram));
+        H3CUDA_CUDA_CHECK(cudaMemGetInfo(&free_vram, &total_vram));
         const std::size_t avail_vram = free_vram + ws.d_attn_cache_fp8.bytes() + ws.d_attn_cache_scales.bytes();
         constexpr std::size_t kHeadroom = 2ULL << 30;
         if (avail_vram > kHeadroom) {
@@ -1337,7 +1337,7 @@ struct MiniMaxH3DiT::Impl {
       std::vector<int32_t> id_vid(static_cast<std::size_t>(num_video_rows));
       for (int i = 0; i < num_video_rows; ++i) id_vid[static_cast<std::size_t>(i)] = i;
       ws.d_identity_vid_pos.copy_from_host(id_vid.data(), id_vid.size() * sizeof(int32_t), stream);
-      H3BW_CUDA_CHECK(cudaStreamSynchronize(stream));
+      H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
     }
     if (num_audio_rows > 0) {
       ws.d_audio_pos.copy_from_host(packed.audio_pos.data(), packed.audio_pos.size() * sizeof(int32_t), stream);
@@ -1348,12 +1348,12 @@ struct MiniMaxH3DiT::Impl {
       std::vector<int32_t> id_aud(static_cast<std::size_t>(num_audio_rows));
       for (int i = 0; i < num_audio_rows; ++i) id_aud[static_cast<std::size_t>(i)] = i;
       ws.d_identity_aud_pos.copy_from_host(id_aud.data(), id_aud.size() * sizeof(int32_t), stream);
-      H3BW_CUDA_CHECK(cudaStreamSynchronize(stream));
+      H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
     }
 
     // Run condition_proj + 2-layer token_refiner ONCE per render before the denoising loop!
     run_token_refiner(req, blas, arena, stream);
-    H3BW_CUDA_CHECK(cudaStreamSynchronize(stream));
+    H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
 
     // Pre-autotune the 4 unique DiT FP8 GEMM shapes outside CUDA Graph capture so cuBLASLt benchmarks
     // all 16 heuristics and caches the fastest tactic before Step 0 captures a CUDA Graph.
@@ -1368,13 +1368,13 @@ struct MiniMaxH3DiT::Impl {
         auto* a_tmp = arena.alloc<__nv_fp8_e4m3>(static_cast<std::size_t>(g.seq_len) * lw->K);
         auto* c_tmp = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(g.seq_len) * lw->N);
         auto* s_tmp = arena.alloc<float>(1);
-        H3BW_CUDA_CHECK(cudaMemsetAsync(a_tmp, 0, static_cast<std::size_t>(g.seq_len) * lw->K, stream));
-        H3BW_CUDA_CHECK(cudaMemcpyAsync(s_tmp, &kOne, sizeof(float), cudaMemcpyHostToDevice, stream));
+        H3CUDA_CUDA_CHECK(cudaMemsetAsync(a_tmp, 0, static_cast<std::size_t>(g.seq_len) * lw->K, stream));
+        H3CUDA_CUDA_CHECK(cudaMemcpyAsync(s_tmp, &kOne, sizeof(float), cudaMemcpyHostToDevice, stream));
         blas.gemm_fp8_tn(g.seq_len, lw->N, lw->K, a_tmp, s_tmp, lw->fp8.data, lw->fp8.scale, c_tmp, lw->bias, stream);
         ran_warmup = true;
       }
       if (ran_warmup) {
-        H3BW_CUDA_CHECK(cudaStreamSynchronize(stream));
+        H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
       }
     }
 
@@ -1425,4 +1425,4 @@ void MiniMaxH3DiT::free_vram() noexcept {
   if (impl_) impl_->free_vram();
 }
 
-}  // namespace h3bw
+}  // namespace h3cuda

@@ -1,4 +1,4 @@
-"""Default MiniMax-H3 Blackwell FP8 inference preset and schedule constants (native `h3bw` engine)."""
+"""Default MiniMax-H3 Blackwell FP8 inference preset and schedule constants (native `h3cuda` engine)."""
 from __future__ import annotations
 
 import math
@@ -16,7 +16,7 @@ DEFAULT_FPS = 24
 # Exact 8-step LightX2V v1.1 Turbo knot schedule (9 sigma knots from 1.0 -> 0.0, shift=6/3, cfg=1.0, Euler).
 KNOTS_8STEP_SHIFT6 = "1.0,0.976744,0.947368,0.909091,0.857143,0.782609,0.666667,0.461538,0.0"
 
-# Canonical filenames produced by `h3bw bake` inside the mounted models directory (/models).
+# Canonical filenames produced by `h3cuda bake` inside the mounted models directory (/models).
 DEFAULT_CHECKPOINTS: dict[Partition, str] = {
     "fl2va": "dit_fl2va_fp8.safetensors",
     "ref2va": "dit_ref2va_fp8.safetensors",
@@ -55,7 +55,7 @@ class RenderPreset:
         step_skips: int | None = None,
         attn_cache_skips: int | None = None,
     ) -> list[str]:
-        """Build per-request `options` list for `POST /render` on the `h3bw` HTTP server."""
+        """Build per-request `options` list for `POST /render` on the `h3cuda` HTTP server."""
         if mode not in ("broll", "fl2va", "presenter"):
             raise ValueError(f"Unsupported render mode: {mode!r}")
 

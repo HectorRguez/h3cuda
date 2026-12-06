@@ -7,7 +7,7 @@
 #include <functional>
 #include <vector>
 
-namespace h3bw {
+namespace h3cuda {
 
 struct SigmaSchedule {
   std::vector<float> video_sigmas;  // [steps + 1], descending 1.0 -> 0.0
@@ -43,4 +43,4 @@ SampleResult run_euler_flow_sampler(const RenderRequest& req, const PackedSequen
                                     const SamplerStepBuffers& bufs, const DitForwardStepFn& forward_step,
                                     cudaStream_t stream);
 
-}  // namespace h3bw
+}  // namespace h3cuda

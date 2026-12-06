@@ -10,7 +10,7 @@
 #include <thread>
 #include <vector>
 
-namespace h3bw {
+namespace h3cuda {
 
 struct ImageRGB {
   std::vector<uint8_t> rgb;  // [H, W, 3] tightly packed RGB24
@@ -80,4 +80,4 @@ class AsyncMp4Writer {
   static constexpr std::size_t kMaxQueuedChunks = 4;
 };
 
-}  // namespace h3bw
+}  // namespace h3cuda

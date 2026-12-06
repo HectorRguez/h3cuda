@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace h3bw {
+namespace h3cuda {
 
 struct RefImageRGB {
   std::vector<uint8_t> rgb;  // [H, W, 3]
@@ -50,4 +50,4 @@ class Qwen3VLEncoder {
   bool loaded_ = false;
 };
 
-}  // namespace h3bw
+}  // namespace h3cuda

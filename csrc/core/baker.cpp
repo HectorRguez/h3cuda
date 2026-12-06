@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-namespace h3bw {
+namespace h3cuda {
 namespace {
 
 bool starts_with(std::string_view s, std::string_view prefix) noexcept {
@@ -898,7 +898,7 @@ void bake_dit_variant(const std::filesystem::path& src_dir, const std::filesyste
   }
 
   std::unordered_map<std::string, std::string> meta = {
-      {"format", "h3bw_fp8_v1"},
+      {"format", "h3cuda_fp8_v1"},
       {"model", std::string("minimax_h3_dit_") + variant_tag},
       {"qkv_layout", "split_qkv"},
       {"refiner_qkv_layout", "split_qkv"},
@@ -1002,7 +1002,7 @@ void bake_qwen3vl(const std::filesystem::path& hf_dir, const std::filesystem::pa
   }
 
   std::unordered_map<std::string, std::string> meta = {
-      {"format", "h3bw_fp8_v1"},
+      {"format", "h3cuda_fp8_v1"},
       {"model", "qwen3vl_32b_50l"},
   };
   write_safetensors(out_path, bag.specs, meta);
@@ -1086,7 +1086,7 @@ void bake_video_vae(const std::filesystem::path& hf_dir, const std::filesystem::
   }
 
   std::unordered_map<std::string, std::string> meta = {
-      {"format", "h3bw_fp8_v1"},
+      {"format", "h3cuda_fp8_v1"},
       {"model", "minimax_h3_video_vae"},
   };
   write_safetensors(out_path, bag.specs, meta);
@@ -1149,4 +1149,4 @@ void bake_official_weights(const BakeConfig& cfg) {
   }
 }
 
-}  // namespace h3bw
+}  // namespace h3cuda

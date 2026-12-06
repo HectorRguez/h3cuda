@@ -1,5 +1,5 @@
 # Multi-stage CUDA 12.9 standalone PyTorch-less runtime image for MiniMax-H3 on NVIDIA RTX Blackwell (sm_120a)
-# Compiles the MIT-licensed C++20/CUDA `h3bw` engine natively to 120a-real cubins (RTX PRO 6000 Blackwell).
+# Compiles the MIT-licensed C++20/CUDA `h3cuda` engine natively to 120a-real cubins (RTX PRO 6000 Blackwell).
 FROM nvidia/cuda:12.9.1-devel-ubuntu24.04 AS builder
 
 ARG CUDA_ARCH=120a-real
@@ -10,7 +10,7 @@ RUN rm -f /etc/apt/sources.list.d/cuda*.list /etc/apt/sources.list.d/nvidia*.lis
     cmake ninja-build g++-13 pkg-config ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# Build standalone C++20/CUDA Blackwell engine (`h3bw`) directly from csrc/ (zero PyTorch, zero external runtime)
+# Build standalone C++20/CUDA Blackwell engine (`h3cuda`) directly from csrc/ (zero PyTorch, zero external runtime)
 WORKDIR /src
 COPY csrc /src/csrc
 
@@ -19,17 +19,17 @@ RUN cmake -S /src/csrc -B /src/build -G Ninja \
       -DCMAKE_CXX_COMPILER=g++-13 \
       -DCMAKE_CUDA_HOST_COMPILER=g++-13 \
       -DCMAKE_CUDA_ARCHITECTURES="${CUDA_ARCH}" \
-    && cmake --build /src/build --target h3bw --parallel "$(nproc)" \
-    && strip /src/build/h3bw
+    && cmake --build /src/build --target h3cuda --parallel "$(nproc)" \
+    && strip /src/build/h3cuda
 
-# Collect ONLY the minimal CUDA shared libraries linked by `h3bw` (libcuda.so.1 comes from host driver)
+# Collect ONLY the minimal CUDA shared libraries linked by `h3cuda` (libcuda.so.1 comes from host driver)
 RUN mkdir -p /cuda-libs \
-    && ldd /src/build/h3bw \
+    && ldd /src/build/h3cuda \
     && cp -a /usr/local/cuda/lib64/libcudart.so.12* \
              /usr/local/cuda/lib64/libcublas.so.12* \
              /usr/local/cuda/lib64/libcublasLt.so.12* \
              /cuda-libs/ \
-    && ls -lh /src/build/h3bw /cuda-libs/
+    && ls -lh /src/build/h3cuda /cuda-libs/
 
 # Ultra-slim PyTorch-less Ubuntu 24.04 runtime image (~1.1 GB unpacked; weights mount at /models)
 FROM ubuntu:24.04 AS runtime
@@ -43,9 +43,9 @@ ENV DEBIAN_FRONTEND=noninteractive \
     NVIDIA_VISIBLE_DEVICES=all \
     NVIDIA_DRIVER_CAPABILITIES=compute,utility \
     LD_LIBRARY_PATH=/usr/local/lib/cuda \
-    H3BW_BIN=/opt/h3bw/bin/h3bw \
-    H3BW_MODELS=/models \
-    H3BW_CACHE=/cache \
+    H3CUDA_BIN=/opt/h3cuda/bin/h3cuda \
+    H3CUDA_MODELS=/models \
+    H3CUDA_CACHE=/cache \
     CUDA_CACHE_PATH=/cache/nv_compute_cache_sm120 \
     CUDA_CACHE_MAXSIZE=2147483648 \
     HF_HUB_ENABLE_HF_TRANSFER=1
@@ -63,9 +63,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=builder /cuda-libs/ /usr/local/lib/cuda/
 RUN echo "/usr/local/lib/cuda" > /etc/ld.so.conf.d/cuda.conf && ldconfig
 
-RUN mkdir -p /opt/h3bw/bin /models /cache
-COPY --from=builder /src/build/h3bw /opt/h3bw/bin/h3bw
-RUN chmod 0755 /opt/h3bw/bin/h3bw && ln -sf /opt/h3bw/bin/h3bw /usr/local/bin/h3bw
+RUN mkdir -p /opt/h3cuda/bin /models /cache
+COPY --from=builder /src/build/h3cuda /opt/h3cuda/bin/h3cuda
+RUN chmod 0755 /opt/h3cuda/bin/h3cuda && ln -sf /opt/h3cuda/bin/h3cuda /usr/local/bin/h3cuda
 
 EXPOSE 8765
 

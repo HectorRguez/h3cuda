@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace h3bw {
+namespace h3cuda {
 
 namespace qwen3vl_kernels {
 void embed_lookup_bf16(const __nv_bfloat16* table, const int32_t* token_ids, __nv_bfloat16* out, int seq_len,
@@ -487,13 +487,13 @@ EncodedVisionImage encode_single_image_vit(const VisionTower& vis, const RefImag
   auto* cos_dev = arena.alloc<float>(static_cast<std::size_t>(num_patches) * kVisHalfDim);
   auto* sin_dev = arena.alloc<float>(static_cast<std::size_t>(num_patches) * kVisHalfDim);
 
-  H3BW_CUDA_CHECK(cudaMemcpyAsync(patches_dev, patches_host.data(), patches_host.size() * sizeof(__nv_bfloat16),
+  H3CUDA_CUDA_CHECK(cudaMemcpyAsync(patches_dev, patches_host.data(), patches_host.size() * sizeof(__nv_bfloat16),
                                   cudaMemcpyHostToDevice, stream));
-  H3BW_CUDA_CHECK(cudaMemcpyAsync(pos_dev, pos_emb_host.data(), pos_emb_host.size() * sizeof(__nv_bfloat16),
+  H3CUDA_CUDA_CHECK(cudaMemcpyAsync(pos_dev, pos_emb_host.data(), pos_emb_host.size() * sizeof(__nv_bfloat16),
                                   cudaMemcpyHostToDevice, stream));
-  H3BW_CUDA_CHECK(
+  H3CUDA_CUDA_CHECK(
       cudaMemcpyAsync(cos_dev, cos_host.data(), cos_host.size() * sizeof(float), cudaMemcpyHostToDevice, stream));
-  H3BW_CUDA_CHECK(
+  H3CUDA_CUDA_CHECK(
       cudaMemcpyAsync(sin_dev, sin_host.data(), sin_host.size() * sizeof(float), cudaMemcpyHostToDevice, stream));
 
   // Patch embed projection + pos_embed
@@ -702,7 +702,7 @@ void Qwen3VLEncoder::load(const std::filesystem::path& weights_path, const std::
     vis.loaded = true;
   }
 
-  H3BW_CUDA_CHECK(cudaStreamSynchronize(stream));
+  H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
   impl_ = std::move(impl);
   loaded_ = true;
 }
@@ -840,10 +840,10 @@ TextEncodeResult Qwen3VLEncoder::encode(const std::string& prompt, const std::st
   auto* gate_dev = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(S) * kLmIntermediate);
   auto* up_dev = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(S) * kLmIntermediate);
 
-  H3BW_CUDA_CHECK(cudaMemcpyAsync(ids_dev, token_ids.data(), S * sizeof(int32_t), cudaMemcpyHostToDevice, stream));
-  H3BW_CUDA_CHECK(
+  H3CUDA_CUDA_CHECK(cudaMemcpyAsync(ids_dev, token_ids.data(), S * sizeof(int32_t), cudaMemcpyHostToDevice, stream));
+  H3CUDA_CUDA_CHECK(
       cudaMemcpyAsync(cos_dev, cos_host.data(), cos_host.size() * sizeof(float), cudaMemcpyHostToDevice, stream));
-  H3BW_CUDA_CHECK(
+  H3CUDA_CUDA_CHECK(
       cudaMemcpyAsync(sin_dev, sin_host.data(), sin_host.size() * sizeof(float), cudaMemcpyHostToDevice, stream));
 
   // Embed lookup
@@ -856,7 +856,7 @@ TextEncodeResult Qwen3VLEncoder::encode(const std::string& prompt, const std::st
   const int total_vis_tokens = static_cast<int>(vision_pad_indices.size());
   if (total_vis_tokens > 0) {
     vis_idx_dev = arena.alloc<int32_t>(total_vis_tokens);
-    H3BW_CUDA_CHECK(cudaMemcpyAsync(vis_idx_dev, vision_pad_indices.data(), total_vis_tokens * sizeof(int32_t),
+    H3CUDA_CUDA_CHECK(cudaMemcpyAsync(vis_idx_dev, vision_pad_indices.data(), total_vis_tokens * sizeof(int32_t),
                                     cudaMemcpyHostToDevice, stream));
 
     auto* vis_concat_dev = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(total_vis_tokens) * kLmHidden);
@@ -869,11 +869,11 @@ TextEncodeResult Qwen3VLEncoder::encode(const std::string& prompt, const std::st
     int offset = 0;
     for (const auto& ev : encoded_imgs) {
       const std::size_t bytes = static_cast<std::size_t>(ev.num_merged) * kLmHidden * sizeof(__nv_bfloat16);
-      H3BW_CUDA_CHECK(cudaMemcpyAsync(vis_concat_dev + static_cast<std::size_t>(offset) * kLmHidden,
+      H3CUDA_CUDA_CHECK(cudaMemcpyAsync(vis_concat_dev + static_cast<std::size_t>(offset) * kLmHidden,
                                       ev.main_embeds.data(), bytes, cudaMemcpyDeviceToDevice, stream));
       if (impl_->visual.has_deepstack) {
         for (int ds = 0; ds < 3; ++ds) {
-          H3BW_CUDA_CHECK(cudaMemcpyAsync(ds_concat_dev[ds] + static_cast<std::size_t>(offset) * kLmHidden,
+          H3CUDA_CUDA_CHECK(cudaMemcpyAsync(ds_concat_dev[ds] + static_cast<std::size_t>(offset) * kLmHidden,
                                           ev.deepstack[ds].data(), bytes, cudaMemcpyDeviceToDevice, stream));
         }
       }
@@ -964,10 +964,10 @@ TextEncodeResult Qwen3VLEncoder::encode(const std::string& prompt, const std::st
   out.seq_len = S;
   out.token_tags = std::move(token_tags);
   out.hidden_states.resize(static_cast<std::size_t>(S) * kLmHidden);
-  H3BW_CUDA_CHECK(cudaMemcpyAsync(out.hidden_states.data(), hidden_dev, out.hidden_states.size() * sizeof(__nv_bfloat16),
+  H3CUDA_CUDA_CHECK(cudaMemcpyAsync(out.hidden_states.data(), hidden_dev, out.hidden_states.size() * sizeof(__nv_bfloat16),
                                   cudaMemcpyDeviceToHost, stream));
-  H3BW_CUDA_CHECK(cudaStreamSynchronize(stream));
+  H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
   return out;
 }
 
-}  // namespace h3bw
+}  // namespace h3cuda
