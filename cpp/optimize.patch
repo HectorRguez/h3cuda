@@ -69,6 +69,49 @@ index bb93dac..c6c4c97 100644
  
  #ifdef __cplusplus
  }
+diff --git a/native/src/core/heap.cu b/native/src/core/heap.cu
+index 79ef0ac..82d4274 100644
+--- a/native/src/core/heap.cu
++++ b/native/src/core/heap.cu
+@@ -396,4 +396,26 @@ void Heap::park(cudaStream_t stream, HostPin pin) { set_resident(0, stream, pin)
+ 
+ void Heap::restore(cudaStream_t stream) { set_resident(used_, stream); }
+ 
++void Heap::swap(Heap& other) noexcept {
++  using std::swap;
++  swap(base_, other.base_);
++  swap(reserved_, other.reserved_);
++  swap(mapped_, other.mapped_);
++  swap(virtual_mapped_, other.virtual_mapped_);
++  swap(used_, other.used_);
++  swap(granularity_, other.granularity_);
++  swap(tail_start_, other.tail_start_);
++  swap(host_reserved_, other.host_reserved_);
++  swap(host_pin_from_, other.host_pin_from_);
++  swap(host_pin_end_, other.host_pin_end_);
++  swap(host_pin_failed_span_, other.host_pin_failed_span_);
++  swap(device_, other.device_);
++  swap(handles_, other.handles_);
++  swap(sizes_, other.sizes_);
++  swap(host_, other.host_);
++  swap(is_parked_, other.is_parked_);
++  swap(host_valid_, other.host_valid_);
++  swap(host_defer_pin_, other.host_defer_pin_);
++}
++
+ }
+diff --git a/native/src/core/heap.h b/native/src/core/heap.h
+index d24bce4..e834d52 100644
+--- a/native/src/core/heap.h
++++ b/native/src/core/heap.h
+@@ -30,6 +30,7 @@ class Heap {
+   void unpin_host() noexcept;
+   void align_granularity();
+   void reset();
++  void swap(Heap& other) noexcept;
+   void set_resident(std::size_t keep_bytes, cudaStream_t stream, HostPin pin = HostPin::tail);
+   void park(cudaStream_t stream, HostPin pin = HostPin::tail);
+   void restore(cudaStream_t stream);
 diff --git a/native/src/engine/c_api.cpp b/native/src/engine/c_api.cpp
 index 39c32be..a8cba89 100644
 --- a/native/src/engine/c_api.cpp
@@ -318,7 +361,7 @@ index 16c405f..27fdc3b 100644
  }
  
 diff --git a/native/src/engine/engine.cpp b/native/src/engine/engine.cpp
-index f106231..3094d48 100644
+index f106231..9d7d93a 100644
 --- a/native/src/engine/engine.cpp
 +++ b/native/src/engine/engine.cpp
 @@ -20,6 +20,7 @@
@@ -329,15 +372,28 @@ index f106231..3094d48 100644
  #include <format>
  #include <limits>
  #include <memory>
-@@ -29,6 +30,7 @@
+@@ -29,8 +30,12 @@
  #include <stdexcept>
  #include <string>
  #include <string_view>
 +#include <thread>
  #include <vector>
  
++StandbyDit::StandbyDit() = default;
++StandbyDit::~StandbyDit() = default;
++
  namespace h3::engine::detail {
-@@ -879,9 +881,11 @@ void decode_outputs(h3_engine& e, RenderState& s, h3_outputs& out) {
+ 
+ namespace fs = std::filesystem;
+@@ -449,6 +454,7 @@ std::string short_gpu_name(int device) {
+ 
+ void switch_device_and_plan(h3_engine& e, int from_device, int to_device, const plan::Settings& attn) {
+   CUDA_CHECK(cudaSetDevice(from_device));
++  e.standby.reset();
+   e.model.graph_cache.reset();
+   e.codecs.reset();
+   e.model.arena.release();
+@@ -879,9 +885,11 @@ void decode_outputs(h3_engine& e, RenderState& s, h3_outputs& out) {
      s.relay.emit(H3_STAGE_DECODE_START);
    }
    const auto mark = Clock::now();
@@ -350,7 +406,7 @@ index f106231..3094d48 100644
    }
    out.decode_ms = since_ms(mark);
    if (s.relay.fn) {
-@@ -915,8 +919,27 @@ h3_engine* open(const char* const* pairs, int count, h3_progress_fn progress_fn,
+@@ -915,8 +923,27 @@ h3_engine* open(const char* const* pairs, int count, h3_progress_fn progress_fn,
    e->model.profile = pick_profile(gpu::read(e->options.device), e->options);
    CUDA_CHECK(cudaStreamCreate(&e->stream));
    e->model.plan = plan::open(effective_attention(e->options));
@@ -380,7 +436,82 @@ index f106231..3094d48 100644
    if (e->options.preview != PreviewMode::on && !progress_fn) write_banner(*e, since_ms(start) / 1000);
    return e.release();
  }
-@@ -993,6 +1016,7 @@ void set(h3_engine& e, const char* const* pairs, int count) {
+@@ -969,7 +996,73 @@ void set(h3_engine& e, const char* const* pairs, int count) {
+     }
+     e.options = next, e.model.vram_budget = next.vram_budget;
+     if (is_reload) {
+-      load_weights(e);
++      auto same_precision = [](const gpu::Precision& a, const gpu::Precision& b) {
++        return a.weights == b.weights && a.linear == b.linear && a.dense == b.dense && a.sparse == b.sparse;
++      };
++      const bool checkpoint_only_swap =
++          e.is_ready && !device_changed && next.checkpoint != before.checkpoint &&
++          next.dwd_adapter == before.dwd_adapter && resolve_adapter_overlay(next) == resolve_adapter_overlay(before) &&
++          next.vram_budget == before.vram_budget && next.act_scales == before.act_scales &&
++          next.hessians == before.hessians && next.is_nvfp4_hadamard == before.is_nvfp4_hadamard &&
++          same_precision(profile.precision, prev_profile.precision) &&
++          same(loras_with(next_eff, lora::Apply::fold), loras_with(cur_eff, lora::Apply::fold)) &&
++          loras_with(cur_eff, lora::Apply::branch).empty() && loras_with(next_eff, lora::Apply::branch).empty() &&
++          e.model.heap.used() > 0 && !e.model.heap.is_parked() && e.model.resident_blocks == model::block_count;
++
++      bool swapped_standby = false;
++      if (checkpoint_only_swap && e.standby && e.standby->device == next.device &&
++          same_precision(e.standby->precision, profile.precision) &&
++          same_file_path(e.standby->checkpoint, next.checkpoint)) {
++        const auto swap_t0 = Clock::now();
++        e.model.heap.swap(e.standby->heap);
++        std::swap(e.model.weights, e.standby->weights);
++        std::swap(e.model.resident_blocks, e.standby->resident_blocks);
++        std::swap(e.model.graph_cache, e.standby->graph_cache);
++        if (is_replan) e.model.graph_cache.reset();
++        e.model.stream_pieces = {};
++        e.standby->checkpoint = before.checkpoint;
++        e.standby->precision = prev_profile.precision;
++        apply_pdd_defaults(e.options, e.model.weights.pdd_steps, e.model.weights.pdd_sigmas, e.model.weights.has_audio);
++        if (is_ref_lora_changed) load_ref_lora(e);
++        e.cache = make_cache(e);
++        e.is_ready = true;
++        swapped_standby = true;
++        log("standby_dit", std::format("hot-swapped {} from VRAM in {:.2f} ms (parked {})",
++                                       next.checkpoint.filename().string(), since_ms(swap_t0),
++                                       e.standby->checkpoint.filename().string()));
++      } else {
++        bool parked_cur = false;
++        if (checkpoint_only_swap && (next.vram_budget == 0 || next.vram_budget >= (std::size_t(64) << 30))) {
++          std::size_t free_vram = 0, total_vram = 0;
++          if (cudaMemGetInfo(&free_vram, &total_vram) == cudaSuccess && total_vram >= (std::size_t(80) << 30)) {
++            if (e.standby) {
++              e.standby.reset();
++              CUDA_CHECK(cudaMemGetInfo(&free_vram, &total_vram));
++            }
++            if (free_vram >= e.model.heap.used() + (std::size_t(16) << 30)) {
++              auto sb = std::make_unique<StandbyDit>();
++              sb->checkpoint = before.checkpoint;
++              sb->device = before.device;
++              sb->precision = prev_profile.precision;
++              sb->heap.swap(e.model.heap);
++              sb->weights = std::move(e.model.weights);
++              e.model.weights = {};
++              sb->resident_blocks = e.model.resident_blocks;
++              sb->graph_cache = std::move(e.model.graph_cache);
++              e.model.stream_pieces = {};
++              e.standby = std::move(sb);
++              parked_cur = true;
++              log("standby_dit", std::format("parked {} in VRAM ({:.1f} GiB free before loading {})",
++                                             e.standby->checkpoint.filename().string(),
++                                             double(free_vram) / double(std::size_t(1) << 30),
++                                             next.checkpoint.filename().string()));
++            }
++          }
++        }
++        if (!parked_cur) e.standby.reset();
++        load_weights(e);
++      }
++      (void)swapped_standby;
+     } else {
+       if (is_rebranch) { const lora::Stack stack = lora::open(next_eff, model::linears()); model::attach_branches(e.model, stack, e.stream); }
+       if (is_ref_lora_changed) load_ref_lora(e);
+@@ -993,6 +1086,7 @@ void set(h3_engine& e, const char* const* pairs, int count) {
  }
  
  void render(h3_engine& e, const h3_inputs& in, h3_outputs& out) {
@@ -388,7 +519,23 @@ index f106231..3094d48 100644
    if (!e.is_ready) throw std::runtime_error("the engine has no weights loaded: the last h3_set failed, set valid options again");
    check_inputs(in);
    CUDA_CHECK(cudaSetDevice(e.options.device));
-@@ -1096,11 +1120,15 @@ void quantize_checkpoint(const char* const* options, int count, const char* out_
+@@ -1031,6 +1125,7 @@ void render(h3_engine& e, const h3_inputs& in, h3_outputs& out) {
+       prep_guard = ensure_codecs(e).prefetch(stages, dit_streaming ? 2 : 4);
+     }
+   }
++  s.request.check_audio_skip = (s.eff_pack.audio_mode == AudioMode::generate);
+   run_dit(e, s, in, out);
+   if (!in.request) decode_outputs(e, s, out);
+ 
+@@ -1062,6 +1157,7 @@ void render(h3_engine& e, const h3_inputs& in, h3_outputs& out) {
+ void free_vram(h3_engine& e) {
+   CUDA_CHECK(cudaSetDevice(e.options.device));
+   if (e.stream) CUDA_CHECK(cudaStreamSynchronize(e.stream));
++  e.standby.reset();
+   park_heaps(e);
+   e.codecs.reset();
+   if (e.stream) CUDA_CHECK(cudaStreamSynchronize(e.stream));
+@@ -1096,11 +1192,15 @@ void quantize_checkpoint(const char* const* options, int count, const char* out_
        .adapter_overlay = overlay, .vram_budget = opts.vram_budget,
        .nvfp4_hadamard = opts.is_nvfp4_hadamard,
        .on_calibrate = make_calibrate_cb(fn, ctx, prop.major * 10 + prop.minor, parse::clean_gpu_name(prop.name),
@@ -406,10 +553,33 @@ index f106231..3094d48 100644
      model::export_self_contained_w4a4(opts.checkpoint, stack, out_path, stream, w4a4_opts);
    CUDA_CHECK(cudaStreamSynchronize(stream));
 diff --git a/native/src/engine/engine_internal.h b/native/src/engine/engine_internal.h
-index 0a18024..392e887 100644
+index 0a18024..732fcdd 100644
 --- a/native/src/engine/engine_internal.h
 +++ b/native/src/engine/engine_internal.h
-@@ -28,6 +28,7 @@ struct h3_engine {
+@@ -12,9 +12,22 @@
+ #include <memory>
+ #include <string>
+ 
++struct StandbyDit {
++  std::filesystem::path checkpoint;
++  int device = -1;
++  h3::gpu::Precision precision{};
++  h3::Heap heap;
++  h3::model::Weights weights;
++  int resident_blocks = h3::model::block_count;
++  std::unique_ptr<h3::model::DitGraphCache> graph_cache;
++  StandbyDit();
++  ~StandbyDit();
++};
++
+ struct h3_engine {
+   h3::engine::Options options;
+   h3::model::Model model;
++  std::unique_ptr<StandbyDit> standby;
+   cudaStream_t stream = nullptr;
+   std::unique_ptr<h3::engine::Codecs> codecs;
+   h3::engine::Cache cache;
+@@ -28,6 +41,7 @@ struct h3_engine {
    std::string error;
    h3::model::Result result;
    h3::engine::Decoded decoded;
@@ -3425,10 +3595,18 @@ index 47b2db2..e60e6bc 100644
          attn::compact_query_permutation(key_perm, st.order, total_rows, st.sparse_rows, heads, n, query_perm, stream);
        else
 diff --git a/native/src/models/h3/dit.h b/native/src/models/h3/dit.h
-index 1d6ef65..b9b9c67 100644
+index 1d6ef65..4893d96 100644
 --- a/native/src/models/h3/dit.h
 +++ b/native/src/models/h3/dit.h
-@@ -239,6 +239,10 @@ void export_self_contained_nvfp4(const std::filesystem::path& checkpoint, const
+@@ -64,6 +64,7 @@ struct Request {
+   layout::Layout layout_uncond;
+   float cfg_scale = 0.f;
+   std::filesystem::path dwd_adapter;
++  bool check_audio_skip = false;
+ };
+ 
+ struct Result {
+@@ -239,6 +240,10 @@ void export_self_contained_nvfp4(const std::filesystem::path& checkpoint, const
                                   const std::filesystem::path& out_path, cudaStream_t stream,
                                   const W4A4LoadOptions& opts = {});
  
@@ -3650,6 +3828,31 @@ index b5d6e31..407acc9 100644
  namespace detail {
  
  HessianSource HessianSource::open(const std::filesystem::path& dir) {
+diff --git a/native/src/models/h3/dit_sampler.cpp b/native/src/models/h3/dit_sampler.cpp
+index ee4478e..66f3d90 100644
+--- a/native/src/models/h3/dit_sampler.cpp
++++ b/native/src/models/h3/dit_sampler.cpp
+@@ -361,9 +361,9 @@ struct StepCacheRunner {
+     active_floats = cache_audio ? total_floats : video_floats;
+   }
+ 
+-  bool should_skip(const plan::Settings& attention, int step, int steps) const {
++  bool should_skip(const plan::Settings& attention, int step, int steps, bool check_audio_skip) const {
+     return active && plan::should_skip_step(attention, step, steps, last_rel_l1, have_metric, have_prev2,
+-                                            consec_skips, last_audio_rel_l1, cache_audio);
++                                            consec_skips, last_audio_rel_l1, cache_audio && check_audio_skip);
+   }
+ 
+   void run_cached_step(const plan::Settings& attention, StepKind step_kind, const Request& request, Buffers& b,
+@@ -741,7 +741,7 @@ void run_denoise_loop(Model& model, const Request& request, const RenderExtra& e
+ 
+   for (int step = 0; step < steps; ++step) {
+     perf::Range nvtx_step("dit_step");
+-    const bool skip = cache.should_skip(attention, step, steps);
++    const bool skip = cache.should_skip(attention, step, steps, request.check_audio_skip);
+     result.step_ms.push_back(timer.elapsed_ms(stream, [&] { run_one_step(step, skip); }));
+     cache.finish_snapshot();
+     if (model.progress && model.progress->on_step_x0) {
 diff --git a/native/src/models/h3/kernels/video_vae_attn.cu b/native/src/models/h3/kernels/video_vae_attn.cu
 index e17b69f..b212ed6 100644
 --- a/native/src/models/h3/kernels/video_vae_attn.cu
@@ -4733,7 +4936,7 @@ index c9ff11b..c264d29 100644
  
  }
 diff --git a/native/src/plan/make.cpp b/native/src/plan/make.cpp
-index 102022e..42cff82 100644
+index 102022e..ab6b23f 100644
 --- a/native/src/plan/make.cpp
 +++ b/native/src/plan/make.cpp
 @@ -89,7 +89,13 @@ Resources& Resources::operator=(Resources&&) noexcept = default;
@@ -4751,12 +4954,13 @@ index 102022e..42cff82 100644
  }
  
  bool is_dense_step(const Settings& settings, const Position& at) {
-@@ -164,9 +170,18 @@ bool should_skip_step(const Settings& settings, int step, int steps, float last_
+@@ -164,9 +170,19 @@ bool should_skip_step(const Settings& settings, int step, int steps, float last_
      if (settings.step_cache != StepCache::tea && settings.step_cache != StepCache::taylor) return false;
      return last_rel_l1 <= settings.tea_threshold && (!check_audio || last_audio_rel_l1 <= settings.tea_threshold);
    }
 -  if (step < 3 || step >= steps - 1 || consec_skips > 0) return false;
 +  if (step < 3 || step >= steps - 1) return false;
++  if (check_audio && have_metric && last_audio_rel_l1 > settings.tea_threshold) return false;
 +  if (settings.step_cache == StepCache::taylor && settings.taylor_skips >= 3 && steps >= 8) {
 +    if (consec_skips > 1) return false;
 +    return have_prev2 && (step == steps - 5 || step == steps - 3 || step == steps - 2);
@@ -4772,7 +4976,7 @@ index 102022e..42cff82 100644
    return false;
  }
  
-@@ -363,6 +378,12 @@ bool set(Settings& settings, std::string_view key, std::string_view value) {
+@@ -363,6 +379,12 @@ bool set(Settings& settings, std::string_view key, std::string_view value) {
      const float v = number<float>(key, value, value);
      if (!(std::isfinite(v) && v >= -1.f && v <= 2.f)) fail(key, value, "must be finite and in [-1, 2]");
      settings.taylor_alpha = v;

@@ -34,6 +34,7 @@ class ServerConfig:
     checkpoint: str | None = None
     cuda_graph: str = "auto"
     knots: str = KNOTS_8STEP_SHIFT6
+    step_skips: int = DEFAULT_PRESET.taylor_skips
     cuda_cache_path: Path | None = None
     extra_args: tuple[str, ...] = ()
 
@@ -45,6 +46,8 @@ class ServerConfig:
         return self.models_dir / DEFAULT_CHECKPOINTS[part]
 
     def build_command(self) -> list[str]:
+        if not (0 <= self.step_skips <= 3):
+            raise ValueError(f"step_skips must be between 0 and 3, got {self.step_skips}")
         ckpt = self.resolve_checkpoint()
         cmd = [
             str(self.engine_bin),
@@ -62,13 +65,20 @@ class ServerConfig:
             "--spark-warmup", str(DEFAULT_PRESET.spark_warmup),
             "--spark-topk", str(DEFAULT_PRESET.spark_topk),
             "--reblock-reuse-all", DEFAULT_PRESET.reblock_reuse_all,
-            "--step-cache", DEFAULT_PRESET.step_cache,
-            "--taylor-skips", str(DEFAULT_PRESET.taylor_skips),
-            "--step-cache-alpha", str(DEFAULT_PRESET.step_cache_alpha),
+        ]
+        if self.step_skips == 0:
+            cmd.extend(["--step-cache", "off"])
+        else:
+            cmd.extend([
+                "--step-cache", DEFAULT_PRESET.step_cache,
+                "--taylor-skips", str(self.step_skips),
+                "--step-cache-alpha", str(DEFAULT_PRESET.step_cache_alpha),
+            ])
+        cmd.extend([
             "--cuda-graph", self.cuda_graph,
             "--lora", "none",
             "--listen", self.listen,
-        ]
+        ])
         cmd.extend(self.extra_args)
         return cmd
 
@@ -141,6 +151,7 @@ class H3Server:
         crf: int = 18,
         pix_fmt: str = "yuv420p",
         checkpoint: str | None = None,
+        step_skips: int | None = None,
         extra_options: list[str] | None = None,
     ) -> dict[str, Any]:
         if self._client is None:
@@ -156,7 +167,8 @@ class H3Server:
         elif target_ckpt is None and mode in ("broll", "fl2va") and self.config.partition != "fl2va":
             target_ckpt = str(self.config.resolve_checkpoint("fl2va"))
 
-        options = render_options(mode=mode, checkpoint=target_ckpt)
+        resolved_skips = self.config.step_skips if step_skips is None else step_skips
+        options = render_options(mode=mode, checkpoint=target_ckpt, step_skips=resolved_skips)
         if extra_options:
             options.extend(extra_options)
 

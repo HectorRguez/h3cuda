@@ -73,3 +73,24 @@ def test_cli_serve_dry_run_and_info(capsys):
     assert rc_info == 0
     info_out = capsys.readouterr().out
     assert '"spark-warmup=0.25"' in info_out
+
+
+def test_cli_serve_step_skips_zero(capsys):
+    rc = main(["serve", "--dry-run", "--partition", "fl2va", "--step-skips", "0"])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "--step-cache off" in out
+    assert "--taylor-skips" not in out
+
+
+def test_server_render_step_skips_override():
+    srv = H3Server(ServerConfig(models_dir=Path("/models"), partition="fl2va", step_skips=3))
+    mock_resp = MagicMock()
+    mock_resp.json.return_value = {"status": "ok"}
+    srv._client = MagicMock()
+    srv._client.post.return_value = mock_resp
+
+    srv.render(prompt="test prompt", out=Path("/outputs/noskip.mp4"), seconds=10.0, step_skips=0)
+    payload = srv._client.post.call_args.kwargs["json"]
+    assert "step-cache=off" in payload["options"]
+    assert all(not opt.startswith("taylor-skips=") for opt in payload["options"])

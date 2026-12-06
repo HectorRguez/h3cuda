@@ -51,7 +51,15 @@ We benchmarked unmodified [sfumato-ai/tela](https://github.com/sfumato-ai/tela) 
 Two minimal changes remove the first bottleneck while keeping **stock `tela`'s exact 2 full-attention warmup steps**, **20% sparse attention budget**, **8-bit weights**, **8-step LightX2V v1.1 schedule**, and **full 36-layer video decoder** completely untouched across every task:
 
 - **Pre-folded weights and on-GPU routing reuse:** Because `96 GB` of GPU memory removes memory pressure, all weights, decoders, and sparse routing tables stay permanently resident on the GPU. We merge the 8-step LoRA into the weights ahead of time (removing per-step adapter overhead and speeding up boot), keep Steps 0 and 1 at 100% full attention to lock scene composition and sharp detail, compute the 20% sparse routing layout once on Step 2, and reuse it directly from GPU memory on Steps 4 and 7.
-- **Skipping redundant middle steps:** Once global layout is locked after the first three steps, we reuse prior predictions for 3 middle steps (Steps 3, 5, and 6) instead of running the full 50-layer network — cutting full passes from 8 to 5 while always running the dense warmup (Steps 0–1), routing anchor (Step 2), mid-trajectory anchor (Step 4), and final refinement pass (Step 7).
+- **Skipping redundant middle steps (configurable):** Once global layout is locked after the first three steps, we reuse prior predictions for 3 middle steps (Steps 3, 5, and 6) instead of running the full 50-layer network — cutting full passes from 8 to 5 while always running the dense warmup (Steps 0–1), routing anchor (Step 2), mid-trajectory anchor (Step 4), and final refinement pass (Step 7). When generating native audio (`T2VA`), skips are additionally gated on audio stability. Step skipping is fully configurable via `--step-skips 0|2|3` (or per request in Python):
+
+| Mode (`--step-skips`) | Skipped steps | 10 s `T2V` time / cost | 10 s `T2V` vs `8/8` | 10 s `Ref2VA` time / cost | 10 s `Ref2VA` vs `8/8` |
+|---|---|---:|---:|---:|---:|
+| **`8/8` (`0` — zero skips)** | None | 79.5 s · $0.078 | reference | 88.5 s · $0.086 | reference |
+| **`6/8` (`2` — non-consecutive)** | Steps 4, 6 | 65.8 s · $0.064 | 39.9 dB · SSIM 0.980 | 72.8 s · $0.071 | 44.3 dB · SSIM 0.987 |
+| **`5/8` (`3` — default)** | Steps 3, 5, 6 | 58.3 s · $0.057 | 36.0 dB · SSIM 0.966 | 64.0 s · $0.063 | 32.1 dB · SSIM 0.934 |
+
+<sub>All three modes run on the identical `v4` Blackwell engine, 36-layer Video VAE, prompts, and seed (`42`) at `$3.52/hr` (`2c/4G`). Even at **zero step skipping (`8/8`)**, our Blackwell engine is still `8.5–10.4 s` faster than stock `tela` and roughly `2×` cheaper than B200 (`$0.160`). On `Ref2VA`, forced 48 kHz audio is bit-exact (`corr = 1.0000`) across all modes; `--step-skips 2` removes the subtle head-motion timing shift of consecutive skipping (`44.3 dB` vs `8/8`).</sub>
 
 ## 4. Blackwell Kernel Optimizations
 
@@ -67,11 +75,12 @@ Hardware profiling on RTX PRO 6000 showed that the remaining bottlenecks were me
 
 <sub>Figure 3: Measured GPU kernel breakdown on RTX PRO 6000 for a 10 s `1344×768` `T2V` clip (identical 36-layer Video VAE). Interactive trace archived in [rtx6000_flamegraph_evolution.html](assets/flamegraphs/rtx6000_flamegraph_evolution.html).</sub>
 
-Four targeted changes eliminate those bottlenecks without changing visual quality:
+Five targeted changes eliminate those bottlenecks without changing visual quality:
 
 - **Faster Blackwell attention (`−5.24 s`):** Uses Blackwell's hardware bulk-copy engine and overlaps softmax math with matrix multiplies across both full and sparse attention.
 - **Fused activations and cache-friendly tiling:** Fuses feed-forward activations with 8-bit quantization in registers and sizes chunks to stay hot inside the GPU's `128 MB` L2 cache, cutting memory traffic.
 - **Full GPU graph replay & resident video decoder:** Keeps routing tables and 36-layer video decoder weights resident on the GPU so every sparse denoising step and the video decoder replay as pre-recorded GPU graphs with zero per-clip weight reloads.
+- **Instant `fl2va ↔ ref2va` hot-swap (`< 1 ms`):** On `96 GB` GPUs, both 8-bit models (`21 GB` each), the 32B text encoder, 36-layer video decoder, and per-model GPU graphs stay resident in **`48.3 GB / 96 GB`** of GPU memory simultaneously — switching between `T2V`/`I2V` and `Ref2VA` on a single server takes `< 1 ms` (`0.02–0.16 ms` measured) instead of reloading from disk.
 - **Live MP4 encoding & native Blackwell binaries:** Streams decoded frames directly into FFmpeg while the GPU decodes the next batch (removing `~1.8 s` of post-decode wait), and pre-compiles native Blackwell binaries with a persistent shader cache to eliminate the `+10–11 s` first-clip compilation stall.
 
 Together, these changes remove **`5.67 s`** of pure GPU compute plus **`~1.8 s`** of encoding wait from every 10 s clip, bring cold boot down to `6.9 s`, and outperform NVIDIA B200 (`vLLM-Omni`) across all three tasks.
@@ -100,7 +109,7 @@ docker run --rm --gpus all -v "$(pwd)/models:/models" -v "$(pwd)/cache:/cache" \
   ghcr.io/hectorrguez/minimax-h3-blackwell:sm120 \
   prepare-weights --models-dir /models --bake-int8
 
-# 2. Launch the HTTP server (serves T2V, I2V/FL2VA, and Ref2VA with the full 36-layer Video VAE)
+# 2. Launch the HTTP server (serves T2V, I2V/FL2VA, and Ref2VA with <1 ms model hot-swap; pass --step-skips 0 for full 8/8 steps)
 docker run --rm --gpus all -p 8765:8765 \
   -v "$(pwd)/models:/models" -v "$(pwd)/cache:/cache" -v "$(pwd)/outputs:/outputs" \
   ghcr.io/hectorrguez/minimax-h3-blackwell:sm120 \
@@ -152,6 +161,15 @@ Side-by-side outputs (`1344×768`, 24 fps, identical prompts, reference inputs, 
 |---|---|
 | ![B200 10s English Ref2VA preview](assets/samples/presenter_en_b200_preview.webp?v=4) | ![RTX PRO 6000 10s English Ref2VA preview](assets/samples/presenter_en_rtx6000_preview.webp?v=5) |
 | [Full 1344×768 MP4 + English audio (7.4 MB)](assets/samples/presenter_en_10s_b200_vllm_omni.mp4) | [Full 1344×768 MP4 + 48 kHz English audio (2.5 MB)](assets/samples/presenter_en_10s_rtx6000_int8.mp4) |
+
+### Zero-Skip (`8/8`) vs Default (`5/8`) on RTX PRO 6000
+
+Same prompts, seed (`42`), and 36-layer Video VAE with `--step-skips 0` (all 8 steps evaluated) versus the default `--step-skips 3`:
+
+| 10 s `T2V` · `8/8` Zero-Skip (`79.5 s`) | 10 s `Ref2VA` · `8/8` Zero-Skip (`88.5 s`) |
+|---|---|
+| ![RTX PRO 6000 10s Kyoto 8/8 zero-skip preview](assets/samples/kyoto_rtx6000_noskip_preview.webp?v=1) | ![RTX PRO 6000 10s English Ref2VA 8/8 zero-skip preview](assets/samples/presenter_en_rtx6000_noskip_preview.webp?v=1) |
+| [Full 1344×768 MP4 · 8/8 Zero-Skip (5.1 MB)](assets/samples/kyoto_10s_rtx6000_noskip_8of8.mp4) | [Full 1344×768 MP4 · 8/8 Zero-Skip + 48 kHz audio (2.3 MB)](assets/samples/presenter_en_10s_rtx6000_noskip_8of8.mp4) |
 
 Figure 4 shows native 100%-zoom `280×280` pixel crops taken directly from the three sample outputs above comparing B200 `vLLM-Omni` against RTX PRO 6000 `minimax-h3-blackwell` on the identical full 36-layer Video VAE.
 

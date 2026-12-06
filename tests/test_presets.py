@@ -32,3 +32,14 @@ def test_render_options_variants():
     assert pres[0] == "checkpoint=/models/ref2va.safetensors"
     assert "step-cache=taylor" in pres
     assert "spark-warmup=0.25" in pres
+
+    noskip = render_options("broll", step_skips=0)
+    assert "step-cache=off" in noskip
+    assert all(not opt.startswith("taylor-skips=") for opt in noskip)
+
+    skip2 = render_options("broll", step_skips=2)
+    assert "step-cache=taylor" in skip2
+    assert "taylor-skips=2" in skip2
+
+    with pytest.raises(ValueError):
+        render_options("broll", step_skips=4)

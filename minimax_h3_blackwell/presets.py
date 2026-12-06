@@ -50,10 +50,15 @@ class RenderPreset:
         mode: RenderMode = "broll",
         *,
         checkpoint: str | None = None,
+        step_skips: int | None = None,
     ) -> list[str]:
         """Build per-request `options` list for POST /render."""
         if mode not in ("broll", "fl2va", "presenter"):
             raise ValueError(f"Unsupported render mode: {mode!r}")
+
+        skips = self.taylor_skips if step_skips is None else step_skips
+        if not (0 <= skips <= 3):
+            raise ValueError(f"step_skips must be between 0 and 3, got {skips}")
 
         opts: list[str] = []
         if checkpoint:
@@ -64,10 +69,15 @@ class RenderPreset:
             f"spark-warmup={self.spark_warmup}",
             f"spark-topk={self.spark_topk}",
             f"reblock-reuse-all={self.reblock_reuse_all}",
-            f"step-cache={self.step_cache}",
-            f"taylor-skips={self.taylor_skips}",
-            f"step-cache-alpha={self.step_cache_alpha}",
         ])
+        if skips == 0:
+            opts.append("step-cache=off")
+        else:
+            opts.extend([
+                f"step-cache={self.step_cache}",
+                f"taylor-skips={skips}",
+                f"step-cache-alpha={self.step_cache_alpha}",
+            ])
         return opts
 
 
@@ -78,6 +88,7 @@ def render_options(
     mode: RenderMode = "broll",
     *,
     checkpoint: str | None = None,
+    step_skips: int | None = None,
 ) -> list[str]:
     """Return the default inference options for a render mode."""
-    return DEFAULT_PRESET.request_options(mode=mode, checkpoint=checkpoint)
+    return DEFAULT_PRESET.request_options(mode=mode, checkpoint=checkpoint, step_skips=step_skips)

@@ -21,6 +21,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         listen=args.listen,
         checkpoint=args.checkpoint,
         cuda_graph=args.cuda_graph,
+        step_skips=args.step_skips,
     )
     cmd = cfg.build_command()
     if args.dry_run:
@@ -41,6 +42,7 @@ def _cmd_render(args: argparse.Namespace) -> int:
         engine_bin=Path(args.engine_bin),
         partition="ref2va" if args.mode == "presenter" else "fl2va",
         listen=args.listen,
+        step_skips=args.step_skips,
     )
     refs = [p for p in (args.ref_image, args.ref_audio) if p]
 
@@ -55,6 +57,7 @@ def _cmd_render(args: argparse.Namespace) -> int:
             seed=args.seed,
             first_frame=args.first_frame,
             refs=refs or None,
+            step_skips=args.step_skips,
         )
     print(json.dumps(res, indent=2))
     return 0
@@ -102,6 +105,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_srv.add_argument("--listen", default="0.0.0.0:8765")
     p_srv.add_argument("--checkpoint", default=None)
     p_srv.add_argument("--cuda-graph", default="auto")
+    p_srv.add_argument(
+        "--step-skips",
+        type=int,
+        choices=(0, 1, 2, 3),
+        default=3,
+        help="Middle denoising steps to skip (0 = full 8/8, 2 = 6/8 zero-consecutive, 3 = 5/8 default)",
+    )
     p_srv.add_argument("--dry-run", action="store_true", help="Print resolved command and exit")
     p_srv.set_defaults(func=_cmd_serve)
 
@@ -118,6 +128,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_ren.add_argument("--first-frame", default=None)
     p_ren.add_argument("--ref-image", default=None)
     p_ren.add_argument("--ref-audio", default=None)
+    p_ren.add_argument(
+        "--step-skips",
+        type=int,
+        choices=(0, 1, 2, 3),
+        default=3,
+        help="Middle denoising steps to skip (0 = full 8/8, 2 = 6/8 zero-consecutive, 3 = 5/8 default)",
+    )
     p_ren.add_argument("--listen", default="127.0.0.1:8765")
     p_ren.set_defaults(func=_cmd_render)
 
