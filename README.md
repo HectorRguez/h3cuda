@@ -1,10 +1,10 @@
 # minimax-h3-blackwell
 
-Serving MiniMax-H3 on `vLLM-Omni` needs an NVIDIA B200 (`150 GiB` VRAM, `20+ GB` PyTorch image) and takes **140 s** to cold-boot.
+Serving MiniMax-H3 on `vLLM-Omni` requires an NVIDIA B200 (`150 GB` GPU memory, `20+ GB` PyTorch image) and takes **140 s** to cold-boot.
 
-Bare-metal C++20/CUDA inference via [sfumato-ai/tela](https://github.com/sfumato-ai/tela) eliminates the Python ML stack and boots in seconds, enabling aggressive scale-down serving. Because upstream `tela` is designed to fit MiniMax-H3 onto memory-constrained consumer GPUs, its defaults stay memory-conservative even on a **`96 GB` RTX PRO 6000 Blackwell** — where we are not memory-limited at all — leaving warm throughput behind B200.
+Native C++/CUDA inference via [sfumato-ai/tela](https://github.com/sfumato-ai/tela) removes the Python ML stack and boots in seconds, making scale-to-zero serving practical. Because upstream `tela` is tuned to fit MiniMax-H3 onto smaller consumer GPUs, its defaults stay memory-conservative even on a **`96 GB` RTX PRO 6000 Blackwell** — where memory is not a bottleneck — leaving warm throughput behind B200.
 
-The goal of this project is B200-class warm throughput with fast cold boots at less than half the cost, targeting an **RTX PRO 6000 Blackwell** across **every MiniMax-H3 task** without compromising visual fidelity.
+This project unlocks the full `96 GB` GPU to deliver **faster-than-B200 warm throughput** and **`6.9 s` cold boots** at **under half the cost**, across **every MiniMax-H3 task** without compromising visual quality.
 
 <p>
   <picture>
@@ -27,47 +27,54 @@ The goal of this project is B200-class warm throughput with fast cold boots at l
 
 ## 1. Architecture
 
-MiniMax-H3 models joint video and audio generation through a single unified pipeline across Text-to-Video (`T2V`), First-Frame-to-Video (`I2V`/`FL2VA`), and Reference-to-Video lip-sync (`Ref2VA`). As illustrated in Figure 2, prompts are encoded once by a 32B Qwen3-VL backbone at layer 50 and projected by a Token Refiner, while reference frames and audio guides pass through the video and audio VAE encoders. A 50-block, 33B joint Omni DiT then denoises concatenated video and audio latents over an 8-step schedule before decoding through the full 36-layer Video VAE and an Audio VAE with BigVGAN.
+MiniMax-H3 handles joint video and audio generation in a single pipeline across Text-to-Video (`T2V`), First-Frame-to-Video (`I2V`/`FL2VA`), and Reference-to-Video lip-sync (`Ref2VA`). As shown in Figure 2, prompts are encoded once by Qwen3-VL 32B, while reference images and audio guides pass through the video and audio encoders. A 33B joint video-audio transformer then runs an 8-step denoising loop before the full 36-layer video decoder and audio decoder reconstruct the final MP4.
 
 <p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.svg?v=8" />
     <source media="(prefers-color-scheme: light)" srcset="assets/architecture-light.svg?v=8" />
-    <img alt="Figure 2: MiniMax-H3 Omni pipeline mapped to CPU and RTX Blackwell GPU." src="assets/architecture-light.svg?v=8" width="100%" />
+    <img alt="Figure 2: MiniMax-H3 pipeline mapped to CPU and RTX PRO 6000 Blackwell GPU." src="assets/architecture-light.svg?v=8" width="100%" />
   </picture>
 </p>
 
-<sub>Figure 2: End-to-end execution across host CPU and RTX Blackwell (`sm_120a`) GPU.</sub>
+<sub>Figure 2: End-to-end execution across host CPU and RTX PRO 6000 Blackwell GPU.</sub>
 
 ## 2. Why Stock `tela` Trails B200
 
-We benchmarked unmodified [sfumato-ai/tela](https://github.com/sfumato-ai/tela) on both an L40S (`48 GB`) and an RTX PRO 6000 (`96 GB`) using its recommended fast configuration (default Spark attention at 20% top-k with 2 dense warmup steps, 8-step LightX2V v1.1 LoRA, full 36-layer Video VAE, standard build). Running stock `tela` on a cheaper L40S takes `157.2 s` warm (`174.8 s` on `Ref2VA`) — slower and more expensive per clip than an RTX PRO 6000. Moving to an RTX PRO 6000 cuts warm latency to `88.0 s` (`98.9 s` on `Ref2VA`) and cold boot to `16.6 s` (vs. `140.2 s` on B200 `vLLM-Omni`), but still trails B200's `65.7 s` (`68.8 s`) for two reasons:
+We benchmarked unmodified [sfumato-ai/tela](https://github.com/sfumato-ai/tela) on both an L40S (`48 GB`) and an RTX PRO 6000 (`96 GB`) using its recommended fast preset (2 full-attention warmup steps followed by 20% sparse attention, 8-step LightX2V v1.1 LoRA, full 36-layer video decoder). On an L40S, stock `tela` takes `157.2 s` warm (`174.8 s` on `Ref2VA`) — slower and more expensive per clip than an RTX PRO 6000. Moving to an RTX PRO 6000 cuts warm latency to `88.0 s` (`98.9 s` on `Ref2VA`) and cold boot to `16.6 s` (vs. `140.2 s` on B200 `vLLM-Omni`), yet still trails B200's `65.7 s` (`68.8 s`) for two reasons:
 
-- **Memory-conservative staging and redundant work:** Engineered for smaller GPUs, stock `tela` stages sparse attention routing tables through host memory over PCIe, disables CUDA Graphs at 10 s token counts, and evaluates all 8 DiT steps (2 dense warmup steps + 6 sparse steps at 20% top-k) — even though `96 GB` of VRAM easily holds the entire 8-bit DiT (`21 GB`), 32B Qwen3-VL encoder, full 36-layer Video VAE, and attention caches resident simultaneously with zero offloading.
-- **Unfused kernels and cold-start JIT:** Runtime LoRA math, unfused intermediate memory writes, and virtual PTX compilation add extra GPU overhead on every step plus a `+10 s` JIT stall on the first cold job.
+- **Memory-conservative defaults and redundant work:** Engineered for smaller consumer GPUs, stock `tela` shuttles sparse-attention routing tables through system RAM, disables GPU graph replay on 10 s clips, and evaluates all 8 denoising steps — even though `96 GB` of GPU memory easily holds the 8-bit model (`21 GB`), 32B text encoder, full 36-layer video decoder, and attention caches on the GPU at the same time with zero offloading.
+- **Extra memory traffic and cold-start compilation:** Applying the 8-step LoRA on the fly, writing intermediate tensors out to GPU memory between ops, and compiling GPU kernels on the first request add overhead to every step plus a `+10 s` stall on the first clip.
 
 ## 3. Schedule and Attention
 
-Two minimal schedule changes address the first bottleneck while keeping **stock `tela`'s exact 2 full dense warmup steps (`spark-warmup=0.25`)**, **stock 20% Spark top-k (`spark-topk=0.20`)**, **8-bit (`INT8`) weights**, **8-step LightX2V v1.1 schedule**, and **full untiled 36-layer Video VAE** completely untouched across every task:
+Two minimal changes remove the first bottleneck while keeping **stock `tela`'s exact 2 full-attention warmup steps**, **20% sparse attention budget**, **8-bit weights**, **8-step LightX2V v1.1 schedule**, and **full 36-layer video decoder** completely untouched across every task:
 
-- **Offline LoRA folding and VRAM-resident Spark reuse:** Because `96 GB` VRAM removes memory pressure, we keep all weights, codecs, and sparse routing tables permanently resident on GPU with zero PCIe staging or eviction. We merge the 8-step LoRA into the weights ahead of time (eliminating runtime adapter math and speeding up cold boot), keep Steps 0 and 1 100% dense to lock scene composition and sharp detail, compute the 20% sparse routing table once on Step 2, and reuse it directly from VRAM across Steps 4 and 7 inside CUDA Graphs.
-- **Skipping redundant denoising steps:** Once global layout is locked after the two dense steps, we estimate 3 middle steps (Steps 3, 5, and 6) from prior velocities instead of running the full DiT — reducing full evaluations from 8 to 5 while staying at `31.3–33.3 dB` PSNR against full 8-step inference.
+- **Pre-folded weights and on-GPU routing reuse:** Because `96 GB` of GPU memory removes memory pressure, all weights, decoders, and sparse routing tables stay permanently resident on the GPU. We merge the 8-step LoRA into the weights ahead of time (removing per-step adapter overhead and speeding up boot), keep Steps 0 and 1 at 100% full attention to lock scene composition and sharp detail, compute the 20% sparse routing layout once on Step 2, and reuse it directly from GPU memory on Steps 4 and 7.
+- **Skipping redundant middle steps:** Once global layout is locked after the first three steps, we reuse prior predictions for 3 middle steps (Steps 3, 5, and 6) instead of running the full 50-layer network — cutting full passes from 8 to 5 while always running the dense warmup (Steps 0–1), routing anchor (Step 2), mid-trajectory anchor (Step 4), and final refinement pass (Step 7).
 
 ## 4. Blackwell Kernel Optimizations
 
-Hardware CUPTI traces on RTX PRO 6000 (`sm_120a`) showed that the remaining bottlenecks were `cp.async` global-to-shared memory loads and softmax/MMA stalls in dense and Spark attention, intermediate activation writes, partial CUDA Graph capture on Step 2, per-clip Video VAE weight uploads, and sequential post-decode H.264 encoding. Figure 3 compares the GPU kernel breakdown for a 10 s `T2V` clip before and after our kernel patch (`cpp/optimize.patch`) on the identical 36-layer Video VAE.
+Hardware profiling on RTX PRO 6000 showed that the remaining bottlenecks were memory-transfer and softmax stalls in attention, redundant intermediate writes, partial GPU graph capture, per-clip video decoder reloads, and waiting for H.264 encoding after decode finished. Figure 3 compares the GPU time breakdown for a 10 s `T2V` clip before and after our patch (`cpp/optimize.patch`) on the identical 36-layer video decoder.
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/flamegraph-compare-dark.svg?v=6" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/flamegraph-compare-light.svg?v=6" />
-    <img alt="Figure 3: Proportional CUPTI hardware GPU flame graph on RTX PRO 6000 Blackwell for 10s T2V with the full 36-layer Video VAE." src="assets/flamegraph-compare-light.svg?v=6" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/flamegraph-compare-dark.svg?v=7" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/flamegraph-compare-light.svg?v=7" />
+    <img alt="Figure 3: Proportional GPU time breakdown on RTX PRO 6000 Blackwell for 10s T2V with the full 36-layer Video VAE." src="assets/flamegraph-compare-light.svg?v=7" width="100%" />
   </picture>
 </p>
 
-<sub>Figure 3: Hardware CUPTI GPU kernel breakdown on RTX PRO 6000 for a 10 s `1344×768` `T2V` clip (identical 36-layer Video VAE). Interactive trace archived in [rtx6000_flamegraph_evolution.html](assets/flamegraphs/rtx6000_flamegraph_evolution.html).</sub>
+<sub>Figure 3: Measured GPU kernel breakdown on RTX PRO 6000 for a 10 s `1344×768` `T2V` clip (identical 36-layer Video VAE). Interactive trace archived in [rtx6000_flamegraph_evolution.html](assets/flamegraphs/rtx6000_flamegraph_evolution.html).</sub>
 
-To remove these bottlenecks without changing output quality, we replace `cp.async` with hardware-swizzled **2D TMA (`mbarrier`)** loads plus double-buffered QK `ldmatrix` and interleaved `ex2`/FP8-PV pipelines across both dense and Spark attention (`−5.24 s` on attention alone), fuse SwiGLU activation with INT8 tile quantization in registers (using `DualSwiGLU128` on the Video VAE and L2-resident `DualSwiGLU256` on the DiT), move quantization rotations into warp shuffles, keep sparse routing tables and the 36-layer Video VAE weights resident in VRAM so **every sparse DiT step (including Step 2 `spark_reblock`) and the 36-layer ViT decoder replay inside CUDA Graphs**, overlap H.264 encoding with frame decode via a concurrent streaming FFmpeg pipe (`io_out ≈ 0 ms`), and compile native `120a-real` binaries without virtual PTX while persisting the CUDA cache. Together, these changes shave **`5.67 s`** of pure GPU kernel time plus **`~1.8 s`** of post-decode encoding latency off every 10 s clip and eliminate the `+10–11 s` first-job JIT stall, bringing cold boot to `6.9 s` and outperforming NVIDIA B200 (`vLLM-Omni`) across all three tasks.
+Four targeted changes eliminate those bottlenecks without changing visual quality:
+
+- **Faster Blackwell attention (`−5.24 s`):** Uses Blackwell's hardware bulk-copy engine and overlaps softmax math with matrix multiplies across both full and sparse attention.
+- **Fused activations and cache-friendly tiling:** Fuses feed-forward activations with 8-bit quantization in registers and sizes chunks to stay hot inside the GPU's `128 MB` L2 cache, cutting memory traffic.
+- **Full GPU graph replay & resident video decoder:** Keeps routing tables and 36-layer video decoder weights resident on the GPU so every sparse denoising step and the video decoder replay as pre-recorded GPU graphs with zero per-clip weight reloads.
+- **Live MP4 encoding & native Blackwell binaries:** Streams decoded frames directly into FFmpeg while the GPU decodes the next batch (removing `~1.8 s` of post-decode wait), and pre-compiles native Blackwell binaries with a persistent shader cache to eliminate the `+10–11 s` first-clip compilation stall.
+
+Together, these changes remove **`5.67 s`** of pure GPU compute plus **`~1.8 s`** of encoding wait from every 10 s clip, bring cold boot down to `6.9 s`, and outperform NVIDIA B200 (`vLLM-Omni`) across all three tasks.
 
 ## 5. Cost Comparison
 
@@ -85,10 +92,10 @@ To remove these bottlenecks without changing output quality, we replace `cp.asyn
 
 ## Quickstart
 
-Pull the prebuilt Blackwell `sm_120a` image from GHCR and mount a persistent `/models` volume:
+Pull the prebuilt Blackwell image from GHCR and mount a persistent `/models` volume:
 
 ```bash
-# 1. Download base INT8 + Qwen3-VL + VAEs and pre-fold 8-step v1.1 LoRAs onto /models
+# 1. Download 8-bit weights + Qwen3-VL + decoders and pre-fold the 8-step v1.1 LoRAs onto /models
 docker run --rm --gpus all -v "$(pwd)/models:/models" -v "$(pwd)/cache:/cache" \
   ghcr.io/hectorrguez/minimax-h3-blackwell:sm120 \
   prepare-weights --models-dir /models --bake-int8

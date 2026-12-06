@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 276" width="896" height="276" role="img" aria-label="Proportional RTX PRO 6000 Blackwell CUPTI GPU flame graph comparing 10s T2V before and after Blackwell kernel optimizations using the identical 36-layer Video VAE.">
   <title>Measured CUPTI GPU flame graph on NVIDIA RTX PRO 6000 Blackwell for 10s T2V (36L Video VAE)</title>
   <style>text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; } .mono { font-family: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace; }</style>
-  <text x="0" y="13" font-size="10.5" font-weight="600" fill="#9198a1">CUPTI HARDWARE GPU FLAME GRAPH ON RTX PRO 6000 BLACKWELL (0 s → 65 s, 10s 1344×768 T2V, 36L VAE)</text>
+  <text x="0" y="13" font-size="10.5" font-weight="600" fill="#9198a1">MEASURED GPU KERNEL BREAKDOWN ON RTX PRO 6000 BLACKWELL (0 s → 65 s, 10 s 1344×768 T2V, 36L VAE)</text>
   <line x1="0.0" y1="22" x2="0.0" y2="246" stroke="#30363d" stroke-width="0.9" stroke-dasharray="2,3" />
   <text x="0.0" y="264" text-anchor="start" class="mono" font-size="10" fill="#9198a1">0 s</text>
   <line x1="206.8" y1="22" x2="206.8" y2="246" stroke="#30363d" stroke-width="0.9" stroke-dasharray="2,3" />
@@ -14,9 +14,9 @@
   <text x="827.1" y="264" text-anchor="middle" class="mono" font-size="10" fill="#9198a1">60 s</text>
   <line x1="896.0" y1="22" x2="896.0" y2="246" stroke="#30363d" stroke-width="0.9" stroke-dasharray="2,3" />
   <text x="896.0" y="264" text-anchor="end" class="mono" font-size="10" fill="#9198a1">65 s</text>
-  <text x="0" y="42" font-size="12" font-weight="700" fill="#e6edf3">1 · Pre-Fusion sm_120 (36L Video VAE)</text>
+  <text x="0" y="42" font-size="12" font-weight="700" fill="#e6edf3">1 · Before Blackwell Kernel Patch (36L Video VAE)</text>
   <rect x="0.0" y="50" width="879.3" height="22" rx="3" fill="#484f58" />
-  <text x="5.0" y="64.5" font-size="10" font-weight="600" fill="#ffffff">T2V 10s · Pre-Fusion sm_120 (36L VAE) — 63.79 s GPU</text>
+  <text x="5.0" y="64.5" font-size="10" font-weight="600" fill="#ffffff">Before patch (36L VAE) — 63.79 s GPU</text>
   <rect x="0.0" y="74" width="502.5" height="22" rx="3" fill="#da6060" />
   <text x="5.0" y="88.5" font-size="10" font-weight="600" fill="#ffffff">DiT Attention (36.56 s)</text>
   <rect x="504.0" y="74" width="250.1" height="22" rx="3" fill="#4c9aff" />
@@ -38,9 +38,9 @@
   <rect x="773.3" y="98" width="23.9" height="22" rx="3" fill="#7b52c7" />
   <rect x="798.7" y="98" width="80.6" height="22" rx="3" fill="#3fb984" />
   <text x="803.7" y="112.5" font-size="10" font-weight="600" fill="#ffffff">VAE 5.85 s</text>
-  <text x="0" y="158" font-size="12" font-weight="700" fill="#e6edf3">2 · Final sm_120a (2D TMA Attn + Tile-INT8 SwiGLU + Full CUDA Graphs + 36L VAE)</text>
+  <text x="0" y="158" font-size="12" font-weight="700" fill="#e6edf3">2 · After Blackwell Kernel Patch (Blackwell Attention + Fused SwiGLU + Full GPU Graphs + 36L VAE)</text>
   <rect x="0.0" y="166" width="801.2" height="22" rx="3" fill="#3fb984" />
-  <text x="5.0" y="180.5" font-size="10" font-weight="600" fill="#ffffff">T2V 10s · Final sm_120a 2D TMA + 0-PTX (36L VAE) — 58.12 s GPU (−5.67 s)</text>
+  <text x="5.0" y="180.5" font-size="10" font-weight="600" fill="#ffffff">After patch (36L VAE) — 58.12 s GPU (−5.67 s)</text>
   <rect x="0.0" y="190" width="430.2" height="22" rx="3" fill="#da6060" />
   <text x="5.0" y="204.5" font-size="10" font-weight="600" fill="#ffffff">DiT Attention (31.32 s · −5.24 s)</text>
   <rect x="431.7" y="190" width="248.4" height="22" rx="3" fill="#4c9aff" />
