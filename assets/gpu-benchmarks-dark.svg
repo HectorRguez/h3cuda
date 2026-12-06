@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 270" width="896" height="270" role="img" aria-label="10s 1344x768 MiniMax-H3 Ref2VA warm and cold time-to-clip comparing B200 vLLM-Omni, L40S tela, RTX PRO 6000 tela, and standalone RTX PRO 6000 minimax-h3-blackwell (full 36L Video VAE).">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 322" width="896" height="322" role="img" aria-label="10s 1344x768 MiniMax-H3 Ref2VA warm and cold time-to-clip comparing B200 vLLM-Omni, L40S tela, RTX PRO 6000 tela (8/8 and 7/8 Taylor), and standalone RTX PRO 6000 minimax-h3-blackwell.">
   <title>10s 1344x768 MiniMax-H3 warm and cold time-to-clip</title>
   <defs><linearGradient id="h3-peak-dark" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#3fb950" /><stop offset="78%" stop-color="#2ea043" /><stop offset="100%" stop-color="#d29922" /></linearGradient><pattern id="h3-cold-pat-dark" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="transparent" /><rect width="2.2" height="6" fill="#0d1117" fill-opacity="0.35" /></pattern></defs>
   <style>text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; } .mono { font-family: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace; }</style>
@@ -15,7 +15,7 @@
   <rect x="310" y="55" width="482.2" height="11" rx="5.5" fill="#b62324" />
   <rect x="310" y="55" width="482.2" height="11" rx="5.5" fill="url(#h3-cold-pat-dark)" />
   <text x="896" y="65" text-anchor="end" class="mono" font-size="11" font-weight="500" fill="#8b949e">209.0 s</text>
-  <text x="0" y="107" font-size="12.5" font-weight="700" fill="#e6edf3">L40S · tela</text>
+  <text x="0" y="107" font-size="12.5" font-weight="700" fill="#e6edf3">L40S · tela (8/8)</text>
   <text x="302" y="97" text-anchor="end" font-size="9.5" font-weight="600" fill="#e6edf3">Warm</text>
   <rect x="310" y="88" width="496" height="11" rx="5.5" fill="#21262d" />
   <rect x="310" y="88" width="403.3" height="11" rx="5.5" fill="#d29922" />
@@ -25,7 +25,7 @@
   <rect x="310" y="107" width="472.2" height="11" rx="5.5" fill="#9e6a03" />
   <rect x="310" y="107" width="472.2" height="11" rx="5.5" fill="url(#h3-cold-pat-dark)" />
   <text x="896" y="117" text-anchor="end" class="mono" font-size="11" font-weight="500" fill="#8b949e">204.7 s</text>
-  <text x="0" y="159" font-size="12.5" font-weight="700" fill="#e6edf3">RTX PRO 6000 · tela</text>
+  <text x="0" y="159" font-size="12.5" font-weight="700" fill="#e6edf3">RTX PRO 6000 · tela (8/8 default)</text>
   <text x="302" y="149" text-anchor="end" font-size="9.5" font-weight="600" fill="#e6edf3">Warm</text>
   <rect x="310" y="140" width="496" height="11" rx="5.5" fill="#21262d" />
   <rect x="310" y="140" width="228.2" height="11" rx="5.5" fill="#db6d28" />
@@ -35,19 +35,29 @@
   <rect x="310" y="159" width="286.1" height="11" rx="5.5" fill="#9a4814" />
   <rect x="310" y="159" width="286.1" height="11" rx="5.5" fill="url(#h3-cold-pat-dark)" />
   <text x="896" y="169" text-anchor="end" class="mono" font-size="11" font-weight="500" fill="#8b949e">124.0 s</text>
-  <text x="0" y="211" font-size="12.5" font-weight="700" fill="#e6edf3">RTX PRO 6000 · minimax-h3-blackwell</text>
+  <text x="0" y="211" font-size="12.5" font-weight="700" fill="#e6edf3">RTX PRO 6000 · tela (7/8 Taylor)</text>
   <text x="302" y="201" text-anchor="end" font-size="9.5" font-weight="600" fill="#e6edf3">Warm</text>
   <rect x="310" y="192" width="496" height="11" rx="5.5" fill="#21262d" />
-  <rect x="310" y="192" width="155.5" height="11" rx="5.5" fill="url(#h3-peak-dark)" />
-  <text x="896" y="202" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#3fb950">67.4 s</text>
+  <rect x="310" y="192" width="208.1" height="11" rx="5.5" fill="#e3b341" />
+  <text x="896" y="202" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#e6edf3">90.2 s</text>
   <text x="302" y="220" text-anchor="end" font-size="9.5" font-weight="500" fill="#8b949e">Cold</text>
   <rect x="310" y="211" width="496" height="11" rx="5.5" fill="#21262d" />
-  <rect x="310" y="211" width="226.1" height="11" rx="5.5" fill="#238636" />
-  <rect x="310" y="211" width="226.1" height="11" rx="5.5" fill="url(#h3-cold-pat-dark)" />
-  <text x="896" y="221" text-anchor="end" class="mono" font-size="11" font-weight="500" fill="#8b949e">98.0 s</text>
-  <rect x="310" y="248" width="14" height="9" rx="4.5" fill="#3fb950" />
-  <text x="329" y="256" font-size="10.5" fill="#8b949e">Warm steady-state 10 s clip</text>
-  <rect x="492" y="248" width="14" height="9" rx="4.5" fill="#238636" />
-  <rect x="492" y="248" width="14" height="9" rx="4.5" fill="url(#h3-cold-pat-dark)" />
-  <text x="511" y="256" font-size="10.5" fill="#8b949e">Cold start (boot + first 10 s clip)</text>
+  <rect x="310" y="211" width="265.1" height="11" rx="5.5" fill="#9e6a03" />
+  <rect x="310" y="211" width="265.1" height="11" rx="5.5" fill="url(#h3-cold-pat-dark)" />
+  <text x="896" y="221" text-anchor="end" class="mono" font-size="11" font-weight="500" fill="#8b949e">114.9 s</text>
+  <text x="0" y="263" font-size="12.5" font-weight="700" fill="#e6edf3">RTX PRO 6000 · minimax-h3-blackwell</text>
+  <text x="302" y="253" text-anchor="end" font-size="9.5" font-weight="600" fill="#e6edf3">Warm</text>
+  <rect x="310" y="244" width="496" height="11" rx="5.5" fill="#21262d" />
+  <rect x="310" y="244" width="155.5" height="11" rx="5.5" fill="url(#h3-peak-dark)" />
+  <text x="896" y="254" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#3fb950">67.4 s</text>
+  <text x="302" y="272" text-anchor="end" font-size="9.5" font-weight="500" fill="#8b949e">Cold</text>
+  <rect x="310" y="263" width="496" height="11" rx="5.5" fill="#21262d" />
+  <rect x="310" y="263" width="226.1" height="11" rx="5.5" fill="#238636" />
+  <rect x="310" y="263" width="226.1" height="11" rx="5.5" fill="url(#h3-cold-pat-dark)" />
+  <text x="896" y="273" text-anchor="end" class="mono" font-size="11" font-weight="500" fill="#8b949e">98.0 s</text>
+  <rect x="310" y="300" width="14" height="9" rx="4.5" fill="#3fb950" />
+  <text x="329" y="308" font-size="10.5" fill="#8b949e">Warm steady-state 10 s clip</text>
+  <rect x="492" y="300" width="14" height="9" rx="4.5" fill="#238636" />
+  <rect x="492" y="300" width="14" height="9" rx="4.5" fill="url(#h3-cold-pat-dark)" />
+  <text x="511" y="308" font-size="10.5" fill="#8b949e">Cold start (boot + first 10 s clip)</text>
 </svg>
