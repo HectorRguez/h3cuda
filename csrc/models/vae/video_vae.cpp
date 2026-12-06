@@ -1,0 +1,1459 @@
+#include "models/vae/video_vae.h"
+
+#include "attn/attn.h"
+#include "core/cuda_utils.h"
+#include "core/fp8_gemm.h"
+#include "core/ops.h"
+#include "core/safetensors.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <random>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace h3bw {
+
+namespace vae_kernels {
+void scatter_patches_and_suffix_f32(const float* embedded, const float* reg_tokens_f32, float* x_out, int B_batch,
+                                    int num_patches, int num_reg, int D, cudaStream_t stream);
+void rmsnorm_f32_to_fp8(const float* x, const float* weight, __nv_fp8_e4m3* out_fp8, float* out_scale,
+                        float* inv_rms_buf, int M, int D, float eps, cudaStream_t stream);
+void qkv_split_qknorm_rope_batched_bf16(const __nv_bfloat16* qkv, const __nv_bfloat16* rope_table, int rot_dim,
+                                        __nv_bfloat16* q_out, __nv_bfloat16* k_out, __nv_bfloat16* v_out, int B_batch,
+                                        int N, int H, int D, float eps, cudaStream_t stream);
+void residual_layerscale_add_f32_bf16(float* x, const __nv_bfloat16* y, const float* scale, int M, int D,
+                                      cudaStream_t stream);
+void swiglu_to_fp8_fast(const __nv_bfloat16* gate_up, __nv_fp8_e4m3* out_fp8, float* out_scale, int M, int D,
+                        cudaStream_t stream, float* delayed_scale_out = nullptr);
+void swiglu_to_fp8_delayed(const __nv_bfloat16* gate_up, __nv_fp8_e4m3* out_fp8, const float* scale_cur,
+                           float* amax_next, int M, int D, cudaStream_t stream);
+void update_delayed_scales(float* scale_cur, float* amax_next, int num_layers, cudaStream_t stream);
+void layernorm_strip_suffix_f32(const float* x, const float* weight, const float* bias, float* out, int B_batch,
+                                int num_patches, int num_suffix, int D, float eps, cudaStream_t stream);
+void unpack_vit3d_patches_batched_f32(const float* proj_out, float* tile_f32, int B_batch, int T_t, int H_t, int W_t,
+                                      cudaStream_t stream);
+void blend_and_place_tile_f32(const float* curr_tile, const float* prev_row_bottom, const float* left_tile_right,
+                              float* canvas, int F, int tile_h, int tile_w, int keep_h, int keep_w, int y_ov_prev,
+                              int x_ov_prev, int y_start, int x_start, int full_h, int full_w, cudaStream_t stream);
+void extract_tile_bottom_f32(const float* curr_tile, float* dst_bottom, int F, int tile_h, int tile_w, int y_ov,
+                             cudaStream_t stream);
+void extract_tile_right_f32(const float* curr_tile, float* dst_right, int F, int tile_h, int tile_w, int x_ov,
+                            cudaStream_t stream);
+void temporal_blend_f32(float* chunk_frames, const float* prev_overlap, int overlap_frames, int H, int W,
+                        cudaStream_t stream);
+void imagenet_denorm_to_u8(const float* frames_f32, uint8_t* out_u8, int num_frames, int H, int W,
+                           cudaStream_t stream);
+void imagenet_norm_u8_to_hwc_f32(const uint8_t* rgb_u8, float* out_hwc, int H, int W, cudaStream_t stream);
+void extract_hwc_tile_f32(const float* full_hwc, float* tile_hwc, int full_w, int y0, int x0, int tile_h, int tile_w,
+                          int C, cudaStream_t stream);
+void groupnorm_silu_hwc_f32(const float* x, const float* weight, const float* bias, float* out, int HW, int C,
+                            int num_groups, float eps, cudaStream_t stream);
+void im2col_hwc_3x3_reflect_f32(const float* x_hwc, float* col, int H_in, int W_in, int C_in, int W_out, int row_start,
+                                int row_count, int stride, int pad_top, int pad_left, cudaStream_t stream);
+void add_f32(float* dst, const float* a, const float* b, int64_t numel, cudaStream_t stream);
+}  // namespace vae_kernels
+
+namespace {
+
+constexpr int kLatentCh = 24;
+constexpr int kSpatialRatio = 16;
+constexpr int kTemporalRatio = 4;
+constexpr int kClipLength = 17;
+constexpr int kTokenDrop = 3;
+constexpr int kFramePrePad = 3;       // (-17) % 4
+constexpr int kTokensChunkSize = 5;   // ceil(17 / 4)
+constexpr int kTokenOverlap = 2;      // (-3) % 5
+constexpr int kFrameOverlap = 5;      // 2 * 4 - 3
+constexpr int kChunkDecFrames = 20;   // 5 * 4
+constexpr int kTileSize = 256;
+constexpr int kTileOverlapMin = 64;
+constexpr int kMaxTileBatch = 14;
+
+constexpr int kNumLayers = 36;
+constexpr int kEmbedDim = 2048;
+constexpr int kNumHeads = 32;
+constexpr int kDimHead = 64;
+constexpr int kFfnDim = 8192;
+constexpr int kNumRegTokens = 4;
+constexpr int kNumSuffixTokens = 5;  // 4 register + 1 zero cls
+constexpr int kRotDim = 48;          // 0.75 * 64
+constexpr float kRopeTheta = 100.0f;
+constexpr float kVitEps = 1e-5f;
+constexpr float kEncGnEps = 1e-6f;
+constexpr int kEncGnGroups = 32;
+
+// Exact official 24-channel normalization constants from MiniMaxAI/MiniMax-H3 video_vae/config.json.
+constexpr float kVideoLatentsMean[24] = {
+    0.858090341091156f,   -0.9606591463088989f,  1.0661640167236328f, -0.5090325474739075f,
+    -0.2727581858634949f, -1.3675414323806763f, -0.2553254961967468f, -0.26907554268836975f,
+    -0.5376840829849243f, -0.0464097298681736f,  0.6657370328903198f,  0.19690127670764923f,
+    -0.5460608005523682f, -0.4035342037677765f, -0.23683024942874908f, 0.25928452610969543f,
+    -0.30133944749832153f, 0.211341992020607f,  -1.1206848621368408f,  0.3581933379173279f,
+    -0.04225143790245056f, 0.2604829967021942f,  0.22864092886447906f, 0.7056031823158264f};
+
+constexpr float kVideoLatentsStd[24] = {
+    1.2223774194717407f, 1.2767263650894165f, 1.6831774711608887f, 1.7549455165863037f,
+    1.5636216402053833f, 2.194143533706665f,  0.9653137922286987f, 1.0569885969161987f,
+    0.841948926448822f,  0.7729952931404114f, 1.8955937623977661f, 0.946841835975647f,
+    0.7996809482574463f, 0.44988900423049927f, 0.7197399735450745f, 0.6936293244361877f,
+    2.961095094680786f,  2.7694199085235596f, 3.0496184825897217f, 2.1088054180145264f,
+    3.276226282119751f,  3.1627357006073f,    2.2816812992095947f, 2.6127843856811523f};
+
+struct TileSplit {
+  std::vector<int> starts;
+  std::vector<int> lens;
+  std::vector<int> overlaps;
+};
+
+// Exact port of AutoencoderKL.split_tiles from MiniMaxAI/MiniMax-H3.
+TileSplit split_tiles(int input_len, int tile_size = kTileSize, int overlap_min = kTileOverlapMin) {
+  TileSplit out;
+  if (tile_size >= input_len) {
+    out.starts = {0};
+    out.lens = {input_len};
+    return out;
+  }
+  int N = (input_len + tile_size - 1) / tile_size;
+  std::vector<int> overlaps;
+  int remaining = 0;
+  while (true) {
+    overlaps.assign(N - 1, overlap_min);
+    remaining = tile_size * N - (N - 1) * overlap_min - input_len;
+    if (remaining < 0) {
+      ++N;
+    } else {
+      break;
+    }
+  }
+  int remaining_units = remaining / kSpatialRatio;
+  for (int i = 0; i < remaining_units; ++i) {
+    overlaps[i % (N - 1)] += kSpatialRatio;
+  }
+  out.starts.reserve(N);
+  out.starts.push_back(0);
+  for (int i = 0; i < N - 1; ++i) {
+    out.starts.push_back(out.starts.back() + tile_size - overlaps[i]);
+  }
+  out.lens.assign(N, tile_size);
+  out.overlaps = std::move(overlaps);
+  return out;
+}
+
+inline __nv_bfloat16 float_to_bf16_host(float v) {
+  uint32_t bits;
+  std::memcpy(&bits, &v, sizeof(bits));
+  uint32_t lsb = (bits >> 16) & 1u;
+  uint32_t rounding_bias = 0x7FFFu + lsb;
+  bits += rounding_bias;
+  uint16_t b16 = static_cast<uint16_t>(bits >> 16);
+  __nv_bfloat16 out;
+  std::memcpy(static_cast<void*>(&out), &b16, sizeof(out));
+  return out;
+}
+
+std::vector<__nv_bfloat16> build_vit3d_rope_table_bf16(int T_t, int H_t, int W_t) {
+  // Exact RotaryEmbeddingND(dim=48, rotary_base=100.0, n_dim=3, use_angle=True)
+  // + create_token_ids((T_t, H_t, W_t), id_type="length_normalized") + 5 zero suffix tokens.
+  const int num_patches = T_t * H_t * W_t;
+  const int N = num_patches + kNumSuffixTokens;
+  std::vector<__nv_bfloat16> table(static_cast<std::size_t>(N) * kRotDim);
+
+  constexpr int kAxisFreqs = kRotDim / 6;  // 8 frequencies per axis (24 cos + 24 sin)
+  constexpr double kTwoPi = 6.283185307179586476925286766559;
+  double inv_freq[kAxisFreqs];
+  for (int k = 0; k < kAxisFreqs; ++k) {
+    double exp_v = static_cast<double>(k) * (6.0 / static_cast<double>(kRotDim));
+    inv_freq[k] = 1.0 / std::pow(static_cast<double>(kRopeTheta), exp_v);
+  }
+
+  for (int t = 0; t < T_t; ++t) {
+    double ct = 2.0 * ((static_cast<double>(t) + 0.5) / static_cast<double>(T_t)) - 1.0;
+    for (int h = 0; h < H_t; ++h) {
+      double ch = 2.0 * ((static_cast<double>(h) + 0.5) / static_cast<double>(H_t)) - 1.0;
+      for (int w = 0; w < W_t; ++w) {
+        double cw = 2.0 * ((static_cast<double>(w) + 0.5) / static_cast<double>(W_t)) - 1.0;
+        int row = (t * H_t + h) * W_t + w;
+        __nv_bfloat16* dst = table.data() + static_cast<std::size_t>(row) * kRotDim;
+        for (int k = 0; k < kAxisFreqs; ++k) {
+          double at = kTwoPi * ct * inv_freq[k];
+          double ah = kTwoPi * ch * inv_freq[k];
+          double aw = kTwoPi * cw * inv_freq[k];
+          // cos[0..23] = [t_0..t_7, h_0..h_7, w_0..w_7]
+          dst[0 + k] = float_to_bf16_host(static_cast<float>(std::cos(at)));
+          dst[8 + k] = float_to_bf16_host(static_cast<float>(std::cos(ah)));
+          dst[16 + k] = float_to_bf16_host(static_cast<float>(std::cos(aw)));
+          // sin[24..47] = [t_0..t_7, h_0..h_7, w_0..w_7]
+          dst[24 + 0 + k] = float_to_bf16_host(static_cast<float>(std::sin(at)));
+          dst[24 + 8 + k] = float_to_bf16_host(static_cast<float>(std::sin(ah)));
+          dst[24 + 16 + k] = float_to_bf16_host(static_cast<float>(std::sin(aw)));
+        }
+      }
+    }
+  }
+
+  // Suffix tokens (4 register + 1 cls) have coords (0, 0, 0) -> cos=1, sin=0.
+  const __nv_bfloat16 bf1 = float_to_bf16_host(1.0f);
+  const __nv_bfloat16 bf0 = float_to_bf16_host(0.0f);
+  for (int s = 0; s < kNumSuffixTokens; ++s) {
+    __nv_bfloat16* dst = table.data() + static_cast<std::size_t>(num_patches + s) * kRotDim;
+    for (int k = 0; k < kRotDim / 2; ++k) {
+      dst[k] = bf1;
+      dst[kRotDim / 2 + k] = bf0;
+    }
+  }
+  return table;
+}
+
+struct FP8Linear {
+  DeviceBuffer weight_buf;
+  DeviceBuffer scale_buf;
+  DeviceBuffer bias_bf16_buf;
+  FP8Weight w{};
+  __nv_bfloat16* bias = nullptr;
+};
+
+struct F32Linear {
+  DeviceBuffer weight_buf;
+  DeviceBuffer bias_buf;
+  int N = 0;
+  int K = 0;
+};
+
+struct VitBlockWeights {
+  DeviceBuffer norm1_w;
+  FP8Linear to_qkv;
+  FP8Linear to_out;
+  DeviceBuffer scale1;
+  DeviceBuffer norm2_w;
+  FP8Linear ff_w1;
+  FP8Linear ff_w2;
+  DeviceBuffer scale2;
+};
+
+struct EncConv3x3 {
+  DeviceBuffer weight;  // [C_out, 9 * C_in] FP32 (extracted kt=2 slice, transposed [C_out, 3, 3, C_in])
+  DeviceBuffer bias;    // [C_out] FP32
+  int c_in = 0;
+  int c_out = 0;
+};
+
+struct EncConv1x1 {
+  DeviceBuffer weight;  // [C_out, C_in] FP32
+  DeviceBuffer bias;    // [C_out] FP32
+  int c_in = 0;
+  int c_out = 0;
+};
+
+struct EncGN {
+  DeviceBuffer weight;
+  DeviceBuffer bias;
+  int channels = 0;
+};
+
+struct EncResBlock {
+  EncGN norm1;
+  EncConv3x3 conv1;
+  EncGN norm2;
+  EncConv3x3 conv2;
+  bool has_shortcut = false;
+  EncConv1x1 shortcut;
+};
+
+struct EncLevel {
+  EncResBlock blocks[2];
+  bool has_downsample = false;
+  EncConv3x3 downsample;
+};
+
+void upload_f32(const SafeTensorsReader& r, const std::string& key, DeviceBuffer& dst, cudaStream_t stream) {
+  auto vec = r.load_f32(key);
+  dst.copy_from_host(vec.data(), vec.size() * sizeof(float), stream);
+}
+
+void upload_bf16_from_f32(const SafeTensorsReader& r, const std::string& key, DeviceBuffer& dst, cudaStream_t stream) {
+  auto vec = r.load_f32(key);
+  std::vector<__nv_bfloat16> bf(vec.size());
+  for (std::size_t i = 0; i < vec.size(); ++i) bf[i] = float_to_bf16_host(vec[i]);
+  dst.copy_from_host(bf.data(), bf.size() * sizeof(__nv_bfloat16), stream);
+}
+
+bool find_scale_key(const SafeTensorsReader& r, const std::string& prefix, std::string& out_key) {
+  const std::array<std::string, 5> candidates = {
+      prefix + ".weight_scale",
+      prefix + ".scale",
+      prefix + ".weight.scale",
+      prefix + ".weight_scale_inv",
+      prefix + ".scale_weight",
+  };
+  for (const auto& c : candidates) {
+    if (r.has(c)) {
+      out_key = c;
+      return true;
+    }
+  }
+  return false;
+}
+
+void load_fp8_linear(const SafeTensorsReader& r, const std::string& prefix, int expected_N, int expected_K,
+                     FP8Linear& out, DeviceBuffer& tmp_f32_dev, cudaStream_t stream) {
+  const std::string wkey = prefix + ".weight";
+  const std::string bkey = prefix + ".bias";
+  const TensorMeta& wm = r.meta(wkey);
+  if (wm.shape.size() != 2 || wm.shape[0] != expected_N || wm.shape[1] != expected_K) {
+    throw std::runtime_error("VideoVAE: unexpected weight shape for " + wkey);
+  }
+  out.w.N = expected_N;
+  out.w.K = expected_K;
+  out.w.per_channel = false;
+
+  const std::size_t numel = static_cast<std::size_t>(expected_N) * expected_K;
+  out.weight_buf.alloc(numel);
+  out.scale_buf.alloc(sizeof(float));
+
+  if (wm.dtype == DType::FP8_E4M3) {
+    r.load_to_device(wkey, out.weight_buf.data(), stream);
+    std::string skey;
+    if (!find_scale_key(r, prefix, skey)) {
+      throw std::runtime_error("VideoVAE: FP8 weight " + wkey + " missing scale tensor");
+    }
+    auto sv = r.load_f32(skey);
+    if (sv.empty()) throw std::runtime_error("VideoVAE: empty scale tensor " + skey);
+    float s = sv[0];
+    out.scale_buf.copy_from_host(&s, sizeof(float), stream);
+  } else {
+    // Official FP32/BF16 checkpoint: quantize to FP8 E4M3 on GPU at load time.
+    auto wf = r.load_f32(wkey);
+    tmp_f32_dev.copy_from_host(wf.data(), wf.size() * sizeof(float), stream);
+    quantize_f32_to_fp8_tensor(tmp_f32_dev.data<float>(), out.weight_buf.data<__nv_fp8_e4m3>(),
+                               out.scale_buf.data<float>(), static_cast<int64_t>(numel), stream);
+    H3BW_CUDA_CHECK(cudaStreamSynchronize(stream));
+  }
+
+  out.w.data = out.weight_buf.data<__nv_fp8_e4m3>();
+  out.w.scale = out.scale_buf.data<float>();
+
+  if (r.has(bkey)) {
+    upload_bf16_from_f32(r, bkey, out.bias_bf16_buf, stream);
+    out.bias = out.bias_bf16_buf.data<__nv_bfloat16>();
+  } else {
+    out.bias = nullptr;
+  }
+}
+
+void load_f32_linear(const SafeTensorsReader& r, const std::string& prefix, int expected_N, int expected_K,
+                     F32Linear& out, cudaStream_t stream) {
+  auto wf = r.load_f32(prefix + ".weight");
+  if (static_cast<int64_t>(wf.size()) != static_cast<int64_t>(expected_N) * expected_K) {
+    throw std::runtime_error("VideoVAE: unexpected linear weight size for " + prefix);
+  }
+  out.N = expected_N;
+  out.K = expected_K;
+  out.weight_buf.copy_from_host(wf.data(), wf.size() * sizeof(float), stream);
+  upload_f32(r, prefix + ".bias", out.bias_buf, stream);
+}
+
+// Loads CausalConv3d weight [C_out, C_in, kT=3, 3, 3] for T=1 inference:
+// With causal temporal zero-padding of (kT-1)=2 zeros in front of the single frame x_0,
+// conv([0, 0, x_0], [w_0, w_1, w_2]) = x_0 * w_2 identically.
+// Reorders slice kt=2 from [C_out, C_in, 3, 3] -> [C_out, 9, C_in] for coalesced HWC im2col + gemm_f32_tn.
+void load_enc_conv3x3(const SafeTensorsReader& r, const std::string& prefix, EncConv3x3& out, cudaStream_t stream) {
+  const std::string wkey = prefix + ".weight";
+  const TensorMeta& wm = r.meta(wkey);
+  if (wm.shape.size() != 5 || wm.shape[2] != 3 || wm.shape[3] != 3 || wm.shape[4] != 3) {
+    throw std::runtime_error("VideoVAE: unexpected 3D conv shape for " + wkey);
+  }
+  const int c_out = static_cast<int>(wm.shape[0]);
+  const int c_in = static_cast<int>(wm.shape[1]);
+  auto wf = r.load_f32(wkey);
+
+  std::vector<float> reordered(static_cast<std::size_t>(c_out) * 9 * c_in);
+  for (int oc = 0; oc < c_out; ++oc) {
+    for (int ic = 0; ic < c_in; ++ic) {
+      // kt = 2 slice of [oc, ic, kt, kh, kw]
+      const std::size_t src_base = ((static_cast<std::size_t>(oc) * c_in + ic) * 3 + 2) * 9;
+      for (int tap = 0; tap < 9; ++tap) {
+        reordered[(static_cast<std::size_t>(oc) * 9 + tap) * c_in + ic] = wf[src_base + tap];
+      }
+    }
+  }
+  out.c_in = c_in;
+  out.c_out = c_out;
+  out.weight.copy_from_host(reordered.data(), reordered.size() * sizeof(float), stream);
+  upload_f32(r, prefix + ".bias", out.bias, stream);
+}
+
+void load_enc_conv1x1(const SafeTensorsReader& r, const std::string& prefix, EncConv1x1& out, cudaStream_t stream) {
+  const std::string wkey = prefix + ".weight";
+  const TensorMeta& wm = r.meta(wkey);
+  const int c_out = static_cast<int>(wm.shape[0]);
+  const int c_in = static_cast<int>(wm.shape[1]);
+  auto wf = r.load_f32(wkey);
+  if (static_cast<int64_t>(wf.size()) != static_cast<int64_t>(c_out) * c_in) {
+    throw std::runtime_error("VideoVAE: unexpected 1x1 conv shape for " + wkey);
+  }
+  out.c_in = c_in;
+  out.c_out = c_out;
+  out.weight.copy_from_host(wf.data(), wf.size() * sizeof(float), stream);
+  upload_f32(r, prefix + ".bias", out.bias, stream);
+}
+
+void load_enc_gn(const SafeTensorsReader& r, const std::string& prefix, EncGN& out, cudaStream_t stream) {
+  const TensorMeta& wm = r.meta(prefix + ".weight");
+  out.channels = static_cast<int>(wm.shape[0]);
+  upload_f32(r, prefix + ".weight", out.weight, stream);
+  upload_f32(r, prefix + ".bias", out.bias, stream);
+}
+
+class PinnedBuffer {
+ public:
+  PinnedBuffer() = default;
+  ~PinnedBuffer() { free(); }
+  PinnedBuffer(const PinnedBuffer&) = delete;
+  PinnedBuffer& operator=(const PinnedBuffer&) = delete;
+  PinnedBuffer(PinnedBuffer&& o) noexcept : ptr_(o.ptr_), bytes_(o.bytes_) {
+    o.ptr_ = nullptr;
+    o.bytes_ = 0;
+  }
+  PinnedBuffer& operator=(PinnedBuffer&& o) noexcept {
+    if (this != &o) {
+      free();
+      ptr_ = o.ptr_;
+      bytes_ = o.bytes_;
+      o.ptr_ = nullptr;
+      o.bytes_ = 0;
+    }
+    return *this;
+  }
+
+  void alloc(std::size_t bytes) {
+    if (bytes == 0) {
+      free();
+      return;
+    }
+    if (bytes <= bytes_ && ptr_) return;
+    free();
+    H3BW_CUDA_CHECK(cudaHostAlloc(&ptr_, bytes, cudaHostAllocDefault));
+    bytes_ = bytes;
+  }
+
+  void free() noexcept {
+    if (ptr_) {
+      cudaFreeHost(ptr_);
+      ptr_ = nullptr;
+      bytes_ = 0;
+    }
+  }
+
+  template <typename T = void>
+  T* data() noexcept {
+    return reinterpret_cast<T*>(ptr_);
+  }
+  template <typename T = void>
+  const T* data() const noexcept {
+    return reinterpret_cast<const T*>(ptr_);
+  }
+  std::size_t bytes() const noexcept { return bytes_; }
+  explicit operator bool() const noexcept { return ptr_ != nullptr; }
+
+ private:
+  void* ptr_ = nullptr;
+  std::size_t bytes_ = 0;
+};
+
+class CudaEvent {
+ public:
+  CudaEvent() { H3BW_CUDA_CHECK(cudaEventCreateWithFlags(&ev_, cudaEventDisableTiming)); }
+  ~CudaEvent() {
+    if (ev_) cudaEventDestroy(ev_);
+  }
+  CudaEvent(const CudaEvent&) = delete;
+  CudaEvent& operator=(const CudaEvent&) = delete;
+  cudaEvent_t get() const noexcept { return ev_; }
+  operator cudaEvent_t() const noexcept { return ev_; }
+  void record(cudaStream_t stream) const { H3BW_CUDA_CHECK(cudaEventRecord(ev_, stream)); }
+  void sync() const { H3BW_CUDA_CHECK(cudaEventSynchronize(ev_)); }
+
+ private:
+  cudaEvent_t ev_ = nullptr;
+};
+
+}  // namespace
+
+struct VideoVAE::Impl {
+  // Decoder weights
+  F32Linear post_quant_conv;
+  F32Linear x_embedder;
+  DeviceBuffer register_tokens;  // [4, 2048] FP32
+  std::array<VitBlockWeights, kNumLayers> blocks;
+  DeviceBuffer norm_out_w;
+  DeviceBuffer norm_out_b;
+  F32Linear proj_out;
+
+  // Encoder weights
+  bool has_encoder = false;
+  EncConv3x3 enc_conv_in;
+  EncLevel enc_levels[6];
+  EncGN enc_norm_out;
+  EncConv3x3 enc_conv_out;
+  EncConv1x1 quant_conv;
+
+  // Persistent CUDA-graph-safe batched tile buffers for ViT3D decoder
+  struct CachedTileGraph {
+    int B = 0;
+    int T = 0;
+    int H = 0;
+    int W = 0;
+    DeviceBuffer rope_table;
+    CudaGraphExec graph;
+  };
+  std::vector<CachedTileGraph> graph_cache;
+  int alloc_max_total_patches = 0;
+  int alloc_max_M_pad = 0;
+  Arena graph_arena;
+
+  DeviceBuffer d_tile_in_f32;
+  DeviceBuffer d_tile_pq_f32;
+  DeviceBuffer d_x_f32;
+  DeviceBuffer d_norm_f32;
+  DeviceBuffer d_inv_rms_f32;
+  DeviceBuffer d_act_fp8;
+  DeviceBuffer d_act_scale;
+  DeviceBuffer d_qkv_bf16;
+  DeviceBuffer d_q_bf16;
+  DeviceBuffer d_k_bf16;
+  DeviceBuffer d_v_bf16;
+  DeviceBuffer d_attn_out_bf16;
+  DeviceBuffer d_proj_bf16;
+  DeviceBuffer d_ffn_up_bf16;
+  DeviceBuffer d_tile_proj_f32;
+  DeviceBuffer d_tile_rgb_f32;
+
+  // Persistent per-layer delayed-scale FP8 buffers for 1-pass SwiGLU inside captured CUDA Graphs.
+  DeviceBuffer d_swiglu_scale_cur;  // [kNumLayers] FP32
+  DeviceBuffer d_swiglu_amax_next;  // [kNumLayers] FP32
+  bool swiglu_scales_initialized = false;
+
+  // Persistent decode canvas / overlap / double-buffered D2H & pinned H2D staging buffers.
+  DeviceBuffer d_canvas_buf;
+  DeviceBuffer d_temp_ov_buf;
+  DeviceBuffer d_out_u8_buf[2];
+  std::vector<DeviceBuffer> d_prev_row_bottom;
+  std::vector<DeviceBuffer> d_next_row_bottom;
+  DeviceBuffer d_left_tile_right;
+
+  static constexpr int kTileInSlots = 4;
+  PinnedBuffer h_tile_in[kTileInSlots];
+  CudaEvent ev_h2d_done[kTileInSlots];
+  PinnedBuffer h_out_u8[2];
+  CudaEvent ev_u8_ready[2];
+  CudaEvent ev_d2h_done[2];
+  CudaStream copy_stream;
+
+  ~Impl() {
+    if (copy_stream.get()) {
+      cudaStreamSynchronize(copy_stream.get());
+    }
+  }
+
+  void ensure_delayed_swiglu_buffers() {
+    if (!d_swiglu_scale_cur) {
+      d_swiglu_scale_cur.alloc(static_cast<std::size_t>(kNumLayers) * sizeof(float));
+      d_swiglu_scale_cur.zero();
+    }
+    if (!d_swiglu_amax_next) {
+      d_swiglu_amax_next.alloc(static_cast<std::size_t>(kNumLayers) * sizeof(float));
+      d_swiglu_amax_next.zero();
+    }
+  }
+
+  void reset_delayed_swiglu_scales(cudaStream_t stream) {
+    ensure_delayed_swiglu_buffers();
+    d_swiglu_scale_cur.zero(stream);
+    d_swiglu_amax_next.zero(stream);
+    swiglu_scales_initialized = false;
+  }
+
+  void ensure_decode_buffers(std::size_t canvas_bytes, std::size_t temp_ov_bytes, std::size_t out_u8_bytes, int j_max,
+                             std::size_t row_ov_bytes, std::size_t left_ov_bytes, std::size_t max_tile_in_bytes,
+                             cudaStream_t stream) {
+    const bool need_copy_sync = (out_u8_bytes > d_out_u8_buf[0].bytes()) || (out_u8_bytes > d_out_u8_buf[1].bytes()) ||
+                                (out_u8_bytes > h_out_u8[0].bytes()) || (out_u8_bytes > h_out_u8[1].bytes());
+    if (need_copy_sync) {
+      copy_stream.sync();
+    }
+    bool need_stream_sync = false;
+    for (int s = 0; s < kTileInSlots; ++s) {
+      if (max_tile_in_bytes > h_tile_in[s].bytes() && h_tile_in[s]) {
+        need_stream_sync = true;
+      }
+    }
+    if (need_stream_sync) {
+      H3BW_CUDA_CHECK(cudaStreamSynchronize(stream));
+    }
+
+    d_canvas_buf.alloc(canvas_bytes);
+    d_temp_ov_buf.alloc(temp_ov_bytes);
+    d_out_u8_buf[0].alloc(out_u8_bytes);
+    d_out_u8_buf[1].alloc(out_u8_bytes);
+    h_out_u8[0].alloc(out_u8_bytes);
+    h_out_u8[1].alloc(out_u8_bytes);
+    if (static_cast<int>(d_prev_row_bottom.size()) < j_max) {
+      d_prev_row_bottom.resize(j_max);
+      d_next_row_bottom.resize(j_max);
+    }
+    if (row_ov_bytes > 0) {
+      for (int j = 0; j < j_max; ++j) {
+        d_prev_row_bottom[j].alloc(row_ov_bytes);
+        d_next_row_bottom[j].alloc(row_ov_bytes);
+      }
+    }
+    if (left_ov_bytes > 0) {
+      d_left_tile_right.alloc(left_ov_bytes);
+    }
+    for (int s = 0; s < kTileInSlots; ++s) {
+      h_tile_in[s].alloc(max_tile_in_bytes);
+    }
+  }
+
+  void ensure_tile_workspace(int B_batch, int T_t, int H_t, int W_t) {
+    ensure_delayed_swiglu_buffers();
+    const int num_patches = T_t * H_t * W_t;
+    const int N = num_patches + kNumSuffixTokens;
+    const int total_patches = B_batch * num_patches;
+    const int total_tokens = B_batch * N;
+    const int M_fp8 = static_cast<int>(align_up(static_cast<std::size_t>(total_tokens), 16));
+
+    const int S_pad = static_cast<int>(align_up(static_cast<std::size_t>(N), 64));
+    const std::size_t attn_arena_need =
+        static_cast<std::size_t>(B_batch) * kNumHeads * S_pad * (3ULL * kDimHead + 8ULL) +
+        static_cast<std::size_t>(B_batch) * kNumHeads * kDimHead * 8ULL + (16ULL << 20);
+    const std::size_t arena_target = std::max<std::size_t>(256ULL << 20, attn_arena_need);
+
+    if (total_patches <= alloc_max_total_patches && M_fp8 <= alloc_max_M_pad &&
+        graph_arena.capacity() >= arena_target) {
+      return;
+    }
+
+    graph_cache.clear();
+    const int min_patches = B_batch * std::max(num_patches, 7 * 16 * 16);
+    const int min_M_pad = static_cast<int>(align_up(
+        static_cast<std::size_t>(B_batch) * (std::max(num_patches, 7 * 16 * 16) + kNumSuffixTokens), 16));
+    alloc_max_total_patches = std::max(alloc_max_total_patches, std::max(total_patches, min_patches));
+    alloc_max_M_pad = std::max(alloc_max_M_pad, std::max(M_fp8, min_M_pad));
+
+    d_tile_in_f32.alloc(static_cast<std::size_t>(alloc_max_total_patches) * kLatentCh * sizeof(float));
+    d_tile_pq_f32.alloc(static_cast<std::size_t>(alloc_max_total_patches) * kLatentCh * sizeof(float));
+    d_x_f32.alloc(static_cast<std::size_t>(alloc_max_M_pad) * kEmbedDim * sizeof(float));
+    d_norm_f32.alloc(static_cast<std::size_t>(alloc_max_total_patches) * kEmbedDim * sizeof(float));
+    d_inv_rms_f32.alloc(static_cast<std::size_t>(alloc_max_M_pad) * sizeof(float));
+    d_act_fp8.alloc(static_cast<std::size_t>(alloc_max_M_pad) * kFfnDim * sizeof(__nv_fp8_e4m3));
+    d_act_fp8.zero();
+    d_act_scale.alloc(sizeof(float));
+    d_qkv_bf16.alloc(static_cast<std::size_t>(alloc_max_M_pad) * (3 * kEmbedDim) * sizeof(__nv_bfloat16));
+    d_q_bf16.alloc(static_cast<std::size_t>(alloc_max_M_pad) * kEmbedDim * sizeof(__nv_bfloat16));
+    d_k_bf16.alloc(static_cast<std::size_t>(alloc_max_M_pad) * kEmbedDim * sizeof(__nv_bfloat16));
+    d_v_bf16.alloc(static_cast<std::size_t>(alloc_max_M_pad) * kEmbedDim * sizeof(__nv_bfloat16));
+    d_attn_out_bf16.alloc(static_cast<std::size_t>(alloc_max_M_pad) * kEmbedDim * sizeof(__nv_bfloat16));
+    d_proj_bf16.alloc(static_cast<std::size_t>(alloc_max_M_pad) * kEmbedDim * sizeof(__nv_bfloat16));
+    d_ffn_up_bf16.alloc(static_cast<std::size_t>(alloc_max_M_pad) * (2 * kFfnDim) * sizeof(__nv_bfloat16));
+    d_tile_proj_f32.alloc(static_cast<std::size_t>(alloc_max_total_patches) * 3072 * sizeof(float));
+    d_tile_rgb_f32.alloc(static_cast<std::size_t>(alloc_max_total_patches) * 3072 * sizeof(float));
+
+    // Dedicated arena for attend_dense_sm120 so captured CUDA Graph pointers stay valid forever.
+    graph_arena.reserve(arena_target);
+  }
+
+  void run_tile_batch_forward(int B_batch, int T_t, int H_t, int W_t, const __nv_bfloat16* rope_table,
+                              BlasEngine& blas, cudaStream_t stream, bool use_delayed_swiglu) {
+    const int num_patches = T_t * H_t * W_t;
+    const int N = num_patches + kNumSuffixTokens;
+    const int total_patches = B_batch * num_patches;
+    const int total_tokens = B_batch * N;
+    // Pad tail of FP8 GEMM activation buffer to multiple of 16 for Blackwell sm_120a cuBLASLt alignment;
+    // Q/K/V/O stay contiguous [B_batch, N, 32, 64] with zero inter-tile padding.
+    const int M_fp8 = static_cast<int>(align_up(static_cast<std::size_t>(total_tokens), 16));
+
+    // 1. post_quant_conv (1x1x1, 24 -> 24, FP32)
+    blas.gemm_f32_tn(total_patches, kLatentCh, kLatentCh, d_tile_in_f32.data<float>(),
+                     post_quant_conv.weight_buf.data<float>(), d_tile_pq_f32.data<float>(),
+                     post_quant_conv.bias_buf.data<float>(), stream);
+
+    // 2. x_embedder (24 -> 2048, FP32) into d_norm_f32 staging buffer
+    blas.gemm_f32_tn(total_patches, kEmbedDim, kLatentCh, d_tile_pq_f32.data<float>(),
+                     x_embedder.weight_buf.data<float>(), d_norm_f32.data<float>(), x_embedder.bias_buf.data<float>(),
+                     stream);
+
+    // 3. Scatter embedded patches + append 4 register_tokens + 1 zero cls_token for each tile in batch
+    vae_kernels::scatter_patches_and_suffix_f32(d_norm_f32.data<float>(), register_tokens.data<float>(),
+                                                d_x_f32.data<float>(), B_batch, num_patches, kNumRegTokens, kEmbedDim,
+                                                stream);
+
+    // 4. 36 ViT3D Transformer blocks (FP32 residual stream + batched FP8 GEMMs + batched Dense sm_120a Attention)
+    for (int l = 0; l < kNumLayers; ++l) {
+      const auto& blk = blocks[l];
+
+      // Attention sub-block
+      vae_kernels::rmsnorm_f32_to_fp8(d_x_f32.data<float>(), blk.norm1_w.data<float>(), d_act_fp8.data<__nv_fp8_e4m3>(),
+                                      d_act_scale.data<float>(), d_inv_rms_f32.data<float>(), total_tokens, kEmbedDim,
+                                      kVitEps, stream);
+      blas.gemm_fp8_tn(M_fp8, 3 * kEmbedDim, kEmbedDim, d_act_fp8.data<__nv_fp8_e4m3>(), d_act_scale.data<float>(),
+                       blk.to_qkv.w.data, blk.to_qkv.w.scale, d_qkv_bf16.data<__nv_bfloat16>(), blk.to_qkv.bias,
+                       stream);
+      vae_kernels::qkv_split_qknorm_rope_batched_bf16(d_qkv_bf16.data<__nv_bfloat16>(), rope_table, kRotDim,
+                                                      d_q_bf16.data<__nv_bfloat16>(), d_k_bf16.data<__nv_bfloat16>(),
+                                                      d_v_bf16.data<__nv_bfloat16>(), B_batch, N, kNumHeads, kDimHead,
+                                                      kVitEps, stream);
+      {
+        Arena::Scope attn_scope(graph_arena);
+        attend_dense_sm120(d_q_bf16.data<__nv_bfloat16>(), d_k_bf16.data<__nv_bfloat16>(),
+                           d_v_bf16.data<__nv_bfloat16>(), d_attn_out_bf16.data<__nv_bfloat16>(), /*B=*/B_batch,
+                           /*S_q=*/N, /*S_k=*/N, /*H_q=*/kNumHeads, /*H_kv=*/kNumHeads, /*D=*/kDimHead,
+                           /*valid_len=*/0, /*causal=*/false, graph_arena, stream);
+      }
+      quantize_bf16_to_fp8_tensor(d_attn_out_bf16.data<__nv_bfloat16>(), d_act_fp8.data<__nv_fp8_e4m3>(),
+                                  d_act_scale.data<float>(), static_cast<int64_t>(total_tokens) * kEmbedDim, stream);
+      blas.gemm_fp8_tn(M_fp8, kEmbedDim, kEmbedDim, d_act_fp8.data<__nv_fp8_e4m3>(), d_act_scale.data<float>(),
+                       blk.to_out.w.data, blk.to_out.w.scale, d_proj_bf16.data<__nv_bfloat16>(), blk.to_out.bias,
+                       stream);
+      vae_kernels::residual_layerscale_add_f32_bf16(d_x_f32.data<float>(), d_proj_bf16.data<__nv_bfloat16>(),
+                                                    blk.scale1.data<float>(), total_tokens, kEmbedDim, stream);
+
+      // FFN (SwiGLU) sub-block
+      vae_kernels::rmsnorm_f32_to_fp8(d_x_f32.data<float>(), blk.norm2_w.data<float>(), d_act_fp8.data<__nv_fp8_e4m3>(),
+                                      d_act_scale.data<float>(), d_inv_rms_f32.data<float>(), total_tokens, kEmbedDim,
+                                      kVitEps, stream);
+      blas.gemm_fp8_tn(M_fp8, 2 * kFfnDim, kEmbedDim, d_act_fp8.data<__nv_fp8_e4m3>(), d_act_scale.data<float>(),
+                       blk.ff_w1.w.data, blk.ff_w1.w.scale, d_ffn_up_bf16.data<__nv_bfloat16>(), blk.ff_w1.bias,
+                       stream);
+      if (use_delayed_swiglu) {
+        const float* layer_scale_cur = d_swiglu_scale_cur.data<float>() + l;
+        float* layer_amax_next = d_swiglu_amax_next.data<float>() + l;
+        vae_kernels::swiglu_to_fp8_delayed(d_ffn_up_bf16.data<__nv_bfloat16>(), d_act_fp8.data<__nv_fp8_e4m3>(),
+                                           layer_scale_cur, layer_amax_next, total_tokens, kFfnDim, stream);
+        blas.gemm_fp8_tn(M_fp8, kEmbedDim, kFfnDim, d_act_fp8.data<__nv_fp8_e4m3>(), layer_scale_cur, blk.ff_w2.w.data,
+                         blk.ff_w2.w.scale, d_proj_bf16.data<__nv_bfloat16>(), blk.ff_w2.bias, stream);
+      } else {
+        float* layer_scale_cur = d_swiglu_scale_cur.data<float>() + l;
+        vae_kernels::swiglu_to_fp8_fast(d_ffn_up_bf16.data<__nv_bfloat16>(), d_act_fp8.data<__nv_fp8_e4m3>(),
+                                        d_act_scale.data<float>(), total_tokens, kFfnDim, stream, layer_scale_cur);
+        blas.gemm_fp8_tn(M_fp8, kEmbedDim, kFfnDim, d_act_fp8.data<__nv_fp8_e4m3>(), d_act_scale.data<float>(),
+                         blk.ff_w2.w.data, blk.ff_w2.w.scale, d_proj_bf16.data<__nv_bfloat16>(), blk.ff_w2.bias,
+                         stream);
+      }
+      vae_kernels::residual_layerscale_add_f32_bf16(d_x_f32.data<float>(), d_proj_bf16.data<__nv_bfloat16>(),
+                                                    blk.scale2.data<float>(), total_tokens, kEmbedDim, stream);
+    }
+
+    // 5. norm_out (FP32 LayerNorm on patch rows only; drops 5 suffix tokens per tile cleanly)
+    vae_kernels::layernorm_strip_suffix_f32(d_x_f32.data<float>(), norm_out_w.data<float>(), norm_out_b.data<float>(),
+                                            d_norm_f32.data<float>(), B_batch, num_patches, kNumSuffixTokens, kEmbedDim,
+                                            kVitEps, stream);
+
+    // 6. proj_out (2048 -> 3072 FP32)
+    blas.gemm_f32_tn(total_patches, 3072, kEmbedDim, d_norm_f32.data<float>(), proj_out.weight_buf.data<float>(),
+                     d_tile_proj_f32.data<float>(), proj_out.bias_buf.data<float>(), stream);
+
+    // 7. Unpatchify all B_batch tiles (B, T_t, H_t, W_t, 3, 4, 16, 16) -> [B, T_t*4, H_t*16, W_t*16, 3] FP32
+    vae_kernels::unpack_vit3d_patches_batched_f32(d_tile_proj_f32.data<float>(), d_tile_rgb_f32.data<float>(), B_batch,
+                                                  T_t, H_t, W_t, stream);
+  }
+
+  void run_tile_batch_with_graph(int B_batch, int T_t, int H_t, int W_t, BlasEngine& blas, cudaStream_t stream) {
+    ensure_tile_workspace(B_batch, T_t, H_t, W_t);
+
+    CachedTileGraph* cached = nullptr;
+    for (auto& entry : graph_cache) {
+      if (entry.B == B_batch && entry.T == T_t && entry.H == H_t && entry.W == W_t) {
+        cached = &entry;
+        break;
+      }
+    }
+
+    if (cached != nullptr) {
+      if (!swiglu_scales_initialized) {
+        // First batch of a fresh decode_video() call when the shape's graph is already cached:
+        // run exact 2-pass SwiGLU outside the graph to initialize d_swiglu_scale_cur[0..35] with 1.20x headroom.
+        graph_arena.reset();
+        run_tile_batch_forward(B_batch, T_t, H_t, W_t, cached->rope_table.data<__nv_bfloat16>(), blas, stream,
+                               /*use_delayed_swiglu=*/false);
+        swiglu_scales_initialized = true;
+        return;
+      }
+      cached->graph.launch(stream);
+      vae_kernels::update_delayed_scales(d_swiglu_scale_cur.data<float>(), d_swiglu_amax_next.data<float>(), kNumLayers,
+                                         stream);
+      return;
+    }
+
+    CachedTileGraph entry;
+    entry.B = B_batch;
+    entry.T = T_t;
+    entry.H = H_t;
+    entry.W = W_t;
+    auto rope = build_vit3d_rope_table_bf16(T_t, H_t, W_t);
+    entry.rope_table.copy_from_host(rope.data(), rope.size() * sizeof(__nv_bfloat16), stream);
+    const __nv_bfloat16* rope_ptr = entry.rope_table.data<__nv_bfloat16>();
+
+    // Warmup once outside graph capture: populates cuBLASLt heuristics AND calibrates d_swiglu_scale_cur[0..35].
+    graph_arena.reset();
+    run_tile_batch_forward(B_batch, T_t, H_t, W_t, rope_ptr, blas, stream, /*use_delayed_swiglu=*/false);
+    swiglu_scales_initialized = true;
+    H3BW_CUDA_CHECK(cudaStreamSynchronize(stream));
+
+    // Capture 1-pass delayed-scale graph for all subsequent tile batches.
+    graph_arena.reset();
+    entry.graph.capture(stream, [&]() {
+      run_tile_batch_forward(B_batch, T_t, H_t, W_t, rope_ptr, blas, stream, /*use_delayed_swiglu=*/true);
+    });
+    graph_cache.push_back(std::move(entry));
+    // Note: warmup already computed the exact output for the current d_tile_in_f32 into d_tile_rgb_f32.
+  }
+
+  // Runs a 2D spatial 3x3 reflect-padded conv (T=1 slice of CausalConv3d) in HWC layout using chunked im2col + FP32 GEMM.
+  void run_enc_conv3x3(const EncConv3x3& conv, const float* x_hwc, float* y_hwc, int H_in, int W_in, int H_out,
+                       int W_out, int stride, int pad_top, int pad_left, float* col_buf, std::size_t col_cap_floats,
+                       BlasEngine& blas, cudaStream_t stream) {
+    const std::size_t row_floats = static_cast<std::size_t>(W_out) * 9 * conv.c_in;
+    int max_rows = static_cast<int>(std::max<std::size_t>(1, col_cap_floats / std::max<std::size_t>(1, row_floats)));
+    max_rows = std::min(max_rows, H_out);
+
+    for (int r0 = 0; r0 < H_out; r0 += max_rows) {
+      int rc = std::min(max_rows, H_out - r0);
+      vae_kernels::im2col_hwc_3x3_reflect_f32(x_hwc, col_buf, H_in, W_in, conv.c_in, W_out, r0, rc, stride, pad_top,
+                                              pad_left, stream);
+      float* y_ptr = y_hwc + static_cast<std::size_t>(r0) * W_out * conv.c_out;
+      blas.gemm_f32_tn(rc * W_out, conv.c_out, 9 * conv.c_in, col_buf, conv.weight.data<float>(), y_ptr,
+                       conv.bias.data<float>(), stream);
+    }
+  }
+};
+
+VideoVAE::VideoVAE() = default;
+VideoVAE::~VideoVAE() = default;
+
+void VideoVAE::free_vram() noexcept {
+  impl_.reset();
+  loaded_ = false;
+}
+
+void VideoVAE::load(const std::filesystem::path& path, cudaStream_t stream) {
+  free_vram();
+  SafeTensorsReader reader;
+  reader.open(path);
+
+  std::string pfx;
+  if (reader.has("decoder.x_embedder.weight")) {
+    pfx = "";
+  } else if (reader.has("model.decoder.x_embedder.weight")) {
+    pfx = "model.";
+  } else {
+    throw std::runtime_error("VideoVAE::load: cannot find decoder.x_embedder.weight in " + path.string());
+  }
+
+  auto impl = std::make_unique<Impl>();
+  DeviceBuffer tmp_f32_dev;
+
+  // Decoder outer layers
+  load_f32_linear(reader, pfx + "post_quant_conv", kLatentCh, kLatentCh, impl->post_quant_conv, stream);
+  load_f32_linear(reader, pfx + "decoder.x_embedder", kEmbedDim, kLatentCh, impl->x_embedder, stream);
+  upload_f32(reader, pfx + "decoder.register_tokens", impl->register_tokens, stream);
+
+  // 36 ViT3D Transformer blocks
+  for (int i = 0; i < kNumLayers; ++i) {
+    const std::string bp = pfx + "decoder.transformer_blocks." + std::to_string(i) + ".";
+    auto& blk = impl->blocks[i];
+    upload_f32(reader, bp + "norm1.weight", blk.norm1_w, stream);
+    load_fp8_linear(reader, bp + "attn.to_qkv", 3 * kEmbedDim, kEmbedDim, blk.to_qkv, tmp_f32_dev, stream);
+    load_fp8_linear(reader, bp + "attn.to_out", kEmbedDim, kEmbedDim, blk.to_out, tmp_f32_dev, stream);
+    upload_f32(reader, bp + "scale1", blk.scale1, stream);
+
+    upload_f32(reader, bp + "norm2.weight", blk.norm2_w, stream);
+    load_fp8_linear(reader, bp + "ff.w1", 2 * kFfnDim, kEmbedDim, blk.ff_w1, tmp_f32_dev, stream);
+    load_fp8_linear(reader, bp + "ff.w2", kEmbedDim, kFfnDim, blk.ff_w2, tmp_f32_dev, stream);
+    upload_f32(reader, bp + "scale2", blk.scale2, stream);
+  }
+
+  upload_f32(reader, pfx + "decoder.norm_out.weight", impl->norm_out_w, stream);
+  upload_f32(reader, pfx + "decoder.norm_out.bias", impl->norm_out_b, stream);
+  load_f32_linear(reader, pfx + "decoder.proj_out", 3072, kEmbedDim, impl->proj_out, stream);
+
+  // Causal 3D CNN Encoder (if present)
+  if (reader.has(pfx + "encoder.conv_in.weight")) {
+    impl->has_encoder = true;
+    load_enc_conv3x3(reader, pfx + "encoder.conv_in", impl->enc_conv_in, stream);
+    for (int l = 0; l < 6; ++l) {
+      const std::string lp = pfx + "encoder.down." + std::to_string(l) + ".";
+      for (int b = 0; b < 2; ++b) {
+        const std::string bp = lp + "block." + std::to_string(b) + ".";
+        auto& rb = impl->enc_levels[l].blocks[b];
+        load_enc_gn(reader, bp + "norm1", rb.norm1, stream);
+        load_enc_conv3x3(reader, bp + "conv1", rb.conv1, stream);
+        load_enc_gn(reader, bp + "norm2", rb.norm2, stream);
+        load_enc_conv3x3(reader, bp + "conv2", rb.conv2, stream);
+        if (reader.has(bp + "nin_shortcut.weight")) {
+          rb.has_shortcut = true;
+          load_enc_conv1x1(reader, bp + "nin_shortcut", rb.shortcut, stream);
+        }
+      }
+      if (reader.has(lp + "downsample.conv.weight")) {
+        impl->enc_levels[l].has_downsample = true;
+        load_enc_conv3x3(reader, lp + "downsample.conv", impl->enc_levels[l].downsample, stream);
+      }
+    }
+    load_enc_gn(reader, pfx + "encoder.norm_out", impl->enc_norm_out, stream);
+    load_enc_conv3x3(reader, pfx + "encoder.conv_out", impl->enc_conv_out, stream);
+    load_enc_conv1x1(reader, pfx + "quant_conv", impl->quant_conv, stream);
+  }
+
+  H3BW_CUDA_CHECK(cudaStreamSynchronize(stream));
+  impl_ = std::move(impl);
+  loaded_ = true;
+}
+
+void VideoVAE::decode_video(const std::vector<float>& patch_latents, int latent_t, int H, int W, int target_frames,
+                            BlasEngine& blas, Arena& arena, cudaStream_t stream, const FrameChunkCallback& on_frames) {
+  if (!loaded_ || !impl_) throw std::runtime_error("VideoVAE::decode_video called before load()");
+  if (H <= 0 || W <= 0 || (H % 32) != 0 || (W % 32) != 0) {
+    throw std::runtime_error("VideoVAE::decode_video requires H and W positive multiples of 32");
+  }
+  if (latent_t <= 0) return;
+
+  const int H_lat = H / kSpatialRatio;
+  const int W_lat = W / kSpatialRatio;
+  const int hp = H / 32;
+  const int wp = W / 32;
+  const std::size_t expected_elems = static_cast<std::size_t>(latent_t) * hp * wp * 96;
+  if (patch_latents.size() < expected_elems) {
+    throw std::runtime_error("VideoVAE::decode_video: patch_latents smaller than expected");
+  }
+
+  // Exact temporal padding and chunking plan matching AutoencoderKL.decode_temporal.
+  const int pseudo_total_raw = latent_t + kTokenDrop;
+  const int rem = pseudo_total_raw % kTokensChunkSize;
+  const int pad_tokens = (rem == 0) ? 0 : (kTokensChunkSize - rem);
+  const int T_padded = latent_t + pad_tokens;
+  const int num_chunks = (pseudo_total_raw + pad_tokens) / kTokensChunkSize - 1;
+  if (num_chunks <= 0) {
+    throw std::runtime_error("VideoVAE::decode_video: latent_t too small for temporal chunking");
+  }
+
+  int pad_frames = 0;
+  constexpr int intra_tail = kClipLength % kTemporalRatio;  // 1
+  for (int k = 0; k < pad_tokens; ++k) {
+    pad_frames += (((latent_t + k) % kTokensChunkSize) == 0) ? intra_tail : kTemporalRatio;
+  }
+  const int total_logical_frames = num_chunks * kClipLength + kFrameOverlap;
+  const int output_frames = total_logical_frames - pad_frames;
+  const int final_target = (target_frames > 0 && target_frames < output_frames) ? target_frames : output_frames;
+  const int skip_leading = output_frames - final_target;  // causal trim keeps last target_frames
+
+  // 1. Unpatchify (1, 2, 2) + denormalize to [T_padded, H_lat, W_lat, 24] on CPU.
+  std::vector<float> z_thwc(static_cast<std::size_t>(T_padded) * H_lat * W_lat * kLatentCh);
+  for (int t = 0; t < latent_t; ++t) {
+    for (int hy = 0; hy < hp; ++hy) {
+      for (int wx = 0; wx < wp; ++wx) {
+        const float* src = patch_latents.data() + ((static_cast<std::size_t>(t) * hp + hy) * wp + wx) * 96;
+        for (int c = 0; c < kLatentCh; ++c) {
+          const float m = kVideoLatentsMean[c];
+          const float s = kVideoLatentsStd[c];
+          const float* sc = src + c * 4;
+          for (int ph = 0; ph < 2; ++ph) {
+            for (int pw = 0; pw < 2; ++pw) {
+              int y = hy * 2 + ph;
+              int x = wx * 2 + pw;
+              z_thwc[((static_cast<std::size_t>(t) * H_lat + y) * W_lat + x) * kLatentCh + c] =
+                  sc[ph * 2 + pw] * s + m;
+            }
+          }
+        }
+      }
+    }
+  }
+  // Replicate last latent frame if temporal padding is needed.
+  const std::size_t frame_lat_elems = static_cast<std::size_t>(H_lat) * W_lat * kLatentCh;
+  for (int k = 0; k < pad_tokens; ++k) {
+    std::memcpy(z_thwc.data() + static_cast<std::size_t>(latent_t + k) * frame_lat_elems,
+                z_thwc.data() + static_cast<std::size_t>(latent_t - 1) * frame_lat_elems,
+                frame_lat_elems * sizeof(float));
+  }
+
+  // 2. Compute exact official 256x256 spatial tiling (>= 64px overlap).
+  const TileSplit y_split = split_tiles(H, kTileSize, kTileOverlapMin);
+  const TileSplit x_split = split_tiles(W, kTileSize, kTileOverlapMin);
+  const int i_max = static_cast<int>(y_split.starts.size());
+  const int j_max = static_cast<int>(x_split.starts.size());
+
+  const int chunk_lat_t = kTokensChunkSize + kTokenOverlap;  // 7
+  const int chunk_vid_f = chunk_lat_t * kTemporalRatio;      // 28
+
+  int max_y_ov = 0;
+  for (int v : y_split.overlaps) max_y_ov = std::max(max_y_ov, v);
+  int max_x_ov = 0;
+  for (int v : x_split.overlaps) max_x_ov = std::max(max_x_ov, v);
+  int max_tile_h = 0;
+  for (int v : y_split.lens) max_tile_h = std::max(max_tile_h, v);
+  int max_tile_w = 0;
+  for (int v : x_split.lens) max_tile_w = std::max(max_tile_w, v);
+
+  // Pre-build raster tile coordinates and choose optimal batch size (up to kMaxTileBatch = 14).
+  // For 1344x768 (4x7 tiles) or portrait 768x1344 (7x4 tiles), batch_cap = 14 -> 2 uniform batches/chunk (1 CUDA Graph)
+  // when free VRAM > 6 GiB, else falls back gracefully to batch_cap = 7 (4 uniform batches/chunk).
+  struct TileCoord {
+    int i;
+    int j;
+  };
+  std::vector<TileCoord> raster_tiles;
+  raster_tiles.reserve(static_cast<std::size_t>(i_max) * j_max);
+  for (int i = 0; i < i_max; ++i) {
+    for (int j = 0; j < j_max; ++j) {
+      raster_tiles.push_back({i, j});
+    }
+  }
+  const int total_tiles = static_cast<int>(raster_tiles.size());
+  std::size_t free_vram_b = 0;
+  std::size_t total_vram_b = 0;
+  const bool allow_b14 =
+      (cudaMemGetInfo(&free_vram_b, &total_vram_b) == cudaSuccess) && (free_vram_b > (6ULL << 30));
+
+  constexpr int kFallbackMaxTileBatch = 8;
+  int batch_cap = std::min(total_tiles, kFallbackMaxTileBatch);
+  if (total_tiles >= kMaxTileBatch && (total_tiles % kMaxTileBatch == 0)) {
+    batch_cap = allow_b14 ? kMaxTileBatch : 7;
+  } else if (j_max >= 5 && j_max <= kFallbackMaxTileBatch) {
+    batch_cap = j_max;
+  } else if (i_max >= 5 && i_max <= kFallbackMaxTileBatch) {
+    batch_cap = i_max;
+  }
+
+  // Cache chunk canvas, overlap, double-buffered D2H, and pinned H2D ring buffers persistently in Impl.
+  const std::size_t canvas_elems = static_cast<std::size_t>(chunk_vid_f) * H * W * 3;
+  const std::size_t frame_rgb_elems = static_cast<std::size_t>(H) * W * 3;
+  const std::size_t temp_ov_elems = static_cast<std::size_t>(kFrameOverlap) * frame_rgb_elems;
+  const std::size_t out_u8_bytes = static_cast<std::size_t>(kClipLength) * frame_rgb_elems;
+  const std::size_t row_ov_bytes =
+      (max_y_ov > 0) ? (static_cast<std::size_t>(chunk_vid_f) * max_y_ov * max_tile_w * 3 * sizeof(float)) : 0;
+  const std::size_t left_ov_bytes =
+      (max_x_ov > 0) ? (static_cast<std::size_t>(chunk_vid_f) * max_tile_h * max_x_ov * 3 * sizeof(float)) : 0;
+  const std::size_t max_tile_in_bytes = static_cast<std::size_t>(batch_cap) * chunk_lat_t *
+                                        (max_tile_h / kSpatialRatio) * (max_tile_w / kSpatialRatio) * kLatentCh *
+                                        sizeof(float);
+
+  impl_->ensure_decode_buffers(canvas_elems * sizeof(float), temp_ov_elems * sizeof(float), out_u8_bytes, j_max,
+                               row_ov_bytes, left_ov_bytes, max_tile_in_bytes, stream);
+
+  // Reserve batched tile workspace once up front so CUDA Graph addresses stay stable across all chunks,
+  // and reset per-video delayed SwiGLU FP8 scales so every video calibrates fresh on batch 0.
+  impl_->ensure_tile_workspace(batch_cap, chunk_lat_t, max_tile_h / kSpatialRatio, max_tile_w / kSpatialRatio);
+  impl_->reset_delayed_swiglu_scales(stream);
+
+  int logical_cursor = 0;
+  int emitted_total = 0;
+
+  struct PendingEmit {
+    bool active = false;
+    int count = 0;
+  };
+  PendingEmit pending[2];
+  int next_slot = 0;
+
+  auto flush_slot = [&](int slot) {
+    if (!pending[slot].active) return;
+    impl_->ev_d2h_done[slot].sync();
+    const int cnt = pending[slot].count;
+    pending[slot].active = false;
+    pending[slot].count = 0;
+    if (on_frames) {
+      on_frames(impl_->h_out_u8[slot].data<uint8_t>(), cnt, H, W);
+    }
+  };
+
+  auto emit_device_frames = [&](const float* dev_frames_f32, int count) {
+    if (count <= 0 || emitted_total >= final_target) {
+      logical_cursor += count;
+      return;
+    }
+    // Trim pad_frames from end (logical_cursor >= output_frames) and skip_leading from start.
+    const int avail_before_pad = std::max(0, std::min(count, output_frames - logical_cursor));
+    const int local_start = std::max(0, skip_leading - logical_cursor);
+    const int local_end = std::min(avail_before_pad, skip_leading + final_target - logical_cursor);
+    const int emit_count = local_end - local_start;
+    logical_cursor += count;
+    if (emit_count <= 0) return;
+
+    const int slot = next_slot;
+    // Wait for any previous D2H on this slot and invoke on_frames in strict FIFO order before reusing slot.
+    flush_slot(slot);
+
+    const float* src = dev_frames_f32 + static_cast<std::size_t>(local_start) * frame_rgb_elems;
+    vae_kernels::imagenet_denorm_to_u8(src, impl_->d_out_u8_buf[slot].data<uint8_t>(), emit_count, H, W, stream);
+    impl_->ev_u8_ready[slot].record(stream);
+
+    const std::size_t nbytes = static_cast<std::size_t>(emit_count) * frame_rgb_elems;
+    H3BW_CUDA_CHECK(cudaStreamWaitEvent(impl_->copy_stream.get(), impl_->ev_u8_ready[slot].get(), 0));
+    H3BW_CUDA_CHECK(cudaMemcpyAsync(impl_->h_out_u8[slot].data<uint8_t>(), impl_->d_out_u8_buf[slot].data<uint8_t>(),
+                                    nbytes, cudaMemcpyDeviceToHost, impl_->copy_stream.get()));
+    impl_->ev_d2h_done[slot].record(impl_->copy_stream.get());
+
+    pending[slot].active = true;
+    pending[slot].count = emit_count;
+    next_slot = slot ^ 1;
+    emitted_total += emit_count;
+  };
+
+  bool tile_in_used[Impl::kTileInSlots] = {false, false, false, false};
+  int tile_in_slot = 0;
+
+  // 3. Stream-decode temporal chunks [5*c : 5*c + 7].
+  for (int c_idx = 0; c_idx < num_chunks; ++c_idx) {
+    const int t0 = c_idx * kTokensChunkSize;
+    const int t1 = std::min(t0 + chunk_lat_t, T_padded);
+    const int T_t = t1 - t0;
+    const int F_clip = T_t * kTemporalRatio;
+
+    for (int tile_idx = 0; tile_idx < total_tiles;) {
+      const int i0 = raster_tiles[tile_idx].i;
+      const int j0 = raster_tiles[tile_idx].j;
+      const int tile_h = y_split.lens[i0];
+      const int tile_w = x_split.lens[j0];
+      const int H_t = tile_h / kSpatialRatio;
+      const int W_t = tile_w / kSpatialRatio;
+
+      // Batch up to batch_cap consecutive raster tiles sharing identical (tile_h, tile_w).
+      int B_batch = 1;
+      while (B_batch < batch_cap && tile_idx + B_batch < total_tiles) {
+        const auto& tc = raster_tiles[tile_idx + B_batch];
+        if (y_split.lens[tc.i] != tile_h || x_split.lens[tc.j] != tile_w) break;
+        ++B_batch;
+      }
+
+      // Pack B_batch tile latents [B_batch, T_t, H_t, W_t, 24] into pinned host ring buffer slot.
+      if (tile_in_used[tile_in_slot]) {
+        impl_->ev_h2d_done[tile_in_slot].sync();
+      }
+      const std::size_t tile_lat_elems = static_cast<std::size_t>(T_t) * H_t * W_t * kLatentCh;
+      float* h_batch_ptr = impl_->h_tile_in[tile_in_slot].data<float>();
+      for (int b = 0; b < B_batch; ++b) {
+        const auto& tc = raster_tiles[tile_idx + b];
+        const int y_lat0 = y_split.starts[tc.i] / kSpatialRatio;
+        const int x_lat0 = x_split.starts[tc.j] / kSpatialRatio;
+        float* tile_dst = h_batch_ptr + static_cast<std::size_t>(b) * tile_lat_elems;
+        for (int lt = 0; lt < T_t; ++lt) {
+          for (int lh = 0; lh < H_t; ++lh) {
+            const float* row_src =
+                z_thwc.data() + ((static_cast<std::size_t>(t0 + lt) * H_lat + (y_lat0 + lh)) * W_lat + x_lat0) *
+                                    kLatentCh;
+            float* row_dst = tile_dst + (static_cast<std::size_t>(lt) * H_t + lh) * W_t * kLatentCh;
+            std::memcpy(row_dst, row_src, static_cast<std::size_t>(W_t) * kLatentCh * sizeof(float));
+          }
+        }
+      }
+
+      impl_->ensure_tile_workspace(B_batch, T_t, H_t, W_t);
+      H3BW_CUDA_CHECK(cudaMemcpyAsync(impl_->d_tile_in_f32.data<float>(), h_batch_ptr,
+                                      static_cast<std::size_t>(B_batch) * tile_lat_elems * sizeof(float),
+                                      cudaMemcpyHostToDevice, stream));
+      impl_->ev_h2d_done[tile_in_slot].record(stream);
+      tile_in_used[tile_in_slot] = true;
+      tile_in_slot = (tile_in_slot + 1) % Impl::kTileInSlots;
+
+      // Execute batched 36-layer ViT3D decoder (CUDA Graph replayed after first batch per shape).
+      impl_->run_tile_batch_with_graph(B_batch, T_t, H_t, W_t, blas, stream);
+
+      // Blend and place each decoded tile in exact raster order (vertical first, then horizontal).
+      const std::size_t tile_rgb_elems = static_cast<std::size_t>(F_clip) * tile_h * tile_w * 3;
+      for (int b = 0; b < B_batch; ++b) {
+        const int i = raster_tiles[tile_idx + b].i;
+        const int j = raster_tiles[tile_idx + b].j;
+        const int y_start = y_split.starts[i];
+        const int x_start = x_split.starts[j];
+        const int y_ov_prev = (i > 0) ? y_split.overlaps[i - 1] : 0;
+        const int y_ov_next = (i < i_max - 1) ? y_split.overlaps[i] : 0;
+        const int x_ov_prev = (j > 0) ? x_split.overlaps[j - 1] : 0;
+        const int x_ov_next = (j < j_max - 1) ? x_split.overlaps[j] : 0;
+        const int keep_h = tile_h - y_ov_next;
+        const int keep_w = tile_w - x_ov_next;
+
+        const float* curr_tile_rgb = impl_->d_tile_rgb_f32.data<float>() + static_cast<std::size_t>(b) * tile_rgb_elems;
+        const float* top_ov_ptr = (i > 0) ? impl_->d_prev_row_bottom[j].data<float>() : nullptr;
+        const float* left_ov_ptr = (j > 0) ? impl_->d_left_tile_right.data<float>() : nullptr;
+        vae_kernels::blend_and_place_tile_f32(curr_tile_rgb, top_ov_ptr, left_ov_ptr, impl_->d_canvas_buf.data<float>(),
+                                              F_clip, tile_h, tile_w, keep_h, keep_w, y_ov_prev, x_ov_prev, y_start,
+                                              x_start, H, W, stream);
+
+        // Save unblended right border for tile (i, j+1) and bottom border for tile (i+1, j).
+        if (x_ov_next > 0) {
+          vae_kernels::extract_tile_right_f32(curr_tile_rgb, impl_->d_left_tile_right.data<float>(), F_clip, tile_h,
+                                              tile_w, x_ov_next, stream);
+        }
+        if (y_ov_next > 0) {
+          vae_kernels::extract_tile_bottom_f32(curr_tile_rgb, impl_->d_next_row_bottom[j].data<float>(), F_clip, tile_h,
+                                               tile_w, y_ov_next, stream);
+        }
+
+        if (j == j_max - 1 && i < i_max - 1) {
+          std::swap(impl_->d_prev_row_bottom, impl_->d_next_row_bottom);
+        }
+      }
+
+      tile_idx += B_batch;
+    }
+
+    // Temporal chunk split matching AutoencoderKL._decode_temporal_streaming:
+    // j=0: frames [0..20), drop frame_pre_padding=3 -> [3..20) (17 frames)
+    const int j0_end = std::min(kChunkDecFrames, F_clip);
+    const int j0_count = std::max(0, j0_end - kFramePrePad);
+    float* j0_ptr = impl_->d_canvas_buf.data<float>() + static_cast<std::size_t>(kFramePrePad) * frame_rgb_elems;
+    if (c_idx > 0 && j0_count > 0) {
+      const int ov = std::min(kFrameOverlap, j0_count);
+      vae_kernels::temporal_blend_f32(j0_ptr, impl_->d_temp_ov_buf.data<float>(), ov, H, W, stream);
+    }
+    emit_device_frames(j0_ptr, j0_count);
+
+    // j=1: frames [20..F_clip), drop frame_pre_padding=3 -> [23..28) (5 frames)
+    const int j1_start = kChunkDecFrames + kFramePrePad;
+    const int j1_count = std::max(0, F_clip - j1_start);
+    if (j1_count > 0) {
+      const float* j1_ptr = impl_->d_canvas_buf.data<float>() + static_cast<std::size_t>(j1_start) * frame_rgb_elems;
+      if (c_idx == num_chunks - 1) {
+        emit_device_frames(j1_ptr, j1_count);
+      } else {
+        H3BW_CUDA_CHECK(cudaMemcpyAsync(impl_->d_temp_ov_buf.data<float>(), j1_ptr,
+                                        static_cast<std::size_t>(j1_count) * frame_rgb_elems * sizeof(float),
+                                        cudaMemcpyDeviceToDevice, stream));
+      }
+    }
+  }
+
+  // Flush final pending double-buffered D2H chunks in exact FIFO order and synchronize compute stream.
+  flush_slot(next_slot);
+  flush_slot(next_slot ^ 1);
+  H3BW_CUDA_CHECK(cudaStreamSynchronize(stream));
+}
+
+std::vector<float> VideoVAE::encode_image(const uint8_t* rgb, int H, int W, int seed, BlasEngine& blas, Arena& arena,
+                                          cudaStream_t stream) {
+  if (!loaded_ || !impl_) throw std::runtime_error("VideoVAE::encode_image called before load()");
+  if (!impl_->has_encoder) throw std::runtime_error("VideoVAE::encode_image: checkpoint has no encoder weights");
+  if (H <= 0 || W <= 0 || (H % 32) != 0 || (W % 32) != 0) {
+    throw std::runtime_error("VideoVAE::encode_image requires H and W positive multiples of 32");
+  }
+
+  // Upload uint8 RGB [H, W, 3] and ImageNet-normalize to FP32 HWC on GPU.
+  DeviceBuffer d_u8(static_cast<std::size_t>(H) * W * 3);
+  DeviceBuffer d_full_hwc(static_cast<std::size_t>(H) * W * 3 * sizeof(float));
+  d_u8.copy_from_host(rgb, static_cast<std::size_t>(H) * W * 3, stream);
+  vae_kernels::imagenet_norm_u8_to_hwc_f32(d_u8.data<uint8_t>(), d_full_hwc.data<float>(), H, W, stream);
+
+  // Exact official tiled_encode spatial tiling (256x256, >= 64px overlap).
+  const TileSplit y_split = split_tiles(H, kTileSize, kTileOverlapMin);
+  const TileSplit x_split = split_tiles(W, kTileSize, kTileOverlapMin);
+  const int i_max = static_cast<int>(y_split.starts.size());
+  const int j_max = static_cast<int>(x_split.starts.size());
+
+  int max_tile_h = 0, max_tile_w = 0;
+  for (int v : y_split.lens) max_tile_h = std::max(max_tile_h, v);
+  for (int v : x_split.lens) max_tile_w = std::max(max_tile_w, v);
+
+  // Max activation tensor size in EncoderFCN3D for a 256x256 tile:
+  // Level 0: 256*256*128 = 8.39M floats (32 MiB)
+  // Level 1: 128*128*256 = 4.19M floats (16 MiB)
+  const std::size_t max_act_floats = static_cast<std::size_t>(max_tile_h) * max_tile_w * 128;
+  // Chunked im2col buffer capped at 48 MiB (12M floats) for low VRAM footprint.
+  const std::size_t col_cap_floats = 12ULL << 20;
+
+  DeviceBuffer d_buf_x(max_act_floats * sizeof(float));
+  DeviceBuffer d_buf_h(max_act_floats * sizeof(float));
+  DeviceBuffer d_buf_tmp(max_act_floats * sizeof(float));
+  DeviceBuffer d_buf_sc(max_act_floats * sizeof(float));
+  DeviceBuffer d_col(col_cap_floats * sizeof(float));
+
+  // Store unblended moment tiles [tile_h/16, tile_w/16, 48] on host for exact vertical-then-horizontal blending.
+  std::vector<std::vector<float>> moment_tiles(static_cast<std::size_t>(i_max) * j_max);
+
+  for (int i = 0; i < i_max; ++i) {
+    const int y0 = y_split.starts[i];
+    const int tile_h = y_split.lens[i];
+    for (int j = 0; j < j_max; ++j) {
+      const int x0 = x_split.starts[j];
+      const int tile_w = x_split.lens[j];
+
+      // Extract tile [tile_h, tile_w, 3] into d_buf_tmp
+      vae_kernels::extract_hwc_tile_f32(d_full_hwc.data<float>(), d_buf_tmp.data<float>(), W, y0, x0, tile_h, tile_w,
+                                        3, stream);
+
+      int cur_h = tile_h;
+      int cur_w = tile_w;
+
+      // conv_in: 3 -> 128, k=3, pad=1 reflect
+      impl_->run_enc_conv3x3(impl_->enc_conv_in, d_buf_tmp.data<float>(), d_buf_x.data<float>(), cur_h, cur_w, cur_h,
+                             cur_w, /*stride=*/1, /*pad_top=*/1, /*pad_left=*/1, d_col.data<float>(), col_cap_floats,
+                             blas, stream);
+
+      // 6 encoder levels
+      for (int l = 0; l < 6; ++l) {
+        const auto& lvl = impl_->enc_levels[l];
+        for (int b = 0; b < 2; ++b) {
+          const auto& rb = lvl.blocks[b];
+          const int HW = cur_h * cur_w;
+          const int c_in = rb.conv1.c_in;
+          const int c_out = rb.conv1.c_out;
+
+          // norm1 + SiLU -> conv1
+          vae_kernels::groupnorm_silu_hwc_f32(d_buf_x.data<float>(), rb.norm1.weight.data<float>(),
+                                              rb.norm1.bias.data<float>(), d_buf_tmp.data<float>(), HW, c_in,
+                                              kEncGnGroups, kEncGnEps, stream);
+          impl_->run_enc_conv3x3(rb.conv1, d_buf_tmp.data<float>(), d_buf_h.data<float>(), cur_h, cur_w, cur_h, cur_w,
+                                 1, 1, 1, d_col.data<float>(), col_cap_floats, blas, stream);
+
+          // norm2 + SiLU -> conv2
+          vae_kernels::groupnorm_silu_hwc_f32(d_buf_h.data<float>(), rb.norm2.weight.data<float>(),
+                                              rb.norm2.bias.data<float>(), d_buf_tmp.data<float>(), HW, c_out,
+                                              kEncGnGroups, kEncGnEps, stream);
+          impl_->run_enc_conv3x3(rb.conv2, d_buf_tmp.data<float>(), d_buf_h.data<float>(), cur_h, cur_w, cur_h, cur_w,
+                                 1, 1, 1, d_col.data<float>(), col_cap_floats, blas, stream);
+
+          // Residual shortcut
+          if (rb.has_shortcut) {
+            blas.gemm_f32_tn(HW, c_out, c_in, d_buf_x.data<float>(), rb.shortcut.weight.data<float>(),
+                             d_buf_sc.data<float>(), rb.shortcut.bias.data<float>(), stream);
+            vae_kernels::add_f32(d_buf_x.data<float>(), d_buf_sc.data<float>(), d_buf_h.data<float>(),
+                                 static_cast<int64_t>(HW) * c_out, stream);
+          } else {
+            vae_kernels::add_f32(d_buf_x.data<float>(), d_buf_x.data<float>(), d_buf_h.data<float>(),
+                                 static_cast<int64_t>(HW) * c_out, stream);
+          }
+        }
+
+        if (lvl.has_downsample) {
+          // Downsample3D: right/bottom reflect pad (0, 1, 0, 1) + stride-2 3x3 conv -> pad_top=0, pad_left=0
+          const int next_h = cur_h / 2;
+          const int next_w = cur_w / 2;
+          impl_->run_enc_conv3x3(lvl.downsample, d_buf_x.data<float>(), d_buf_h.data<float>(), cur_h, cur_w, next_h,
+                                 next_w, /*stride=*/2, /*pad_top=*/0, /*pad_left=*/0, d_col.data<float>(),
+                                 col_cap_floats, blas, stream);
+          std::swap(d_buf_x, d_buf_h);
+          cur_h = next_h;
+          cur_w = next_w;
+        }
+      }
+
+      // norm_out + SiLU -> conv_out (1024 -> 48) -> quant_conv (48 -> 48)
+      const int lat_hw = cur_h * cur_w;
+      vae_kernels::groupnorm_silu_hwc_f32(d_buf_x.data<float>(), impl_->enc_norm_out.weight.data<float>(),
+                                          impl_->enc_norm_out.bias.data<float>(), d_buf_tmp.data<float>(), lat_hw,
+                                          impl_->enc_norm_out.channels, kEncGnGroups, kEncGnEps, stream);
+      impl_->run_enc_conv3x3(impl_->enc_conv_out, d_buf_tmp.data<float>(), d_buf_h.data<float>(), cur_h, cur_w, cur_h,
+                             cur_w, 1, 1, 1, d_col.data<float>(), col_cap_floats, blas, stream);
+      blas.gemm_f32_tn(lat_hw, 48, 48, d_buf_h.data<float>(), impl_->quant_conv.weight.data<float>(),
+                       d_buf_x.data<float>(), impl_->quant_conv.bias.data<float>(), stream);
+
+      auto& tile_m = moment_tiles[static_cast<std::size_t>(i) * j_max + j];
+      tile_m.resize(static_cast<std::size_t>(lat_hw) * 48);
+      d_buf_x.copy_to_host(tile_m.data(), tile_m.size() * sizeof(float), stream);
+      H3BW_CUDA_CHECK(cudaStreamSynchronize(stream));
+    }
+  }
+
+  // Blend moment tiles [H_lat, W_lat, 48] vertically then horizontally (exact AutoencoderKL.tiled_encode).
+  const int H_lat = H / kSpatialRatio;
+  const int W_lat = W / kSpatialRatio;
+  std::vector<float> moments(static_cast<std::size_t>(H_lat) * W_lat * 48, 0.0f);
+
+  for (int i = 0; i < i_max; ++i) {
+    const int y_lat0 = y_split.starts[i] / kSpatialRatio;
+    const int th = y_split.lens[i] / kSpatialRatio;
+    const int y_ov_prev = (i > 0) ? (y_split.overlaps[i - 1] / kSpatialRatio) : 0;
+    const int y_ov_next = (i < i_max - 1) ? (y_split.overlaps[i] / kSpatialRatio) : 0;
+    const int keep_h = th - y_ov_next;
+
+    for (int j = 0; j < j_max; ++j) {
+      const int x_lat0 = x_split.starts[j] / kSpatialRatio;
+      const int tw = x_split.lens[j] / kSpatialRatio;
+      const int x_ov_prev = (j > 0) ? (x_split.overlaps[j - 1] / kSpatialRatio) : 0;
+      const int x_ov_next = (j < j_max - 1) ? (x_split.overlaps[j] / kSpatialRatio) : 0;
+      const int keep_w = tw - x_ov_next;
+
+      const auto& curr = moment_tiles[static_cast<std::size_t>(i) * j_max + j];
+      const float* above = (i > 0) ? moment_tiles[static_cast<std::size_t>(i - 1) * j_max + j].data() : nullptr;
+      const int above_th = (i > 0) ? (y_split.lens[i - 1] / kSpatialRatio) : 0;
+      const float* left = (j > 0) ? moment_tiles[static_cast<std::size_t>(i) * j_max + (j - 1)].data() : nullptr;
+      const int left_tw = (j > 0) ? (x_split.lens[j - 1] / kSpatialRatio) : 0;
+
+      for (int ly = 0; ly < keep_h; ++ly) {
+        for (int lx = 0; lx < keep_w; ++lx) {
+          float* dst = moments.data() + (static_cast<std::size_t>(y_lat0 + ly) * W_lat + (x_lat0 + lx)) * 48;
+          const float* src = curr.data() + (static_cast<std::size_t>(ly) * tw + lx) * 48;
+          for (int c = 0; c < 48; ++c) {
+            float val = src[c];
+            if (above != nullptr && ly < y_ov_prev) {
+              float wb = static_cast<float>(ly) / static_cast<float>(y_ov_prev);
+              float wa = 1.0f - wb;
+              int ay = (above_th - y_ov_prev) + ly;
+              float a = above[(static_cast<std::size_t>(ay) * tw + lx) * 48 + c];
+              val = a * wa + val * wb;
+            }
+            if (left != nullptr && lx < x_ov_prev) {
+              float wb = static_cast<float>(lx) / static_cast<float>(x_ov_prev);
+              float wa = 1.0f - wb;
+              int ax = (left_tw - x_ov_prev) + lx;
+              float a = left[(static_cast<std::size_t>(ly) * left_tw + ax) * 48 + c];
+              val = a * wa + val * wb;
+            }
+            dst[c] = val;
+          }
+        }
+      }
+    }
+  }
+
+  // DiagonalGaussianDistribution sample + normalize (z - mean) / std + patchify (1, 2, 2) -> [(H/32)*(W/32), 96].
+  // Channel order in 96-dim patch matches official einsum("nctrhpwq->nthwcrpq"): c*4 + ph*2 + pw.
+  std::mt19937_64 rng(static_cast<uint64_t>(seed));
+  std::normal_distribution<float> normal(0.0f, 1.0f);
+  const bool do_sample = (seed >= 0);
+
+  std::vector<float> z_norm(static_cast<std::size_t>(kLatentCh) * H_lat * W_lat);
+  for (int c = 0; c < kLatentCh; ++c) {
+    const float inv_std = 1.0f / kVideoLatentsStd[c];
+    const float mu_c = kVideoLatentsMean[c];
+    for (int y = 0; y < H_lat; ++y) {
+      for (int x = 0; x < W_lat; ++x) {
+        const float* m = moments.data() + (static_cast<std::size_t>(y) * W_lat + x) * 48;
+        float mean = m[c];
+        float z = mean;
+        if (do_sample) {
+          float logvar = std::clamp(m[kLatentCh + c], -30.0f, 20.0f);
+          float std_v = std::exp(0.5f * logvar);
+          z = mean + std_v * normal(rng);
+        }
+        z_norm[(static_cast<std::size_t>(c) * H_lat + y) * W_lat + x] = (z - mu_c) * inv_std;
+      }
+    }
+  }
+
+  const int hp = H / 32;
+  const int wp = W / 32;
+  std::vector<float> out(static_cast<std::size_t>(hp) * wp * 96);
+  for (int hy = 0; hy < hp; ++hy) {
+    for (int wx = 0; wx < wp; ++wx) {
+      float* dst = out.data() + (static_cast<std::size_t>(hy) * wp + wx) * 96;
+      for (int c = 0; c < kLatentCh; ++c) {
+        for (int ph = 0; ph < 2; ++ph) {
+          for (int pw = 0; pw < 2; ++pw) {
+            int y = hy * 2 + ph;
+            int x = wx * 2 + pw;
+            dst[c * 4 + ph * 2 + pw] = z_norm[(static_cast<std::size_t>(c) * H_lat + y) * W_lat + x];
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+}  // namespace h3bw

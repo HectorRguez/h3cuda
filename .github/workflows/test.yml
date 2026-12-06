@@ -24,6 +24,9 @@ jobs:
         run: |
           test -f csrc/CMakeLists.txt
           test -f csrc/server/main.cpp
+          test -f csrc/models/dit/dit.cpp
+          test -f csrc/models/vae/video_vae.cpp
+          test -f csrc/models/qwen3vl/qwen3vl.cpp
           test ! -e cpp/optimize.patch
           test ! -e LICENSE-TELA
           ! grep -i "sfumato-ai/tela" Dockerfile pyproject.toml docker-compose.yml
