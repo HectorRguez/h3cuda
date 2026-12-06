@@ -24,6 +24,8 @@ class BlasEngine {
   void gemm_fp8_tn(int M, int N, int K, const __nv_fp8_e4m3* A, const float* a_scale, const __nv_fp8_e4m3* B,
                    const float* b_scale, __nv_bfloat16* C, const __nv_bfloat16* bias, cudaStream_t stream);
 
+  bool has_cached_fp8_tn(int M, int N, int K, bool want_bias, bool aligned16 = true) const;
+
   // Row-major C[M, N] = A_bf16[M, K] @ B_bf16[N, K]^T + optional bias[N] (BF16).
   void gemm_bf16_tn(int M, int N, int K, const __nv_bfloat16* A, const __nv_bfloat16* B, __nv_bfloat16* C,
                     const __nv_bfloat16* bias, cudaStream_t stream, float beta = 0.0f);
@@ -39,7 +41,11 @@ class BlasEngine {
  private:
   cublasLtHandle_t lt_ = nullptr;
   DeviceBuffer workspace_;
-  static constexpr std::size_t kWorkspaceBytes = 64ULL << 20;  // 64 MiB cuBLASLt workspace
+  static constexpr std::size_t kWorkspaceBytes = 128ULL << 20;  // 128 MiB cuBLASLt workspace
 };
+
+// Dequantize FP8 E4M3 tensor [numel] * (*scale_ptr) -> BF16 [numel].
+void dequant_fp8_to_bf16(const __nv_fp8_e4m3* x, const float* scale_ptr, __nv_bfloat16* out, int64_t numel,
+                         cudaStream_t stream);
 
 }  // namespace h3bw

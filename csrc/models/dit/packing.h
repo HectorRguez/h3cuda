@@ -32,7 +32,7 @@ inline constexpr int kAdalnFinalOut = 2 * kDim;         // 10752
 inline constexpr int kRotDim = 96;                      // 6 * 16
 inline constexpr int kRopeFreqLen = 16;
 inline constexpr float kNormEps = 1e-5f;
-inline constexpr int kSeqAlign = 64;
+inline constexpr int kSeqAlign = 128;
 inline constexpr int kFixedTimeBatch = 16;              // 16-aligned M for FP8 AdaLN GEMM & CUDA Graphs
 
 inline constexpr int32_t kTagPad = -1;

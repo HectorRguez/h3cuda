@@ -12,16 +12,17 @@ enum class AttnMode : uint8_t {
 struct SparkConfig {
   float topk_ratio = 0.20f;
   int block_size = 64;
-  bool reuse_mask = false;  // fresh per-step routing by default (+0.32 dB for ~1 s)
+  bool reuse_mask = true;  // reuse first Spark step routing mask across subsequent denoising steps
 };
 
 // Full Dense Blackwell sm_120a Attention (supports D=128 for DiT/Qwen3-VL and D=64 for 36L Video VAE).
 // Layout: Q [B, S_q, H_q, D], K [B, S_k, H_kv, D], V [B, S_k, H_kv, D], O [B, S_q, H_q, D] (BF16).
 // If valid_len > 0 (and B == 1), tokens [0..valid_len) attend to [0..valid_len) and [valid_len..S_q) output zeros.
-// Supports GQA (H_q % H_kv == 0) and causal masking (causal = true for Qwen3-VL).
+// Supports GQA (H_q % H_kv == 0), causal masking (causal = true for Qwen3-VL), and optional online skip-softmax
+// (skip_softmax_tau > 0 skips K-tiles whose warp row max is > tau log2-units below the running max).
 void attend_dense_sm120(const __nv_bfloat16* Q, const __nv_bfloat16* K, const __nv_bfloat16* V, __nv_bfloat16* O,
                         int B, int S_q, int S_k, int H_q, int H_kv, int D, int valid_len, bool causal,
-                        Arena& scratch, cudaStream_t stream);
+                        Arena& scratch, cudaStream_t stream, float skip_softmax_tau = 0.0f);
 
 // Block-Sparse Spark Blackwell sm_120a Attention (D=128, B=1, bidirectional over [0..valid_len)).
 // Computes pooled 64-token K block summaries, selects top-k blocks per Q-tile/head, and runs sparse TMA FP8 attention.
@@ -66,8 +67,17 @@ void qkv_split_qknorm_rope_to_fp8_sm120(const __nv_bfloat16* qkv, const __nv_bfl
 // Full Dense Blackwell sm_120a Attention directly from PreppedQkvFp8 (B=1, D=128, bidirectional).
 // Optional out_scale (device float[1]): if non-null, records exact per-tensor FP8 scale (amax / 448.0f)
 // of O in the epilogue so out_proj can skip Pass 1 of BF16->FP8 quantization.
+// Optional skip_softmax_tau > 0 skips K-tiles whose warp row max is > tau log2-units below the running max.
 void attend_dense_fp8_prepped_sm120(const PreppedQkvFp8& qkv_fp8, __nv_bfloat16* O,
-                                    float* out_scale, cudaStream_t stream);
+                                    float* out_scale, cudaStream_t stream,
+                                    float skip_softmax_tau = 0.0f);
+
+// Fused QKV-split + per-head unit-weight QK-RMSNorm + 3D GPT-NeoX RoPE + Q/K FP8 + V-transpose + Dense sm_120a Attention for D=64 (Video VAE).
+// qkv: [B, N, H, 3*64] BF16 (head-interleaved [Q_h, K_h, V_h] per head), rope_table: [N, 48] BF16 (cos[0..23], sin[0..23]).
+void attend_dense_from_qkv_d64_sm120(
+    const __nv_bfloat16* qkv, const __nv_bfloat16* rope_table, int rot_dim,
+    __nv_bfloat16* O, int B, int N, int H, float eps,
+    Arena& arena, cudaStream_t stream);
 
 // Block-Sparse Spark Blackwell sm_120a Attention directly from PreppedQkvFp8 (B=1, D=128, bidirectional).
 // Uses qkv_fp8.mean_Q / mean_K when computing a fresh routing mask (zero extra Q/K global reads).

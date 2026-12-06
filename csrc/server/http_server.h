@@ -28,7 +28,9 @@ struct ServerOptions {
   int step_skips = 0;  // 0..3
   float spark_topk = 0.20f;
   float spark_warmup = 0.25f;
-  bool spark_reuse_mask = false;
+  bool spark_reuse_mask = true;
+  float skip_softmax_tau = 0.0f;
+  int attn_cache_skips = 0;  // 0..2
   bool use_cuda_graph = true;
   float video_shift = 6.0f;
   float audio_shift = 3.0f;

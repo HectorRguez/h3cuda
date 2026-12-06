@@ -46,6 +46,19 @@ void residual_adaln_gate_add_bf16(__nv_bfloat16* x, const __nv_bfloat16* y, cons
                                   const int32_t* combined_indices, int gate_chunk_offset, int M, int D,
                                   cudaStream_t stream);
 
+// Fused:
+//   h[row] += gate_adaln[idx, gate_chunk_offset] * proj[row]
+//   out_fp8[row] = fp8_quant(rmsnorm(h[row], next_norm_w, eps) * (1 + next_scale) + next_shift, scale_cur)
+// Reads h and proj ONCE, stores updated h in-place, and writes next layer/sub-block FP8 activation directly.
+void residual_gate_add_rmsnorm_adaln_fp8_delayed(
+    __nv_bfloat16* h, const __nv_bfloat16* proj,
+    const __nv_bfloat16* gate_adaln_chunks, int gate_chunk_offset,
+    const __nv_bfloat16* next_norm_w,
+    const __nv_bfloat16* next_adaln_chunks, int next_chunk_offset,
+    const int32_t* combined_indices,
+    __nv_fp8_e4m3* out_fp8, const float* scale_cur, float* amax_next,
+    int M, int D, float eps, cudaStream_t stream);
+
 // Simple residual add: x[i] += y[i] (BF16).
 void residual_add_bf16(__nv_bfloat16* x, const __nv_bfloat16* y, int64_t numel, cudaStream_t stream);
 

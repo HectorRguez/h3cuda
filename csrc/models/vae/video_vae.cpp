@@ -19,35 +19,44 @@
 namespace h3bw {
 
 namespace vae_kernels {
-void scatter_patches_and_suffix_f32(const float* embedded, const float* reg_tokens_f32, float* x_out, int B_batch,
-                                    int num_patches, int num_reg, int D, cudaStream_t stream);
-void rmsnorm_f32_to_fp8(const float* x, const float* weight, __nv_fp8_e4m3* out_fp8, float* out_scale,
-                        float* inv_rms_buf, int M, int D, float eps, cudaStream_t stream);
-void qkv_split_qknorm_rope_batched_bf16(const __nv_bfloat16* qkv, const __nv_bfloat16* rope_table, int rot_dim,
-                                        __nv_bfloat16* q_out, __nv_bfloat16* k_out, __nv_bfloat16* v_out, int B_batch,
-                                        int N, int H, int D, float eps, cudaStream_t stream);
-void residual_layerscale_add_f32_bf16(float* x, const __nv_bfloat16* y, const float* scale, int M, int D,
-                                      cudaStream_t stream);
+void scatter_patches_and_suffix_bf16(const float* embedded, const float* reg_tokens_f32, __nv_bfloat16* x_out,
+                                     int B_batch, int num_patches, int num_reg, int D, cudaStream_t stream);
+void rmsnorm_bf16_to_fp8(const __nv_bfloat16* x, const float* weight, __nv_fp8_e4m3* out_fp8, float* out_scale,
+                         float* inv_rms_buf, int M, int D, float eps, cudaStream_t stream,
+                         float* delayed_scale_out = nullptr);
+void rmsnorm_bf16_to_fp8_delayed(const __nv_bfloat16* x, const float* weight, __nv_fp8_e4m3* out_fp8,
+                                 const float* scale_cur, float* amax_next, int M, int D, float eps,
+                                 cudaStream_t stream);
+void residual_layerscale_add_bf16(__nv_bfloat16* x, const __nv_bfloat16* y, const float* scale, int M, int D,
+                                  cudaStream_t stream);
+void residual_layerscale_rmsnorm_bf16_to_fp8_delayed(__nv_bfloat16* x, const __nv_bfloat16* y, const float* layer_scale,
+                                                     const float* norm_weight, __nv_fp8_e4m3* out_fp8,
+                                                     const float* scale_cur, float* amax_next, int M, int D, float eps,
+                                                     cudaStream_t stream);
+void quantize_bf16_to_fp8_delayed(const __nv_bfloat16* x, __nv_fp8_e4m3* out_fp8, const float* scale_cur,
+                                  float* amax_next, int64_t numel, cudaStream_t stream);
+void record_delayed_scale(const float* exact_scale, float* delayed_scale_out, cudaStream_t stream);
 void swiglu_to_fp8_fast(const __nv_bfloat16* gate_up, __nv_fp8_e4m3* out_fp8, float* out_scale, int M, int D,
                         cudaStream_t stream, float* delayed_scale_out = nullptr);
 void swiglu_to_fp8_delayed(const __nv_bfloat16* gate_up, __nv_fp8_e4m3* out_fp8, const float* scale_cur,
                            float* amax_next, int M, int D, cudaStream_t stream);
-void update_delayed_scales(float* scale_cur, float* amax_next, int num_layers, cudaStream_t stream);
-void layernorm_strip_suffix_f32(const float* x, const float* weight, const float* bias, float* out, int B_batch,
-                                int num_patches, int num_suffix, int D, float eps, cudaStream_t stream);
-void unpack_vit3d_patches_batched_f32(const float* proj_out, float* tile_f32, int B_batch, int T_t, int H_t, int W_t,
-                                      cudaStream_t stream);
-void blend_and_place_tile_f32(const float* curr_tile, const float* prev_row_bottom, const float* left_tile_right,
-                              float* canvas, int F, int tile_h, int tile_w, int keep_h, int keep_w, int y_ov_prev,
-                              int x_ov_prev, int y_start, int x_start, int full_h, int full_w, cudaStream_t stream);
-void extract_tile_bottom_f32(const float* curr_tile, float* dst_bottom, int F, int tile_h, int tile_w, int y_ov,
-                             cudaStream_t stream);
-void extract_tile_right_f32(const float* curr_tile, float* dst_right, int F, int tile_h, int tile_w, int x_ov,
-                            cudaStream_t stream);
-void temporal_blend_f32(float* chunk_frames, const float* prev_overlap, int overlap_frames, int H, int W,
-                        cudaStream_t stream);
-void imagenet_denorm_to_u8(const float* frames_f32, uint8_t* out_u8, int num_frames, int H, int W,
-                           cudaStream_t stream);
+void update_delayed_scales(float* scale_cur, float* amax_next, int num_slots, cudaStream_t stream);
+void layernorm_strip_suffix_bf16(const __nv_bfloat16* x, const float* weight, const float* bias, __nv_bfloat16* out,
+                                 int B_batch, int num_patches, int num_suffix, int D, float eps, cudaStream_t stream);
+void unpack_vit3d_patches_batched_bf16(const __nv_bfloat16* proj_out, __nv_bfloat16* tile_bf16, int B_batch, int T_t,
+                                       int H_t, int W_t, cudaStream_t stream);
+void blend_and_place_tile_bf16(const __nv_bfloat16* curr_tile, const __nv_bfloat16* prev_row_bottom,
+                               const __nv_bfloat16* left_tile_right, __nv_bfloat16* canvas, int F, int tile_h,
+                               int tile_w, int keep_h, int keep_w, int y_ov_prev, int x_ov_prev, int y_start,
+                               int x_start, int full_h, int full_w, cudaStream_t stream);
+void extract_tile_bottom_bf16(const __nv_bfloat16* curr_tile, __nv_bfloat16* dst_bottom, int F, int tile_h, int tile_w,
+                              int y_ov, cudaStream_t stream);
+void extract_tile_right_bf16(const __nv_bfloat16* curr_tile, __nv_bfloat16* dst_right, int F, int tile_h, int tile_w,
+                             int x_ov, cudaStream_t stream);
+void temporal_blend_bf16(__nv_bfloat16* chunk_frames, const __nv_bfloat16* prev_overlap, int overlap_frames, int H,
+                         int W, cudaStream_t stream);
+void imagenet_denorm_bf16_to_u8(const __nv_bfloat16* frames_bf16, uint8_t* out_u8, int num_frames, int H, int W,
+                                cudaStream_t stream);
 void imagenet_norm_u8_to_hwc_f32(const uint8_t* rgb_u8, float* out_hwc, int H, int W, cudaStream_t stream);
 void extract_hwc_tile_f32(const float* full_hwc, float* tile_hwc, int full_w, int y0, int x0, int tile_h, int tile_w,
                           int C, cudaStream_t stream);
@@ -224,6 +233,13 @@ struct F32Linear {
   int K = 0;
 };
 
+struct BF16Linear {
+  DeviceBuffer weight_buf;
+  DeviceBuffer bias_buf;
+  int N = 0;
+  int K = 0;
+};
+
 struct VitBlockWeights {
   DeviceBuffer norm1_w;
   FP8Linear to_qkv;
@@ -355,6 +371,20 @@ void load_f32_linear(const SafeTensorsReader& r, const std::string& prefix, int 
   out.K = expected_K;
   out.weight_buf.copy_from_host(wf.data(), wf.size() * sizeof(float), stream);
   upload_f32(r, prefix + ".bias", out.bias_buf, stream);
+}
+
+void load_bf16_linear(const SafeTensorsReader& r, const std::string& prefix, int expected_N, int expected_K,
+                      BF16Linear& out, cudaStream_t stream) {
+  auto wf = r.load_f32(prefix + ".weight");
+  if (static_cast<int64_t>(wf.size()) != static_cast<int64_t>(expected_N) * expected_K) {
+    throw std::runtime_error("VideoVAE: unexpected linear weight size for " + prefix);
+  }
+  out.N = expected_N;
+  out.K = expected_K;
+  std::vector<__nv_bfloat16> wb(wf.size());
+  for (std::size_t i = 0; i < wf.size(); ++i) wb[i] = float_to_bf16_host(wf[i]);
+  out.weight_buf.copy_from_host(wb.data(), wb.size() * sizeof(__nv_bfloat16), stream);
+  upload_bf16_from_f32(r, prefix + ".bias", out.bias_buf, stream);
 }
 
 // Loads CausalConv3d weight [C_out, C_in, kT=3, 3, 3] for T=1 inference:
@@ -492,7 +522,7 @@ struct VideoVAE::Impl {
   std::array<VitBlockWeights, kNumLayers> blocks;
   DeviceBuffer norm_out_w;
   DeviceBuffer norm_out_b;
-  F32Linear proj_out;
+  BF16Linear proj_out;
 
   // Encoder weights
   bool has_encoder = false;
@@ -518,27 +548,27 @@ struct VideoVAE::Impl {
 
   DeviceBuffer d_tile_in_f32;
   DeviceBuffer d_tile_pq_f32;
-  DeviceBuffer d_x_f32;
-  DeviceBuffer d_norm_f32;
+  DeviceBuffer d_x_bf16;
+  DeviceBuffer d_embed_f32;  // [total_patches, 2048] FP32 for x_embedder; reused as BF16 norm_out staging
   DeviceBuffer d_inv_rms_f32;
   DeviceBuffer d_act_fp8;
   DeviceBuffer d_act_scale;
   DeviceBuffer d_qkv_bf16;
-  DeviceBuffer d_q_bf16;
-  DeviceBuffer d_k_bf16;
-  DeviceBuffer d_v_bf16;
   DeviceBuffer d_attn_out_bf16;
   DeviceBuffer d_proj_bf16;
   DeviceBuffer d_ffn_up_bf16;
-  DeviceBuffer d_tile_proj_f32;
-  DeviceBuffer d_tile_rgb_f32;
+  DeviceBuffer d_tile_proj_bf16;
+  DeviceBuffer d_tile_rgb_bf16;
 
-  // Persistent per-layer delayed-scale FP8 buffers for 1-pass SwiGLU inside captured CUDA Graphs.
-  DeviceBuffer d_swiglu_scale_cur;  // [kNumLayers] FP32
-  DeviceBuffer d_swiglu_amax_next;  // [kNumLayers] FP32
-  bool swiglu_scales_initialized = false;
+  // Persistent per-layer delayed-scale FP8 buffers for 1-pass quant inside captured CUDA Graphs:
+  // 4 slots/layer: [0]=norm1, [1]=attn_out, [2]=norm2, [3]=swiglu (36 * 4 = 144 floats).
+  static constexpr int kDelayedSlotsPerLayer = 4;
+  static constexpr int kNumDelayedScales = kNumLayers * kDelayedSlotsPerLayer;
+  DeviceBuffer d_delayed_scale_cur;  // [kNumDelayedScales] FP32
+  DeviceBuffer d_delayed_amax_next;  // [kNumDelayedScales] FP32
+  bool delayed_scales_initialized = false;
 
-  // Persistent decode canvas / overlap / double-buffered D2H & pinned H2D staging buffers.
+  // Persistent decode canvas / overlap (BF16) / double-buffered D2H & pinned H2D staging buffers.
   DeviceBuffer d_canvas_buf;
   DeviceBuffer d_temp_ov_buf;
   DeviceBuffer d_out_u8_buf[2];
@@ -560,22 +590,22 @@ struct VideoVAE::Impl {
     }
   }
 
-  void ensure_delayed_swiglu_buffers() {
-    if (!d_swiglu_scale_cur) {
-      d_swiglu_scale_cur.alloc(static_cast<std::size_t>(kNumLayers) * sizeof(float));
-      d_swiglu_scale_cur.zero();
+  void ensure_delayed_scale_buffers() {
+    if (!d_delayed_scale_cur) {
+      d_delayed_scale_cur.alloc(static_cast<std::size_t>(kNumDelayedScales) * sizeof(float));
+      d_delayed_scale_cur.zero();
     }
-    if (!d_swiglu_amax_next) {
-      d_swiglu_amax_next.alloc(static_cast<std::size_t>(kNumLayers) * sizeof(float));
-      d_swiglu_amax_next.zero();
+    if (!d_delayed_amax_next) {
+      d_delayed_amax_next.alloc(static_cast<std::size_t>(kNumDelayedScales) * sizeof(float));
+      d_delayed_amax_next.zero();
     }
   }
 
-  void reset_delayed_swiglu_scales(cudaStream_t stream) {
-    ensure_delayed_swiglu_buffers();
-    d_swiglu_scale_cur.zero(stream);
-    d_swiglu_amax_next.zero(stream);
-    swiglu_scales_initialized = false;
+  void reset_delayed_scales(cudaStream_t stream) {
+    ensure_delayed_scale_buffers();
+    d_delayed_scale_cur.zero(stream);
+    d_delayed_amax_next.zero(stream);
+    delayed_scales_initialized = false;
   }
 
   void ensure_decode_buffers(std::size_t canvas_bytes, std::size_t temp_ov_bytes, std::size_t out_u8_bytes, int j_max,
@@ -621,14 +651,14 @@ struct VideoVAE::Impl {
   }
 
   void ensure_tile_workspace(int B_batch, int T_t, int H_t, int W_t) {
-    ensure_delayed_swiglu_buffers();
+    ensure_delayed_scale_buffers();
     const int num_patches = T_t * H_t * W_t;
     const int N = num_patches + kNumSuffixTokens;
     const int total_patches = B_batch * num_patches;
     const int total_tokens = B_batch * N;
     const int M_fp8 = static_cast<int>(align_up(static_cast<std::size_t>(total_tokens), 16));
 
-    const int S_pad = static_cast<int>(align_up(static_cast<std::size_t>(N), 64));
+    const int S_pad = static_cast<int>(align_up(static_cast<std::size_t>(N), 128));
     const std::size_t attn_arena_need =
         static_cast<std::size_t>(B_batch) * kNumHeads * S_pad * (3ULL * kDimHead + 8ULL) +
         static_cast<std::size_t>(B_batch) * kNumHeads * kDimHead * 8ULL + (16ULL << 20);
@@ -648,28 +678,25 @@ struct VideoVAE::Impl {
 
     d_tile_in_f32.alloc(static_cast<std::size_t>(alloc_max_total_patches) * kLatentCh * sizeof(float));
     d_tile_pq_f32.alloc(static_cast<std::size_t>(alloc_max_total_patches) * kLatentCh * sizeof(float));
-    d_x_f32.alloc(static_cast<std::size_t>(alloc_max_M_pad) * kEmbedDim * sizeof(float));
-    d_norm_f32.alloc(static_cast<std::size_t>(alloc_max_total_patches) * kEmbedDim * sizeof(float));
+    d_x_bf16.alloc(static_cast<std::size_t>(alloc_max_M_pad) * kEmbedDim * sizeof(__nv_bfloat16));
+    d_embed_f32.alloc(static_cast<std::size_t>(alloc_max_total_patches) * kEmbedDim * sizeof(float));
     d_inv_rms_f32.alloc(static_cast<std::size_t>(alloc_max_M_pad) * sizeof(float));
     d_act_fp8.alloc(static_cast<std::size_t>(alloc_max_M_pad) * kFfnDim * sizeof(__nv_fp8_e4m3));
     d_act_fp8.zero();
     d_act_scale.alloc(sizeof(float));
     d_qkv_bf16.alloc(static_cast<std::size_t>(alloc_max_M_pad) * (3 * kEmbedDim) * sizeof(__nv_bfloat16));
-    d_q_bf16.alloc(static_cast<std::size_t>(alloc_max_M_pad) * kEmbedDim * sizeof(__nv_bfloat16));
-    d_k_bf16.alloc(static_cast<std::size_t>(alloc_max_M_pad) * kEmbedDim * sizeof(__nv_bfloat16));
-    d_v_bf16.alloc(static_cast<std::size_t>(alloc_max_M_pad) * kEmbedDim * sizeof(__nv_bfloat16));
     d_attn_out_bf16.alloc(static_cast<std::size_t>(alloc_max_M_pad) * kEmbedDim * sizeof(__nv_bfloat16));
     d_proj_bf16.alloc(static_cast<std::size_t>(alloc_max_M_pad) * kEmbedDim * sizeof(__nv_bfloat16));
     d_ffn_up_bf16.alloc(static_cast<std::size_t>(alloc_max_M_pad) * (2 * kFfnDim) * sizeof(__nv_bfloat16));
-    d_tile_proj_f32.alloc(static_cast<std::size_t>(alloc_max_total_patches) * 3072 * sizeof(float));
-    d_tile_rgb_f32.alloc(static_cast<std::size_t>(alloc_max_total_patches) * 3072 * sizeof(float));
+    d_tile_proj_bf16.alloc(static_cast<std::size_t>(alloc_max_total_patches) * 3072 * sizeof(__nv_bfloat16));
+    d_tile_rgb_bf16.alloc(static_cast<std::size_t>(alloc_max_total_patches) * 3072 * sizeof(__nv_bfloat16));
 
-    // Dedicated arena for attend_dense_sm120 so captured CUDA Graph pointers stay valid forever.
+    // Dedicated arena for attend_dense_from_qkv_d64_sm120 so captured CUDA Graph pointers stay valid forever.
     graph_arena.reserve(arena_target);
   }
 
   void run_tile_batch_forward(int B_batch, int T_t, int H_t, int W_t, const __nv_bfloat16* rope_table,
-                              BlasEngine& blas, cudaStream_t stream, bool use_delayed_swiglu) {
+                              BlasEngine& blas, cudaStream_t stream, bool use_delayed) {
     const int num_patches = T_t * H_t * W_t;
     const int N = num_patches + kNumSuffixTokens;
     const int total_patches = B_batch * num_patches;
@@ -683,84 +710,138 @@ struct VideoVAE::Impl {
                      post_quant_conv.weight_buf.data<float>(), d_tile_pq_f32.data<float>(),
                      post_quant_conv.bias_buf.data<float>(), stream);
 
-    // 2. x_embedder (24 -> 2048, FP32) into d_norm_f32 staging buffer
+    // 2. x_embedder (24 -> 2048, FP32) into d_embed_f32 staging buffer
     blas.gemm_f32_tn(total_patches, kEmbedDim, kLatentCh, d_tile_pq_f32.data<float>(),
-                     x_embedder.weight_buf.data<float>(), d_norm_f32.data<float>(), x_embedder.bias_buf.data<float>(),
-                     stream);
+                     x_embedder.weight_buf.data<float>(), d_embed_f32.data<float>(),
+                     x_embedder.bias_buf.data<float>(), stream);
 
-    // 3. Scatter embedded patches + append 4 register_tokens + 1 zero cls_token for each tile in batch
-    vae_kernels::scatter_patches_and_suffix_f32(d_norm_f32.data<float>(), register_tokens.data<float>(),
-                                                d_x_f32.data<float>(), B_batch, num_patches, kNumRegTokens, kEmbedDim,
-                                                stream);
+    // 3. Scatter embedded patches + append 4 register_tokens + 1 zero cls_token directly into BF16 residual stream
+    vae_kernels::scatter_patches_and_suffix_bf16(d_embed_f32.data<float>(), register_tokens.data<float>(),
+                                                 d_x_bf16.data<__nv_bfloat16>(), B_batch, num_patches, kNumRegTokens,
+                                                 kEmbedDim, stream);
 
-    // 4. 36 ViT3D Transformer blocks (FP32 residual stream + batched FP8 GEMMs + batched Dense sm_120a Attention)
-    for (int l = 0; l < kNumLayers; ++l) {
-      const auto& blk = blocks[l];
+    float* scale_cur_base = d_delayed_scale_cur.data<float>();
+    float* amax_next_base = d_delayed_amax_next.data<float>();
 
-      // Attention sub-block
-      vae_kernels::rmsnorm_f32_to_fp8(d_x_f32.data<float>(), blk.norm1_w.data<float>(), d_act_fp8.data<__nv_fp8_e4m3>(),
-                                      d_act_scale.data<float>(), d_inv_rms_f32.data<float>(), total_tokens, kEmbedDim,
-                                      kVitEps, stream);
-      blas.gemm_fp8_tn(M_fp8, 3 * kEmbedDim, kEmbedDim, d_act_fp8.data<__nv_fp8_e4m3>(), d_act_scale.data<float>(),
-                       blk.to_qkv.w.data, blk.to_qkv.w.scale, d_qkv_bf16.data<__nv_bfloat16>(), blk.to_qkv.bias,
-                       stream);
-      vae_kernels::qkv_split_qknorm_rope_batched_bf16(d_qkv_bf16.data<__nv_bfloat16>(), rope_table, kRotDim,
-                                                      d_q_bf16.data<__nv_bfloat16>(), d_k_bf16.data<__nv_bfloat16>(),
-                                                      d_v_bf16.data<__nv_bfloat16>(), B_batch, N, kNumHeads, kDimHead,
-                                                      kVitEps, stream);
-      {
-        Arena::Scope attn_scope(graph_arena);
-        attend_dense_sm120(d_q_bf16.data<__nv_bfloat16>(), d_k_bf16.data<__nv_bfloat16>(),
-                           d_v_bf16.data<__nv_bfloat16>(), d_attn_out_bf16.data<__nv_bfloat16>(), /*B=*/B_batch,
-                           /*S_q=*/N, /*S_k=*/N, /*H_q=*/kNumHeads, /*H_kv=*/kNumHeads, /*D=*/kDimHead,
-                           /*valid_len=*/0, /*causal=*/false, graph_arena, stream);
-      }
-      quantize_bf16_to_fp8_tensor(d_attn_out_bf16.data<__nv_bfloat16>(), d_act_fp8.data<__nv_fp8_e4m3>(),
-                                  d_act_scale.data<float>(), static_cast<int64_t>(total_tokens) * kEmbedDim, stream);
-      blas.gemm_fp8_tn(M_fp8, kEmbedDim, kEmbedDim, d_act_fp8.data<__nv_fp8_e4m3>(), d_act_scale.data<float>(),
-                       blk.to_out.w.data, blk.to_out.w.scale, d_proj_bf16.data<__nv_bfloat16>(), blk.to_out.bias,
-                       stream);
-      vae_kernels::residual_layerscale_add_f32_bf16(d_x_f32.data<float>(), d_proj_bf16.data<__nv_bfloat16>(),
-                                                    blk.scale1.data<float>(), total_tokens, kEmbedDim, stream);
+    // 4. 36 ViT3D Transformer blocks (BF16 residual stream + batched FP8 GEMMs + batched Dense sm_120a Attention)
+    if (use_delayed) {
+      // Layer 0 norm1 (1-pass delayed-scale RMSNorm -> FP8); layers 1..35 norm1 are fused with previous MLP residual.
+      vae_kernels::rmsnorm_bf16_to_fp8_delayed(d_x_bf16.data<__nv_bfloat16>(), blocks[0].norm1_w.data<float>(),
+                                               d_act_fp8.data<__nv_fp8_e4m3>(), scale_cur_base + 0, amax_next_base + 0,
+                                               total_tokens, kEmbedDim, kVitEps, stream);
+      for (int l = 0; l < kNumLayers; ++l) {
+        const auto& blk = blocks[l];
+        const int base = l * kDelayedSlotsPerLayer;
 
-      // FFN (SwiGLU) sub-block
-      vae_kernels::rmsnorm_f32_to_fp8(d_x_f32.data<float>(), blk.norm2_w.data<float>(), d_act_fp8.data<__nv_fp8_e4m3>(),
-                                      d_act_scale.data<float>(), d_inv_rms_f32.data<float>(), total_tokens, kEmbedDim,
-                                      kVitEps, stream);
-      blas.gemm_fp8_tn(M_fp8, 2 * kFfnDim, kEmbedDim, d_act_fp8.data<__nv_fp8_e4m3>(), d_act_scale.data<float>(),
-                       blk.ff_w1.w.data, blk.ff_w1.w.scale, d_ffn_up_bf16.data<__nv_bfloat16>(), blk.ff_w1.bias,
-                       stream);
-      if (use_delayed_swiglu) {
-        const float* layer_scale_cur = d_swiglu_scale_cur.data<float>() + l;
-        float* layer_amax_next = d_swiglu_amax_next.data<float>() + l;
+        // Attention sub-block (d_act_fp8 already holds norm1(x) quantized with scale_cur_base[base + 0])
+        blas.gemm_fp8_tn(M_fp8, 3 * kEmbedDim, kEmbedDim, d_act_fp8.data<__nv_fp8_e4m3>(), scale_cur_base + base + 0,
+                         blk.to_qkv.w.data, blk.to_qkv.w.scale, d_qkv_bf16.data<__nv_bfloat16>(), blk.to_qkv.bias,
+                         stream);
+        {
+          Arena::Scope attn_scope(graph_arena);
+          attend_dense_from_qkv_d64_sm120(d_qkv_bf16.data<__nv_bfloat16>(), rope_table, kRotDim,
+                                          d_attn_out_bf16.data<__nv_bfloat16>(), /*B=*/B_batch, /*N=*/N,
+                                          /*H=*/kNumHeads, kVitEps, graph_arena, stream);
+        }
+        vae_kernels::quantize_bf16_to_fp8_delayed(d_attn_out_bf16.data<__nv_bfloat16>(),
+                                                  d_act_fp8.data<__nv_fp8_e4m3>(), scale_cur_base + base + 1,
+                                                  amax_next_base + base + 1,
+                                                  static_cast<int64_t>(total_tokens) * kEmbedDim, stream);
+        blas.gemm_fp8_tn(M_fp8, kEmbedDim, kEmbedDim, d_act_fp8.data<__nv_fp8_e4m3>(), scale_cur_base + base + 1,
+                         blk.to_out.w.data, blk.to_out.w.scale, d_proj_bf16.data<__nv_bfloat16>(), blk.to_out.bias,
+                         stream);
+
+        // Fused Residual1 + Norm2 -> FP8 (1-pass!)
+        vae_kernels::residual_layerscale_rmsnorm_bf16_to_fp8_delayed(
+            d_x_bf16.data<__nv_bfloat16>(), d_proj_bf16.data<__nv_bfloat16>(), blk.scale1.data<float>(),
+            blk.norm2_w.data<float>(), d_act_fp8.data<__nv_fp8_e4m3>(), scale_cur_base + base + 2,
+            amax_next_base + base + 2, total_tokens, kEmbedDim, kVitEps, stream);
+
+        // FFN (SwiGLU) sub-block
+        blas.gemm_fp8_tn(M_fp8, 2 * kFfnDim, kEmbedDim, d_act_fp8.data<__nv_fp8_e4m3>(), scale_cur_base + base + 2,
+                         blk.ff_w1.w.data, blk.ff_w1.w.scale, d_ffn_up_bf16.data<__nv_bfloat16>(), blk.ff_w1.bias,
+                         stream);
         vae_kernels::swiglu_to_fp8_delayed(d_ffn_up_bf16.data<__nv_bfloat16>(), d_act_fp8.data<__nv_fp8_e4m3>(),
-                                           layer_scale_cur, layer_amax_next, total_tokens, kFfnDim, stream);
-        blas.gemm_fp8_tn(M_fp8, kEmbedDim, kFfnDim, d_act_fp8.data<__nv_fp8_e4m3>(), layer_scale_cur, blk.ff_w2.w.data,
-                         blk.ff_w2.w.scale, d_proj_bf16.data<__nv_bfloat16>(), blk.ff_w2.bias, stream);
-      } else {
-        float* layer_scale_cur = d_swiglu_scale_cur.data<float>() + l;
+                                           scale_cur_base + base + 3, amax_next_base + base + 3, total_tokens, kFfnDim,
+                                           stream);
+        blas.gemm_fp8_tn(M_fp8, kEmbedDim, kFfnDim, d_act_fp8.data<__nv_fp8_e4m3>(), scale_cur_base + base + 3,
+                         blk.ff_w2.w.data, blk.ff_w2.w.scale, d_proj_bf16.data<__nv_bfloat16>(), blk.ff_w2.bias,
+                         stream);
+
+        if (l + 1 < kNumLayers) {
+          // Fused Residual2 + Next-Layer Norm1 -> FP8 (1-pass!)
+          const int next_norm1_slot = (l + 1) * kDelayedSlotsPerLayer + 0;
+          vae_kernels::residual_layerscale_rmsnorm_bf16_to_fp8_delayed(
+              d_x_bf16.data<__nv_bfloat16>(), d_proj_bf16.data<__nv_bfloat16>(), blk.scale2.data<float>(),
+              blocks[l + 1].norm1_w.data<float>(), d_act_fp8.data<__nv_fp8_e4m3>(), scale_cur_base + next_norm1_slot,
+              amax_next_base + next_norm1_slot, total_tokens, kEmbedDim, kVitEps, stream);
+        } else {
+          vae_kernels::residual_layerscale_add_bf16(d_x_bf16.data<__nv_bfloat16>(), d_proj_bf16.data<__nv_bfloat16>(),
+                                                    blk.scale2.data<float>(), total_tokens, kEmbedDim, stream);
+        }
+      }
+    } else {
+      // Exact 2-pass warmup path (Batch 0 outside CUDA Graph): calibrates all 36 * 4 delayed scales with 1.20x headroom.
+      for (int l = 0; l < kNumLayers; ++l) {
+        const auto& blk = blocks[l];
+        const int base = l * kDelayedSlotsPerLayer;
+
+        // Attention sub-block
+        vae_kernels::rmsnorm_bf16_to_fp8(d_x_bf16.data<__nv_bfloat16>(), blk.norm1_w.data<float>(),
+                                         d_act_fp8.data<__nv_fp8_e4m3>(), d_act_scale.data<float>(),
+                                         d_inv_rms_f32.data<float>(), total_tokens, kEmbedDim, kVitEps, stream,
+                                         scale_cur_base + base + 0);
+        blas.gemm_fp8_tn(M_fp8, 3 * kEmbedDim, kEmbedDim, d_act_fp8.data<__nv_fp8_e4m3>(), d_act_scale.data<float>(),
+                         blk.to_qkv.w.data, blk.to_qkv.w.scale, d_qkv_bf16.data<__nv_bfloat16>(), blk.to_qkv.bias,
+                         stream);
+        {
+          Arena::Scope attn_scope(graph_arena);
+          attend_dense_from_qkv_d64_sm120(d_qkv_bf16.data<__nv_bfloat16>(), rope_table, kRotDim,
+                                          d_attn_out_bf16.data<__nv_bfloat16>(), /*B=*/B_batch, /*N=*/N,
+                                          /*H=*/kNumHeads, kVitEps, graph_arena, stream);
+        }
+        quantize_bf16_to_fp8_tensor(d_attn_out_bf16.data<__nv_bfloat16>(), d_act_fp8.data<__nv_fp8_e4m3>(),
+                                    d_act_scale.data<float>(), static_cast<int64_t>(total_tokens) * kEmbedDim, stream);
+        vae_kernels::record_delayed_scale(d_act_scale.data<float>(), scale_cur_base + base + 1, stream);
+        blas.gemm_fp8_tn(M_fp8, kEmbedDim, kEmbedDim, d_act_fp8.data<__nv_fp8_e4m3>(), d_act_scale.data<float>(),
+                         blk.to_out.w.data, blk.to_out.w.scale, d_proj_bf16.data<__nv_bfloat16>(), blk.to_out.bias,
+                         stream);
+        vae_kernels::residual_layerscale_add_bf16(d_x_bf16.data<__nv_bfloat16>(), d_proj_bf16.data<__nv_bfloat16>(),
+                                                  blk.scale1.data<float>(), total_tokens, kEmbedDim, stream);
+
+        // FFN (SwiGLU) sub-block
+        vae_kernels::rmsnorm_bf16_to_fp8(d_x_bf16.data<__nv_bfloat16>(), blk.norm2_w.data<float>(),
+                                         d_act_fp8.data<__nv_fp8_e4m3>(), d_act_scale.data<float>(),
+                                         d_inv_rms_f32.data<float>(), total_tokens, kEmbedDim, kVitEps, stream,
+                                         scale_cur_base + base + 2);
+        blas.gemm_fp8_tn(M_fp8, 2 * kFfnDim, kEmbedDim, d_act_fp8.data<__nv_fp8_e4m3>(), d_act_scale.data<float>(),
+                         blk.ff_w1.w.data, blk.ff_w1.w.scale, d_ffn_up_bf16.data<__nv_bfloat16>(), blk.ff_w1.bias,
+                         stream);
         vae_kernels::swiglu_to_fp8_fast(d_ffn_up_bf16.data<__nv_bfloat16>(), d_act_fp8.data<__nv_fp8_e4m3>(),
-                                        d_act_scale.data<float>(), total_tokens, kFfnDim, stream, layer_scale_cur);
+                                        d_act_scale.data<float>(), total_tokens, kFfnDim, stream,
+                                        scale_cur_base + base + 3);
         blas.gemm_fp8_tn(M_fp8, kEmbedDim, kFfnDim, d_act_fp8.data<__nv_fp8_e4m3>(), d_act_scale.data<float>(),
                          blk.ff_w2.w.data, blk.ff_w2.w.scale, d_proj_bf16.data<__nv_bfloat16>(), blk.ff_w2.bias,
                          stream);
+        vae_kernels::residual_layerscale_add_bf16(d_x_bf16.data<__nv_bfloat16>(), d_proj_bf16.data<__nv_bfloat16>(),
+                                                  blk.scale2.data<float>(), total_tokens, kEmbedDim, stream);
       }
-      vae_kernels::residual_layerscale_add_f32_bf16(d_x_f32.data<float>(), d_proj_bf16.data<__nv_bfloat16>(),
-                                                    blk.scale2.data<float>(), total_tokens, kEmbedDim, stream);
     }
 
-    // 5. norm_out (FP32 LayerNorm on patch rows only; drops 5 suffix tokens per tile cleanly)
-    vae_kernels::layernorm_strip_suffix_f32(d_x_f32.data<float>(), norm_out_w.data<float>(), norm_out_b.data<float>(),
-                                            d_norm_f32.data<float>(), B_batch, num_patches, kNumSuffixTokens, kEmbedDim,
-                                            kVitEps, stream);
+    // 5. norm_out (FP32 internal LayerNorm on patch rows only; drops 5 suffix tokens per tile -> BF16 staging)
+    __nv_bfloat16* d_norm_bf16 = d_embed_f32.data<__nv_bfloat16>();
+    vae_kernels::layernorm_strip_suffix_bf16(d_x_bf16.data<__nv_bfloat16>(), norm_out_w.data<float>(),
+                                             norm_out_b.data<float>(), d_norm_bf16, B_batch, num_patches,
+                                             kNumSuffixTokens, kEmbedDim, kVitEps, stream);
 
-    // 6. proj_out (2048 -> 3072 FP32)
-    blas.gemm_f32_tn(total_patches, 3072, kEmbedDim, d_norm_f32.data<float>(), proj_out.weight_buf.data<float>(),
-                     d_tile_proj_f32.data<float>(), proj_out.bias_buf.data<float>(), stream);
+    // 6. proj_out (2048 -> 3072 BF16 Tensor Core GEMM)
+    blas.gemm_bf16_tn(total_patches, 3072, kEmbedDim, d_norm_bf16, proj_out.weight_buf.data<__nv_bfloat16>(),
+                      d_tile_proj_bf16.data<__nv_bfloat16>(), proj_out.bias_buf.data<__nv_bfloat16>(), stream);
 
-    // 7. Unpatchify all B_batch tiles (B, T_t, H_t, W_t, 3, 4, 16, 16) -> [B, T_t*4, H_t*16, W_t*16, 3] FP32
-    vae_kernels::unpack_vit3d_patches_batched_f32(d_tile_proj_f32.data<float>(), d_tile_rgb_f32.data<float>(), B_batch,
-                                                  T_t, H_t, W_t, stream);
+    // 7. Unpatchify all B_batch tiles (B, T_t, H_t, W_t, 3, 4, 16, 16) -> [B, T_t*4, H_t*16, W_t*16, 3] BF16
+    vae_kernels::unpack_vit3d_patches_batched_bf16(d_tile_proj_bf16.data<__nv_bfloat16>(),
+                                                   d_tile_rgb_bf16.data<__nv_bfloat16>(), B_batch, T_t, H_t, W_t,
+                                                   stream);
   }
 
   void run_tile_batch_with_graph(int B_batch, int T_t, int H_t, int W_t, BlasEngine& blas, cudaStream_t stream) {
@@ -775,18 +856,18 @@ struct VideoVAE::Impl {
     }
 
     if (cached != nullptr) {
-      if (!swiglu_scales_initialized) {
+      if (!delayed_scales_initialized) {
         // First batch of a fresh decode_video() call when the shape's graph is already cached:
-        // run exact 2-pass SwiGLU outside the graph to initialize d_swiglu_scale_cur[0..35] with 1.20x headroom.
+        // run exact 2-pass outside the graph to initialize d_delayed_scale_cur[0..143] with 1.20x headroom.
         graph_arena.reset();
         run_tile_batch_forward(B_batch, T_t, H_t, W_t, cached->rope_table.data<__nv_bfloat16>(), blas, stream,
-                               /*use_delayed_swiglu=*/false);
-        swiglu_scales_initialized = true;
+                               /*use_delayed=*/false);
+        delayed_scales_initialized = true;
         return;
       }
       cached->graph.launch(stream);
-      vae_kernels::update_delayed_scales(d_swiglu_scale_cur.data<float>(), d_swiglu_amax_next.data<float>(), kNumLayers,
-                                         stream);
+      vae_kernels::update_delayed_scales(d_delayed_scale_cur.data<float>(), d_delayed_amax_next.data<float>(),
+                                         kNumDelayedScales, stream);
       return;
     }
 
@@ -799,19 +880,19 @@ struct VideoVAE::Impl {
     entry.rope_table.copy_from_host(rope.data(), rope.size() * sizeof(__nv_bfloat16), stream);
     const __nv_bfloat16* rope_ptr = entry.rope_table.data<__nv_bfloat16>();
 
-    // Warmup once outside graph capture: populates cuBLASLt heuristics AND calibrates d_swiglu_scale_cur[0..35].
+    // Warmup once outside graph capture: populates cuBLASLt heuristics AND calibrates d_delayed_scale_cur[0..143].
     graph_arena.reset();
-    run_tile_batch_forward(B_batch, T_t, H_t, W_t, rope_ptr, blas, stream, /*use_delayed_swiglu=*/false);
-    swiglu_scales_initialized = true;
+    run_tile_batch_forward(B_batch, T_t, H_t, W_t, rope_ptr, blas, stream, /*use_delayed=*/false);
+    delayed_scales_initialized = true;
     H3BW_CUDA_CHECK(cudaStreamSynchronize(stream));
 
-    // Capture 1-pass delayed-scale graph for all subsequent tile batches.
+    // Capture 1-pass fused delayed-scale graph for all subsequent tile batches.
     graph_arena.reset();
     entry.graph.capture(stream, [&]() {
-      run_tile_batch_forward(B_batch, T_t, H_t, W_t, rope_ptr, blas, stream, /*use_delayed_swiglu=*/true);
+      run_tile_batch_forward(B_batch, T_t, H_t, W_t, rope_ptr, blas, stream, /*use_delayed=*/true);
     });
     graph_cache.push_back(std::move(entry));
-    // Note: warmup already computed the exact output for the current d_tile_in_f32 into d_tile_rgb_f32.
+    // Note: warmup already computed the exact output for the current d_tile_in_f32 into d_tile_rgb_bf16.
   }
 
   // Runs a 2D spatial 3x3 reflect-padded conv (T=1 slice of CausalConv3d) in HWC layout using chunked im2col + FP32 GEMM.
@@ -880,7 +961,7 @@ void VideoVAE::load(const std::filesystem::path& path, cudaStream_t stream) {
 
   upload_f32(reader, pfx + "decoder.norm_out.weight", impl->norm_out_w, stream);
   upload_f32(reader, pfx + "decoder.norm_out.bias", impl->norm_out_b, stream);
-  load_f32_linear(reader, pfx + "decoder.proj_out", 3072, kEmbedDim, impl->proj_out, stream);
+  load_bf16_linear(reader, pfx + "decoder.proj_out", 3072, kEmbedDim, impl->proj_out, stream);
 
   // Causal 3D CNN Encoder (if present)
   if (reader.has(pfx + "encoder.conv_in.weight")) {
@@ -1030,26 +1111,26 @@ void VideoVAE::decode_video(const std::vector<float>& patch_latents, int latent_
     batch_cap = i_max;
   }
 
-  // Cache chunk canvas, overlap, double-buffered D2H, and pinned H2D ring buffers persistently in Impl.
+  // Cache chunk canvas, overlap (BF16), double-buffered D2H, and pinned H2D ring buffers persistently in Impl.
   const std::size_t canvas_elems = static_cast<std::size_t>(chunk_vid_f) * H * W * 3;
   const std::size_t frame_rgb_elems = static_cast<std::size_t>(H) * W * 3;
   const std::size_t temp_ov_elems = static_cast<std::size_t>(kFrameOverlap) * frame_rgb_elems;
   const std::size_t out_u8_bytes = static_cast<std::size_t>(kClipLength) * frame_rgb_elems;
   const std::size_t row_ov_bytes =
-      (max_y_ov > 0) ? (static_cast<std::size_t>(chunk_vid_f) * max_y_ov * max_tile_w * 3 * sizeof(float)) : 0;
+      (max_y_ov > 0) ? (static_cast<std::size_t>(chunk_vid_f) * max_y_ov * max_tile_w * 3 * sizeof(__nv_bfloat16)) : 0;
   const std::size_t left_ov_bytes =
-      (max_x_ov > 0) ? (static_cast<std::size_t>(chunk_vid_f) * max_tile_h * max_x_ov * 3 * sizeof(float)) : 0;
+      (max_x_ov > 0) ? (static_cast<std::size_t>(chunk_vid_f) * max_tile_h * max_x_ov * 3 * sizeof(__nv_bfloat16)) : 0;
   const std::size_t max_tile_in_bytes = static_cast<std::size_t>(batch_cap) * chunk_lat_t *
                                         (max_tile_h / kSpatialRatio) * (max_tile_w / kSpatialRatio) * kLatentCh *
                                         sizeof(float);
 
-  impl_->ensure_decode_buffers(canvas_elems * sizeof(float), temp_ov_elems * sizeof(float), out_u8_bytes, j_max,
-                               row_ov_bytes, left_ov_bytes, max_tile_in_bytes, stream);
+  impl_->ensure_decode_buffers(canvas_elems * sizeof(__nv_bfloat16), temp_ov_elems * sizeof(__nv_bfloat16),
+                               out_u8_bytes, j_max, row_ov_bytes, left_ov_bytes, max_tile_in_bytes, stream);
 
   // Reserve batched tile workspace once up front so CUDA Graph addresses stay stable across all chunks,
-  // and reset per-video delayed SwiGLU FP8 scales so every video calibrates fresh on batch 0.
+  // and reset per-video delayed FP8 scales so every video calibrates fresh on batch 0.
   impl_->ensure_tile_workspace(batch_cap, chunk_lat_t, max_tile_h / kSpatialRatio, max_tile_w / kSpatialRatio);
-  impl_->reset_delayed_swiglu_scales(stream);
+  impl_->reset_delayed_scales(stream);
 
   int logical_cursor = 0;
   int emitted_total = 0;
@@ -1072,7 +1153,7 @@ void VideoVAE::decode_video(const std::vector<float>& patch_latents, int latent_
     }
   };
 
-  auto emit_device_frames = [&](const float* dev_frames_f32, int count) {
+  auto emit_device_frames = [&](const __nv_bfloat16* dev_frames_bf16, int count) {
     if (count <= 0 || emitted_total >= final_target) {
       logical_cursor += count;
       return;
@@ -1089,8 +1170,8 @@ void VideoVAE::decode_video(const std::vector<float>& patch_latents, int latent_
     // Wait for any previous D2H on this slot and invoke on_frames in strict FIFO order before reusing slot.
     flush_slot(slot);
 
-    const float* src = dev_frames_f32 + static_cast<std::size_t>(local_start) * frame_rgb_elems;
-    vae_kernels::imagenet_denorm_to_u8(src, impl_->d_out_u8_buf[slot].data<uint8_t>(), emit_count, H, W, stream);
+    const __nv_bfloat16* src = dev_frames_bf16 + static_cast<std::size_t>(local_start) * frame_rgb_elems;
+    vae_kernels::imagenet_denorm_bf16_to_u8(src, impl_->d_out_u8_buf[slot].data<uint8_t>(), emit_count, H, W, stream);
     impl_->ev_u8_ready[slot].record(stream);
 
     const std::size_t nbytes = static_cast<std::size_t>(emit_count) * frame_rgb_elems;
@@ -1178,21 +1259,22 @@ void VideoVAE::decode_video(const std::vector<float>& patch_latents, int latent_
         const int keep_h = tile_h - y_ov_next;
         const int keep_w = tile_w - x_ov_next;
 
-        const float* curr_tile_rgb = impl_->d_tile_rgb_f32.data<float>() + static_cast<std::size_t>(b) * tile_rgb_elems;
-        const float* top_ov_ptr = (i > 0) ? impl_->d_prev_row_bottom[j].data<float>() : nullptr;
-        const float* left_ov_ptr = (j > 0) ? impl_->d_left_tile_right.data<float>() : nullptr;
-        vae_kernels::blend_and_place_tile_f32(curr_tile_rgb, top_ov_ptr, left_ov_ptr, impl_->d_canvas_buf.data<float>(),
-                                              F_clip, tile_h, tile_w, keep_h, keep_w, y_ov_prev, x_ov_prev, y_start,
-                                              x_start, H, W, stream);
+        const __nv_bfloat16* curr_tile_rgb =
+            impl_->d_tile_rgb_bf16.data<__nv_bfloat16>() + static_cast<std::size_t>(b) * tile_rgb_elems;
+        const __nv_bfloat16* top_ov_ptr = (i > 0) ? impl_->d_prev_row_bottom[j].data<__nv_bfloat16>() : nullptr;
+        const __nv_bfloat16* left_ov_ptr = (j > 0) ? impl_->d_left_tile_right.data<__nv_bfloat16>() : nullptr;
+        vae_kernels::blend_and_place_tile_bf16(curr_tile_rgb, top_ov_ptr, left_ov_ptr,
+                                               impl_->d_canvas_buf.data<__nv_bfloat16>(), F_clip, tile_h, tile_w,
+                                               keep_h, keep_w, y_ov_prev, x_ov_prev, y_start, x_start, H, W, stream);
 
         // Save unblended right border for tile (i, j+1) and bottom border for tile (i+1, j).
         if (x_ov_next > 0) {
-          vae_kernels::extract_tile_right_f32(curr_tile_rgb, impl_->d_left_tile_right.data<float>(), F_clip, tile_h,
-                                              tile_w, x_ov_next, stream);
+          vae_kernels::extract_tile_right_bf16(curr_tile_rgb, impl_->d_left_tile_right.data<__nv_bfloat16>(), F_clip,
+                                               tile_h, tile_w, x_ov_next, stream);
         }
         if (y_ov_next > 0) {
-          vae_kernels::extract_tile_bottom_f32(curr_tile_rgb, impl_->d_next_row_bottom[j].data<float>(), F_clip, tile_h,
-                                               tile_w, y_ov_next, stream);
+          vae_kernels::extract_tile_bottom_bf16(curr_tile_rgb, impl_->d_next_row_bottom[j].data<__nv_bfloat16>(),
+                                                F_clip, tile_h, tile_w, y_ov_next, stream);
         }
 
         if (j == j_max - 1 && i < i_max - 1) {
@@ -1207,10 +1289,11 @@ void VideoVAE::decode_video(const std::vector<float>& patch_latents, int latent_
     // j=0: frames [0..20), drop frame_pre_padding=3 -> [3..20) (17 frames)
     const int j0_end = std::min(kChunkDecFrames, F_clip);
     const int j0_count = std::max(0, j0_end - kFramePrePad);
-    float* j0_ptr = impl_->d_canvas_buf.data<float>() + static_cast<std::size_t>(kFramePrePad) * frame_rgb_elems;
+    __nv_bfloat16* j0_ptr =
+        impl_->d_canvas_buf.data<__nv_bfloat16>() + static_cast<std::size_t>(kFramePrePad) * frame_rgb_elems;
     if (c_idx > 0 && j0_count > 0) {
       const int ov = std::min(kFrameOverlap, j0_count);
-      vae_kernels::temporal_blend_f32(j0_ptr, impl_->d_temp_ov_buf.data<float>(), ov, H, W, stream);
+      vae_kernels::temporal_blend_bf16(j0_ptr, impl_->d_temp_ov_buf.data<__nv_bfloat16>(), ov, H, W, stream);
     }
     emit_device_frames(j0_ptr, j0_count);
 
@@ -1218,12 +1301,13 @@ void VideoVAE::decode_video(const std::vector<float>& patch_latents, int latent_
     const int j1_start = kChunkDecFrames + kFramePrePad;
     const int j1_count = std::max(0, F_clip - j1_start);
     if (j1_count > 0) {
-      const float* j1_ptr = impl_->d_canvas_buf.data<float>() + static_cast<std::size_t>(j1_start) * frame_rgb_elems;
+      const __nv_bfloat16* j1_ptr =
+          impl_->d_canvas_buf.data<__nv_bfloat16>() + static_cast<std::size_t>(j1_start) * frame_rgb_elems;
       if (c_idx == num_chunks - 1) {
         emit_device_frames(j1_ptr, j1_count);
       } else {
-        H3BW_CUDA_CHECK(cudaMemcpyAsync(impl_->d_temp_ov_buf.data<float>(), j1_ptr,
-                                        static_cast<std::size_t>(j1_count) * frame_rgb_elems * sizeof(float),
+        H3BW_CUDA_CHECK(cudaMemcpyAsync(impl_->d_temp_ov_buf.data<__nv_bfloat16>(), j1_ptr,
+                                        static_cast<std::size_t>(j1_count) * frame_rgb_elems * sizeof(__nv_bfloat16),
                                         cudaMemcpyDeviceToDevice, stream));
       }
     }

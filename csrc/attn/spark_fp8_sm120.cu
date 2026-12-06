@@ -274,20 +274,24 @@ __global__ void spark_score_and_topk_kernel(
 // Step 2: Blackwell sm_120a Block-Sparse Spark FP8 FlashAttention kernel.
 // Iterates exclusively over the active K-block list selected for each (h, qb).
 // Optimizations:
-//   - Exact 32,768 bytes (32.0 KB) SMEM (smem_K[2] + smem_V[2] only) -> guaranteed 3 CTAs/SM = 12 warps/SM on sm_120!
+//   - Hardware 2D TMA (CUtensorMap + mbarrier) double-buffered K/V loads with single __syncthreads()/tile.
+//   - Zero-shuffle P@V via k-permuted V_fp8_T (plain pack_fp8x4, zero __shfl_sync / zero __byte_perm).
+//   - 32,784 bytes (32.02 KB) SMEM (smem_K[2] + smem_V[2] + mbar[2]) -> guaranteed 3 CTAs/SM = 12 warps/SM on sm_120!
 //   - Per-64-token-tile K-scale (k_tile_scale[H, total_k_tiles]): 0 smem_kscale, 0 inner LDS, single scalar sc*raw_m,
 //     and sc folded into fmaf(s, sc, neg_m_sub) before ex2.approx.
-//   - Interleaved SFU ex2.approx + pack_p_quad_fp8 with Tensor Core P@V QMMAs.
+//   - Interleaved SFU ex2.approx + FP8 packing with Tensor Core P@V QMMAs.
 //   - Hoisted active_blocks & k_tile_scale loads + optional fused per-tensor output amax->scale epilogue.
 template <int D>
 __global__ void __launch_bounds__(NUM_THREADS, 3)
 flash_attn_spark_fp8_sm120_kernel(
     const uint8_t* __restrict__ Q_fp8,         // [H, S_pad, D]
     const float* __restrict__ q_scale,         // [H, S_pad]
-    const uint8_t* __restrict__ K_fp8,         // [H, S_pad, D]
+    const uint8_t* __restrict__ K_fp8,         // [H, S_pad, D] (< sm_90 fallback)
     const float* __restrict__ k_tile_scale,    // [H, total_k_tiles]
-    const uint8_t* __restrict__ V_fp8_T,       // [H, total_k_tiles, D, 64]
+    const uint8_t* __restrict__ V_fp8_T,       // [H, total_k_tiles, D, 64] (< sm_90 fallback)
     const float* __restrict__ v_scale,         // [H, D]
+    __grid_constant__ const CUtensorMap tma_K,
+    __grid_constant__ const CUtensorMap tma_V,
     const uint32_t* __restrict__ mask_buf,     // [H, mask_blocks, 1 + mask_blocks]
     __nv_bfloat16* __restrict__ O,             // [S, H, D]
     float* __restrict__ out_scale,             // Optional [1] per-tensor FP8 scale (amax / 448.0f)
@@ -310,9 +314,12 @@ flash_attn_spark_fp8_sm120_kernel(
   const int q_row0 = q_tile_start + wid * 16 + groupID;
   const int q_row1 = q_row0 + 8;
 
-  // Exact 32,768 bytes (32.0 KB) for D=128 -> 3 CTAs/SM = 96 KB <= 100 KB (12 warps/SM).
-  __shared__ alignas(128) uint8_t smem_K[2][BN * D];
-  __shared__ alignas(128) uint8_t smem_V[2][D * BN];
+  // 32,784 bytes (32.02 KB) for D=128 (alignas(1024) matches TMA swizzle atoms) -> 3 CTAs/SM = 12 warps/SM.
+  __shared__ alignas(1024) uint8_t smem_K[2][BN * D];
+  __shared__ alignas(1024) uint8_t smem_V[2][D * BN];
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 900)
+  __shared__ alignas(8)    uint64_t mbar[2];
+#endif
 
   // Stage Q tile [BM=64, D] through smem_K[0] into warp-persistent registers.
   {
@@ -344,6 +351,13 @@ flash_attn_spark_fp8_sm120_kernel(
                   &smem_K[0][swizzle_tile<D>(m_row, m_col)]);
     }
   }
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 900)
+  if (tid == 0) {
+    mbarrier_init(&mbar[0], 1);
+    mbarrier_init(&mbar[1], 1);
+    fence_proxy_async_shared_cta();
+  }
+#endif
   __syncthreads();
 
   const float* qs_ptr = q_scale + static_cast<size_t>(h) * S_pad;
@@ -357,13 +371,26 @@ flash_attn_spark_fp8_sm120_kernel(
   const uint32_t* active_blocks = mask_row + 1;
 
   const int total_k_tiles = S_pad / BN;
-  const uint8_t* K_head = K_fp8 + static_cast<size_t>(h) * S_pad * D;
-  const uint8_t* V_head = V_fp8_T + static_cast<size_t>(h) * total_k_tiles * (static_cast<size_t>(D) * BN);
   const float* kscale_head = k_tile_scale + static_cast<size_t>(h) * total_k_tiles;
 
-  auto load_kv_tile = [&](int kt, int st) {
-    const uint8_t* K_tile = K_head + static_cast<size_t>(kt) * (BN * D) + tid * 16;
-    const uint8_t* V_tile = V_head + static_cast<size_t>(kt) * (D * BN) + tid * 16;
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 900)
+  (void)K_fp8;
+  (void)V_fp8_T;
+  const int32_t k_head_row = static_cast<int32_t>(static_cast<size_t>(h) * S_pad);
+  const int32_t v_head_row = static_cast<int32_t>(static_cast<size_t>(h) * total_k_tiles * D);
+  auto load_kv_tile_tma = [&](int tile_k, int st) {
+    mbarrier_arrive_expect_tx(&mbar[st], static_cast<uint32_t>(BN * D + D * BN));
+    tma_load_2d(&smem_K[st][0], &tma_K, &mbar[st], 0, k_head_row + tile_k * BN);
+    tma_load_2d(&smem_V[st][0], &tma_V, &mbar[st], 0, v_head_row + tile_k * D);
+  };
+#else
+  (void)tma_K;
+  (void)tma_V;
+  const uint8_t* K_head = K_fp8 + static_cast<size_t>(h) * S_pad * D;
+  const uint8_t* V_head = V_fp8_T + static_cast<size_t>(h) * total_k_tiles * (static_cast<size_t>(D) * BN);
+  auto load_kv_tile_cp = [&](int tile_k, int st) {
+    const uint8_t* K_tile = K_head + static_cast<size_t>(tile_k) * (BN * D) + tid * 16;
+    const uint8_t* V_tile = V_head + static_cast<size_t>(tile_k) * (D * BN) + tid * 16;
 
     constexpr int K_ROW_CHUNKS = D / 16;
     constexpr int K_ITERS = ((BN * D) / 16) / NUM_THREADS;  // 4 for D=128, 2 for D=64
@@ -381,6 +408,7 @@ flash_attn_spark_fp8_sm120_kernel(
     }
     cp_async_commit();
   };
+#endif
 
   float o_acc[DN_TILES][4];
   #pragma unroll
@@ -396,21 +424,38 @@ flash_attn_spark_fp8_sm120_kernel(
   int kt = 0;
   if (num_active > 0) {
     kt = static_cast<int>(active_blocks[0]);
-    load_kv_tile(kt, 0);
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 900)
+    if (tid == 0) {
+      load_kv_tile_tma(kt, 0);
+    }
+#else
+    load_kv_tile_cp(kt, 0);
+#endif
   }
 
   for (int idx = 0; idx < num_active; ++idx) {
     const int cur = idx & 1;
     const int nxt = cur ^ 1;
     int next_kt = 0;
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 900)
+    const uint32_t phase = static_cast<uint32_t>((idx >> 1) & 1);
     if (idx + 1 < num_active) {
       next_kt = static_cast<int>(active_blocks[idx + 1]);
-      load_kv_tile(next_kt, nxt);
+      if (tid == 0) {
+        load_kv_tile_tma(next_kt, nxt);
+      }
+    }
+    mbarrier_wait_parity(&mbar[cur], phase);
+#else
+    if (idx + 1 < num_active) {
+      next_kt = static_cast<int>(active_blocks[idx + 1]);
+      load_kv_tile_cp(next_kt, nxt);
       cp_async_wait<1>();
     } else {
       cp_async_wait<0>();
     }
     __syncthreads();
+#endif
 
     // Hoist scalar K-tile scale load before Q@K^T so latency hides behind 32 MMAs.
     const float ks = kscale_head[kt];
@@ -532,14 +577,14 @@ flash_attn_spark_fp8_sm120_kernel(
       const float p10 = ex2_approx(fmaf(s[n1][0], sc0_eff, neg_m0_sub));
       const float p11 = ex2_approx(fmaf(s[n1][1], sc0_eff, neg_m0_sub));
       tile_l0 += (p00 + p01) + (p10 + p11);
-      p_row0 = pack_p_quad_fp8(p00, p01, p10, p11, lane);
+      p_row0 = pack_fp8x4(p00, p01, p10, p11);
 
       const float p02 = ex2_approx(fmaf(s[n0][2], sc1_eff, neg_m1_sub));
       const float p03 = ex2_approx(fmaf(s[n0][3], sc1_eff, neg_m1_sub));
       const float p12 = ex2_approx(fmaf(s[n1][2], sc1_eff, neg_m1_sub));
       const float p13 = ex2_approx(fmaf(s[n1][3], sc1_eff, neg_m1_sub));
       tile_l1 += (p02 + p03) + (p12 + p13);
-      p_row1 = pack_p_quad_fp8(p02, p03, p12, p13, lane);
+      p_row1 = pack_fp8x4(p02, p03, p12, p13);
     };
 
     {
@@ -734,10 +779,14 @@ void attend_spark_sm120_dispatch(
       Q, K, V, Q_fp8, q_scale, K_fp8, k_tile_scale, V_fp8_T, v_amax, v_scale,
       1, S, S, H, H, eff_len, eff_len, S_pad, S_pad, stream);
 
+  alignas(64) CUtensorMap tma_K{};
+  alignas(64) CUtensorMap tma_V{};
+  make_kv_tma_descs<D, BN>(tma_K, tma_V, K_fp8, V_fp8_T, 1, H, S_pad);
+
   const float sm_scale = 1.0f / std::sqrt(static_cast<float>(D));
   const dim3 attn_grid(num_blocks, H);
   flash_attn_spark_fp8_sm120_kernel<D><<<attn_grid, NUM_THREADS, 0, stream>>>(
-      Q_fp8, q_scale, K_fp8, k_tile_scale, V_fp8_T, v_scale, mask_buf, O, /*out_scale=*/nullptr,
+      Q_fp8, q_scale, K_fp8, k_tile_scale, V_fp8_T, v_scale, tma_K, tma_V, mask_buf, O, /*out_scale=*/nullptr,
       H, eff_len, S_pad, mask_blocks, sm_scale);
 
   if (eff_len < S) {
@@ -854,11 +903,15 @@ void attend_spark_fp8_prepped_sm120(const PreppedQkvFp8& qkv_fp8, __nv_bfloat16*
     H3BW_CUDA_CHECK(cudaMemsetAsync(out_scale, 0, sizeof(float), stream));
   }
 
+  alignas(64) CUtensorMap tma_K{};
+  alignas(64) CUtensorMap tma_V{};
+  make_kv_tma_descs<128, BN>(tma_K, tma_V, qkv_fp8.K_fp8, qkv_fp8.V_fp8_T, 1, H, S_pad);
+
   const float sm_scale = 1.0f / std::sqrt(128.0f);
   const dim3 attn_grid(num_blocks, H);
   flash_attn_spark_fp8_sm120_kernel<128><<<attn_grid, NUM_THREADS, 0, stream>>>(
       qkv_fp8.Q_fp8, qkv_fp8.q_scale, qkv_fp8.K_fp8, qkv_fp8.k_tile_scale,
-      qkv_fp8.V_fp8_T, qkv_fp8.v_scale, mask_buf, O, out_scale,
+      qkv_fp8.V_fp8_T, qkv_fp8.v_scale, tma_K, tma_V, mask_buf, O, out_scale,
       H, eff_len, S_pad, mask_blocks, sm_scale);
 
   if (eff_len < S) {

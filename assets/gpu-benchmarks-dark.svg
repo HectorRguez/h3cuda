@@ -38,13 +38,13 @@
   <text x="0" y="211" font-size="12.5" font-weight="700" fill="#e6edf3">RTX PRO 6000 · minimax-h3-blackwell</text>
   <text x="302" y="201" text-anchor="end" font-size="9.5" font-weight="600" fill="#e6edf3">Warm</text>
   <rect x="310" y="192" width="496" height="11" rx="5.5" fill="#21262d" />
-  <rect x="310" y="192" width="213.6" height="11" rx="5.5" fill="url(#h3-peak-dark)" />
-  <text x="896" y="202" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#3fb950">92.6 s</text>
+  <rect x="310" y="192" width="196.3" height="11" rx="5.5" fill="url(#h3-peak-dark)" />
+  <text x="896" y="202" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#3fb950">85.1 s</text>
   <text x="302" y="220" text-anchor="end" font-size="9.5" font-weight="500" fill="#8b949e">Cold</text>
   <rect x="310" y="211" width="496" height="11" rx="5.5" fill="#21262d" />
-  <rect x="310" y="211" width="273.4" height="11" rx="5.5" fill="#238636" />
-  <rect x="310" y="211" width="273.4" height="11" rx="5.5" fill="url(#h3-cold-pat-dark)" />
-  <text x="896" y="221" text-anchor="end" class="mono" font-size="11" font-weight="500" fill="#8b949e">118.5 s</text>
+  <rect x="310" y="211" width="265.5" height="11" rx="5.5" fill="#238636" />
+  <rect x="310" y="211" width="265.5" height="11" rx="5.5" fill="url(#h3-cold-pat-dark)" />
+  <text x="896" y="221" text-anchor="end" class="mono" font-size="11" font-weight="500" fill="#8b949e">115.1 s</text>
   <rect x="310" y="248" width="14" height="9" rx="4.5" fill="#3fb950" />
   <text x="329" y="256" font-size="10.5" fill="#8b949e">Warm steady-state 10 s clip</text>
   <rect x="492" y="248" width="14" height="9" rx="4.5" fill="#238636" />

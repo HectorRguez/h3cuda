@@ -27,16 +27,16 @@
   <text x="780.2" y="88.5" font-size="9.5" font-weight="600" fill="#ffffff">VAE</text>
   <rect x="826.3" y="74" width="17.2" height="22" rx="3" fill="#a371f7" />
   <text x="0" y="138" font-size="12" font-weight="700" fill="#e6edf3">2 · RTX PRO 6000 · minimax-h3-blackwell (Standalone MIT h3bw · FP8 · Exact AdaLN · &lt;1 ms Hot-Swap)</text>
-  <rect x="0.0" y="146" width="789.8" height="22" rx="3" fill="#3fb950" />
-  <text x="5.0" y="160.5" font-size="10" font-weight="600" fill="#ffffff">minimax-h3-blackwell (10 s Ref2VA, 8/8 zero-skip) — 92.56 s wall (−6.3 s) · 14.3 s boot · $0.090/clip</text>
-  <rect x="0.0" y="170" width="313.6" height="22" rx="3" fill="#f85149" />
-  <text x="5.0" y="184.5" font-size="10" font-weight="600" fill="#ffffff">Dense Warmup Steps 0–1 (36.9 s)</text>
-  <rect x="315.1" y="170" width="394.3" height="22" rx="3" fill="#58a6ff" />
-  <text x="320.1" y="184.5" font-size="10" font-weight="600" fill="#ffffff">Spark 20% Steps 2–7 · CUDA Graphs (46.4 s)</text>
-  <rect x="710.9" y="170" width="71.0" height="22" rx="3" fill="#39c5cf" />
-  <text x="714.9" y="184.5" font-size="9.5" font-weight="600" fill="#ffffff">VAE 8.5 s</text>
-  <rect x="783.4" y="170" width="6.5" height="22" rx="3" fill="#a371f7" />
-  <text x="0" y="212" font-size="11.5" font-weight="600" fill="#8b949e">Opt-in Speed Mode · minimax-h3-blackwell (--step-skips 3 · 5/8 steps · matches B200 wall time)</text>
-  <rect x="0.0" y="218" width="591.4" height="22" rx="3" fill="#2ea043" />
-  <text x="5.0" y="232.5" font-size="10" font-weight="600" fill="#ffffff">5/8 opt-in mode — 69.31 s wall (matches B200 68.8 s) · $0.068/clip</text>
+  <rect x="0.0" y="146" width="726.2" height="22" rx="3" fill="#3fb950" />
+  <text x="5.0" y="160.5" font-size="10" font-weight="600" fill="#ffffff">minimax-h3-blackwell (10 s Ref2VA, 8/8 zero-skip) — 85.10 s wall (−13.8 s) · 18.4 s boot · $0.083/clip</text>
+  <rect x="0.0" y="170" width="289.9" height="22" rx="3" fill="#f85149" />
+  <text x="5.0" y="184.5" font-size="10" font-weight="600" fill="#ffffff">Dense Warmup Steps 0–1 (34.0 s)</text>
+  <rect x="291.4" y="170" width="367.9" height="22" rx="3" fill="#58a6ff" />
+  <text x="296.4" y="184.5" font-size="10" font-weight="600" fill="#ffffff">Spark 20% Steps 2–7 · CUDA Graphs (43.1 s)</text>
+  <rect x="660.8" y="170" width="60.5" height="22" rx="3" fill="#39c5cf" />
+  <text x="664.8" y="184.5" font-size="9.5" font-weight="600" fill="#ffffff">VAE 7.3s</text>
+  <rect x="722.8" y="170" width="3.4" height="22" rx="3" fill="#a371f7" />
+  <text x="0" y="212" font-size="11.5" font-weight="600" fill="#8b949e">Opt-in Speed Mode · minimax-h3-blackwell (--step-skips 3 · 5/8 steps · faster than B200 wall time)</text>
+  <rect x="0.0" y="218" width="543.3" height="22" rx="3" fill="#2ea043" />
+  <text x="5.0" y="232.5" font-size="10" font-weight="600" fill="#ffffff">5/8 opt-in mode — 63.67 s wall (5.1 s faster than B200 68.8 s) · $0.062/clip</text>
 </svg>

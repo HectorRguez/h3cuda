@@ -39,6 +39,42 @@ class ScopedCudaEvent {
   cudaEvent_t ev_ = nullptr;
 };
 
+struct ScopedAttnCacheMode {
+  explicit ScopedAttnCacheMode(int mode) noexcept { current_step_attn_cache_mode_slot() = mode; }
+  ~ScopedAttnCacheMode() { current_step_attn_cache_mode_slot() = 0; }
+  ScopedAttnCacheMode(const ScopedAttnCacheMode&) = delete;
+  ScopedAttnCacheMode& operator=(const ScopedAttnCacheMode&) = delete;
+};
+
+// Build per-step attention-cache mode (0 = normal, 1 = store, 2 = reuse).
+// Only pairs adjacent non-skipped Spark steps while keeping the final 2 steps always fresh.
+std::vector<int> build_attn_cache_modes(int steps, int num_dense_warmup, const std::vector<bool>& skip_mask,
+                                        int attn_cache_skips) {
+  std::vector<int> modes(static_cast<std::size_t>(std::max(0, steps)), 0);
+  if (attn_cache_skips <= 0 || steps < 5) return modes;
+
+  const int last_reuse = steps - 3;  // e.g. step 5 for 8 steps -> steps 6 & 7 stay fresh
+  std::vector<int> pair_starts;
+  for (int s = std::max(1, num_dense_warmup); s + 1 <= last_reuse;) {
+    if (!skip_mask[static_cast<std::size_t>(s)] && !skip_mask[static_cast<std::size_t>(s + 1)]) {
+      pair_starts.push_back(s);
+      s += 2;
+    } else {
+      ++s;
+    }
+  }
+  if (pair_starts.empty()) return modes;
+
+  const int use_pairs = std::min(attn_cache_skips, static_cast<int>(pair_starts.size()));
+  const std::size_t first_pair = pair_starts.size() - static_cast<std::size_t>(use_pairs);
+  for (std::size_t i = first_pair; i < pair_starts.size(); ++i) {
+    const int s = pair_starts[i];
+    modes[static_cast<std::size_t>(s)] = 1;      // store
+    modes[static_cast<std::size_t>(s + 1)] = 2;  // reuse
+  }
+  return modes;
+}
+
 }  // namespace
 
 SigmaSchedule build_sigma_schedule(const RenderRequest& req) {
@@ -136,6 +172,8 @@ SampleResult run_euler_flow_sampler(const RenderRequest& req, const PackedSequen
     num_dense_warmup = std::clamp(static_cast<int>(std::lround(static_cast<double>(req.spark_warmup) * sched.steps)), 0,
                                   sched.steps);
   }
+  const std::vector<int> attn_cache_modes =
+      build_attn_cache_modes(sched.steps, num_dense_warmup, skip_mask, req.attn_cache_skips);
 
   SampleResult result{};
   result.latent_t = packed.grid.latent_t;
@@ -165,7 +203,9 @@ SampleResult run_euler_flow_sampler(const RenderRequest& req, const PackedSequen
       const bool use_spark = (req.attn_mode == AttnMode::Spark) && (step >= num_dense_warmup);
       const bool compute_spark_mask = use_spark && (!req.spark_cfg.reuse_mask || !first_spark_seen);
       if (use_spark) first_spark_seen = true;
+      const int attn_cache_mode = use_spark ? attn_cache_modes[static_cast<std::size_t>(step)] : 0;
 
+      ScopedAttnCacheMode cache_mode_guard(attn_cache_mode);
       const bool replayed = forward_step(step, t_video, t_audio, use_spark, compute_spark_mask);
       if (replayed) {
         ++result.cuda_graph_replays;

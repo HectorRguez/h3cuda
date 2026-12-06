@@ -102,26 +102,25 @@ __device__ __forceinline__ void mma_fp8_m16n8k32_f32(
 #endif
 }
 
-// Permutes two adjacent m16n8k32 C-accumulator N-tiles (16 cols across a 4-lane quad)
-// into a single m16n8k32 A-operand register holding 4 contiguous FP8 elements per lane:
-//   Input per quad:
-//     tid=0: (c0, c1, c8, c9)
-//     tid=1: (c2, c3, c10, c11)
-//     tid=2: (c4, c5, c12, c13)
-//     tid=3: (c6, c7, c14, c15)
-//   Output per quad:
-//     tid=0: (c0, c1, c2, c3)
-//     tid=1: (c4, c5, c6, c7)
-//     tid=2: (c8, c9, c10, c11)
-//     tid=3: (c12, c13, c14, c15)
-__device__ __forceinline__ uint32_t pack_p_quad_fp8(
-    float p00, float p01, float p10, float p11, int lane) {
-  const uint32_t w = pack_fp8x4(p00, p01, p10, p11);
-  const int src_even = (lane & ~3) | ((lane & 1) << 1);
-  const uint32_t w_even = __shfl_sync(0xffffffffu, w, src_even);
-  const uint32_t w_odd  = __shfl_sync(0xffffffffu, w, src_even | 1);
-  return (lane & 2) ? __byte_perm(w_even, w_odd, 0x7632u)
-                    : __byte_perm(w_even, w_odd, 0x5410u);
+// Exact 16-element k-bijection for zero-shuffle P@V:
+// In mma.m16n8k32, two adjacent Q@K^T C-output N-tiles across a 4-lane quad (tid = lane & 3)
+// already hold:
+//   tid=0: cols (0, 1,  8,  9)
+//   tid=1: cols (2, 3, 10, 11)
+//   tid=2: cols (4, 5, 12, 13)
+//   tid=3: cols (6, 7, 14, 15)
+// Permuting V_fp8_T within each 16-token group via perm_v_k(k) lets P@V pack directly with
+// plain pack_fp8x4 (ZERO __shfl_sync, ZERO __byte_perm in the hot inner loop).
+// Given 4 consecutive uint32 words w0..w3 holding tokens [0..3], [4..7], [8..11], [12..15],
+// returns the permuted uint4 for coalesced 128-bit store into V_fp8_T.
+__device__ __forceinline__ uint4 permute_v_k16(
+    uint32_t w0, uint32_t w1, uint32_t w2, uint32_t w3) {
+  uint4 out;
+  out.x = __byte_perm(w0, w2, 0x5410u);  // tokens {0, 1,  8,  9} -> slots {0..3}
+  out.y = __byte_perm(w0, w2, 0x7632u);  // tokens {2, 3, 10, 11} -> slots {4..7}
+  out.z = __byte_perm(w1, w3, 0x5410u);  // tokens {4, 5, 12, 13} -> slots {8..11}
+  out.w = __byte_perm(w1, w3, 0x7632u);  // tokens {6, 7, 14, 15} -> slots {12..15}
+  return out;
 }
 
 // Warp-level shared memory matrix loads (4 x 8x8 b16 == 4 x 8x16B).
@@ -177,11 +176,15 @@ __device__ __forceinline__ void cp_async_wait_all() {
   asm volatile("cp.async.wait_all;\n" ::: "memory");
 }
 
-// Optional Hopper/Blackwell TMA mbarrier & 2D tensor bulk copy helpers.
+// Hopper/Blackwell TMA mbarrier & 2D tensor bulk copy helpers.
 #if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 900)
 __device__ __forceinline__ void mbarrier_init(uint64_t* mbar, uint32_t arrive_count) {
   const uint32_t addr = smem_u32(mbar);
   asm volatile("mbarrier.init.shared::cta.b64 [%0], %1;\n" :: "r"(addr), "r"(arrive_count) : "memory");
+}
+
+__device__ __forceinline__ void fence_proxy_async_shared_cta() {
+  asm volatile("fence.proxy.async.shared::cta;\n" ::: "memory");
 }
 
 __device__ __forceinline__ void mbarrier_arrive_expect_tx(uint64_t* mbar, uint32_t tx_bytes) {
@@ -193,14 +196,15 @@ __device__ __forceinline__ void mbarrier_arrive_expect_tx(uint64_t* mbar, uint32
 
 __device__ __forceinline__ void mbarrier_wait_parity(uint64_t* mbar, uint32_t phase_parity) {
   const uint32_t addr = smem_u32(mbar);
+  const uint32_t ticks = 0x989680u;  // 10 ms suspend hint so waiting warps yield SM issue slots
   asm volatile(
       "{\n"
       "  .reg .pred p;\n"
       "LAB_WAIT:\n"
-      "  mbarrier.try_wait.parity.shared::cta.b64 p, [%0], %1;\n"
+      "  mbarrier.try_wait.parity.shared::cta.b64 p, [%0], %1, %2;\n"
       "  @!p bra LAB_WAIT;\n"
       "}\n"
-      :: "r"(addr), "r"(phase_parity)
+      :: "r"(addr), "r"(phase_parity), "r"(ticks)
       : "memory");
 }
 
@@ -215,6 +219,66 @@ __device__ __forceinline__ void tma_load_2d(
       : "memory");
 }
 #endif
+
+// Host-side 2D TMA descriptor helpers (pure CPU encoding, 100% CUDA Graph safe).
+inline bool device_supports_tma() {
+  static const bool supported = []() {
+    int dev = 0;
+    if (cudaGetDevice(&dev) != cudaSuccess) return false;
+    int major = 0;
+    if (cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev) != cudaSuccess) {
+      return false;
+    }
+    return major >= 9;
+  }();
+  return supported;
+}
+
+inline void make_tma_desc_2d(
+    CUtensorMap& desc, void* global_ptr,
+    uint64_t dim0, uint64_t dim1, uint64_t stride1_bytes,
+    uint32_t box0, uint32_t box1, CUtensorMapSwizzle swizzle) {
+  const cuuint64_t global_dim[2] = {dim0, dim1};
+  const cuuint64_t global_strides[1] = {stride1_bytes};
+  const cuuint32_t box_dim[2] = {box0, box1};
+  const cuuint32_t elem_strides[2] = {1u, 1u};
+  H3BW_CU_CHECK(cuTensorMapEncodeTiled(
+      &desc,
+      CU_TENSOR_MAP_DATA_TYPE_UINT8,
+      2,
+      global_ptr,
+      global_dim,
+      global_strides,
+      box_dim,
+      elem_strides,
+      CU_TENSOR_MAP_INTERLEAVE_NONE,
+      swizzle,
+      CU_TENSOR_MAP_L2_PROMOTION_L2_128B,
+      CU_TENSOR_MAP_FLOAT_OOB_FILL_NONE));
+}
+
+template <int D, int BN = 64>
+inline void make_kv_tma_descs(
+    CUtensorMap& tma_K, CUtensorMap& tma_V,
+    uint8_t* K_fp8, uint8_t* V_fp8_T,
+    int B, int H_kv, int S_k_pad) {
+  static_assert(D == 64 || D == 128, "Only D=64 and D=128 supported");
+  if (!device_supports_tma()) return;
+
+  const uint64_t bh_kv = static_cast<uint64_t>(B) * static_cast<uint64_t>(H_kv);
+  const uint64_t k_total_rows = bh_kv * static_cast<uint64_t>(S_k_pad);
+  const uint64_t num_k_tiles = static_cast<uint64_t>(S_k_pad / BN);
+  const uint64_t v_total_rows = bh_kv * num_k_tiles * static_cast<uint64_t>(D);
+  constexpr CUtensorMapSwizzle k_swizzle =
+      (D == 128) ? CU_TENSOR_MAP_SWIZZLE_128B : CU_TENSOR_MAP_SWIZZLE_64B;
+
+  make_tma_desc_2d(tma_K, K_fp8,
+                   static_cast<uint64_t>(D), k_total_rows, static_cast<uint64_t>(D),
+                   static_cast<uint32_t>(D), static_cast<uint32_t>(BN), k_swizzle);
+  make_tma_desc_2d(tma_V, V_fp8_T,
+                   static_cast<uint64_t>(BN), v_total_rows, static_cast<uint64_t>(BN),
+                   static_cast<uint32_t>(BN), static_cast<uint32_t>(D), CU_TENSOR_MAP_SWIZZLE_64B);
+}
 
 // -----------------------------------------------------------------------------
 // Bank-conflict-free XOR SMEM Swizzle Helpers (16-byte granularity)
@@ -575,12 +639,11 @@ __global__ void prep_v_quant_transpose_kernel(
     const int c_out = chunk_idx & 3;
     const int dc = d_out >> 3;
     const int ch = d_out & 7;
-    uint4 val;
-    val.x = smem_t[c_out * 4 + 0][dc][ch];
-    val.y = smem_t[c_out * 4 + 1][dc][ch];
-    val.z = smem_t[c_out * 4 + 2][dc][ch];
-    val.w = smem_t[c_out * 4 + 3][dc][ch];
-    V_out[chunk_idx] = val;
+    V_out[chunk_idx] = permute_v_k16(
+        smem_t[c_out * 4 + 0][dc][ch],
+        smem_t[c_out * 4 + 1][dc][ch],
+        smem_t[c_out * 4 + 2][dc][ch],
+        smem_t[c_out * 4 + 3][dc][ch]);
   }
 }
 

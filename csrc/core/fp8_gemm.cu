@@ -111,7 +111,7 @@ inline bool can_autotune_gemm(int M, int N, int K, float beta, cudaStream_t stre
   return cap_st == cudaStreamCaptureStatusNone;
 }
 
-// Benchmark returned cuBLASLt heuristics (1 warmup + 2 timed reps) when autotuning is allowed.
+// Benchmark returned cuBLASLt heuristics (1 warmup + 3 timed reps) when autotuning is allowed.
 // Must NOT be called while holding g_cache_mu or during CUDA Graph capture.
 bool select_best_heuristic_algo(cublasLtHandle_t lt, cublasLtMatmulDesc_t desc, cublasLtMatrixLayout_t a_layout,
                                 cublasLtMatrixLayout_t b_layout, cublasLtMatrixLayout_t c_layout, const void* A_lt,
@@ -146,13 +146,12 @@ bool select_best_heuristic_algo(cublasLtHandle_t lt, cublasLtMatmulDesc_t desc, 
                                        c_layout, &heurs[i].algo, workspace, ws_bytes, stream);
     if (st != CUBLAS_STATUS_SUCCESS) continue;
 
-    // 2 timed reps
+    // 3 timed reps
     H3BW_CUDA_CHECK(cudaEventRecord(start_ev.ev, stream));
-    st = cublasLtMatmul(lt, desc, alpha, A_lt, a_layout, B_lt, b_layout, beta, C_lt, c_layout, C_lt, c_layout,
-                        &heurs[i].algo, workspace, ws_bytes, stream);
-    if (st == CUBLAS_STATUS_SUCCESS) {
+    for (int rep = 0; rep < 3; ++rep) {
       st = cublasLtMatmul(lt, desc, alpha, A_lt, a_layout, B_lt, b_layout, beta, C_lt, c_layout, C_lt, c_layout,
                           &heurs[i].algo, workspace, ws_bytes, stream);
+      if (st != CUBLAS_STATUS_SUCCESS) break;
     }
     if (st != CUBLAS_STATUS_SUCCESS) continue;
 
@@ -266,7 +265,7 @@ void run_standard_tn(cublasLtHandle_t lt, void* workspace, std::size_t ws_bytes,
 
   PrefGuard pref(ws_bytes);
   const bool do_autotune = can_autotune_gemm(M, N, K, beta, stream);
-  constexpr int kMaxHeurs = 8;
+  constexpr int kMaxHeurs = 16;
   const int req_heurs = do_autotune ? kMaxHeurs : 1;
   cublasLtMatmulHeuristicResult_t heurs[kMaxHeurs]{};
   int returned = 0;
@@ -336,6 +335,13 @@ BlasEngine::~BlasEngine() {
   }
 }
 
+bool BlasEngine::has_cached_fp8_tn(int M, int N, int K, bool want_bias, bool aligned16) const {
+  GemmKey key{lt_, M, N, K, static_cast<uint8_t>(GemmKind::FP8_BF16),
+              static_cast<uint8_t>(want_bias ? 1 : 0), static_cast<uint8_t>(aligned16 ? 1 : 0)};
+  std::lock_guard<std::mutex> lock(g_cache_mu);
+  return g_algo_cache.find(key) != g_algo_cache.end();
+}
+
 void BlasEngine::gemm_fp8_tn(int M, int N, int K, const __nv_fp8_e4m3* A, const float* a_scale,
                              const __nv_fp8_e4m3* B, const float* b_scale, __nv_bfloat16* C,
                              const __nv_bfloat16* bias, cudaStream_t stream) {
@@ -360,8 +366,8 @@ void BlasEngine::gemm_fp8_tn(int M, int N, int K, const __nv_fp8_e4m3* A, const 
   const bool hit = lookup_cached_algo(key, cached);
 
   auto init_fp8_desc = [&](cublasLtMatmulDesc_t d, cublasLtEpilogue_t ep, const __nv_bfloat16* b_ptr) {
-    // Fast FP8 Tensor Core accumulation on Blackwell sm_120 (FAST_ACCUM = 1: 898.8 vs 875.0 TFLOPS).
-    const int8_t fast_accum = 1;
+    // Full FP32 accumulation on Blackwell sm_120 (FAST_ACCUM = 0: ~896-900 TFLOPS + full FP32 precision).
+    const int8_t fast_accum = 0;
     H3BW_CUBLAS_CHECK(
         cublasLtMatmulDescSetAttribute(d, CUBLASLT_MATMUL_DESC_FAST_ACCUM, &fast_accum, sizeof(fast_accum)));
     const void* a_scale_lt = static_cast<const void*>(b_scale);
@@ -391,7 +397,7 @@ void BlasEngine::gemm_fp8_tn(int M, int N, int K, const __nv_fp8_e4m3* A, const 
 
   PrefGuard pref(kWorkspaceBytes);
   const bool do_autotune = can_autotune_gemm(M, N, K, beta, stream);
-  constexpr int kMaxHeurs = 8;
+  constexpr int kMaxHeurs = 16;
   const int req_heurs = do_autotune ? kMaxHeurs : 1;
   cublasLtMatmulHeuristicResult_t heurs[kMaxHeurs]{};
   int returned = 0;
@@ -470,6 +476,58 @@ void BlasEngine::gemm_f32_tn(int M, int N, int K, const float* A, const float* B
   if (bias != nullptr && !fused_bias) {
     launch_add_bias<float>(C, bias, M, N, stream);
   }
+}
+
+namespace {
+
+__global__ void dequant_fp8_to_bf16_vec4_kernel(const __nv_fp8_e4m3* __restrict__ x,
+                                                const float* __restrict__ scale_ptr,
+                                                __nv_bfloat16* __restrict__ out, int64_t numel4) {
+  const float scale = *scale_ptr;
+  const int64_t stride = static_cast<int64_t>(gridDim.x) * blockDim.x;
+  const auto* x4 = reinterpret_cast<const uchar4*>(x);
+  auto* out2 = reinterpret_cast<__nv_bfloat162*>(out);
+  for (int64_t i = static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x; i < numel4; i += stride) {
+    const uchar4 v = x4[i];
+    __nv_fp8_e4m3 f0, f1, f2, f3;
+    f0.__x = v.x;
+    f1.__x = v.y;
+    f2.__x = v.z;
+    f3.__x = v.w;
+    out2[2 * i] = __floats2bfloat162_rn(static_cast<float>(f0) * scale, static_cast<float>(f1) * scale);
+    out2[2 * i + 1] = __floats2bfloat162_rn(static_cast<float>(f2) * scale, static_cast<float>(f3) * scale);
+  }
+}
+
+__global__ void dequant_fp8_to_bf16_scalar_kernel(const __nv_fp8_e4m3* __restrict__ x,
+                                                  const float* __restrict__ scale_ptr,
+                                                  __nv_bfloat16* __restrict__ out, int64_t numel) {
+  const float scale = *scale_ptr;
+  const int64_t stride = static_cast<int64_t>(gridDim.x) * blockDim.x;
+  for (int64_t i = static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x; i < numel; i += stride) {
+    out[i] = __float2bfloat16(static_cast<float>(x[i]) * scale);
+  }
+}
+
+}  // namespace
+
+void dequant_fp8_to_bf16(const __nv_fp8_e4m3* x, const float* scale_ptr, __nv_bfloat16* out, int64_t numel,
+                         cudaStream_t stream) {
+  if (numel <= 0) return;
+  constexpr int kThreads = 256;
+  const bool aligned4 = ((numel & 3) == 0) && ((reinterpret_cast<std::uintptr_t>(x) & 3u) == 0) &&
+                        ((reinterpret_cast<std::uintptr_t>(out) & 7u) == 0);
+  if (aligned4) {
+    const int64_t numel4 = numel >> 2;
+    int blocks = static_cast<int>((numel4 + kThreads - 1) / kThreads);
+    if (blocks > 65535) blocks = 65535;
+    dequant_fp8_to_bf16_vec4_kernel<<<blocks, kThreads, 0, stream>>>(x, scale_ptr, out, numel4);
+  } else {
+    int blocks = static_cast<int>((numel + kThreads - 1) / kThreads);
+    if (blocks > 65535) blocks = 65535;
+    dequant_fp8_to_bf16_scalar_kernel<<<blocks, kThreads, 0, stream>>>(x, scale_ptr, out, numel);
+  }
+  H3BW_CUDA_CHECK(cudaGetLastError());
 }
 
 }  // namespace h3bw

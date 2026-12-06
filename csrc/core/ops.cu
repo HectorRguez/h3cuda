@@ -850,6 +850,189 @@ __global__ void rmsnorm_adaln_quant_fp8_delayed_kernel(const __nv_bfloat16* __re
   }
 }
 
+template <int kMaxReg>
+__global__ void residual_gate_add_rmsnorm_adaln_fp8_delayed_vec8_kernel(
+    __nv_bfloat16* __restrict__ h, const __nv_bfloat16* __restrict__ proj,
+    const __nv_bfloat16* __restrict__ gate_adaln_chunks, int gate_chunk_offset,
+    const __nv_bfloat16* __restrict__ next_norm_w,
+    const __nv_bfloat16* __restrict__ next_adaln_chunks, int next_chunk_offset,
+    const int32_t* __restrict__ combined_indices,
+    __nv_fp8_e4m3* __restrict__ out_fp8, const float* __restrict__ scale_cur,
+    float* __restrict__ amax_next, int M, int D, float eps) {
+  __shared__ float smem_sum[2][32];
+  const int vec_D = D >> 3;
+  uint4* h_base = reinterpret_cast<uint4*>(h);
+  const uint4* proj_base = reinterpret_cast<const uint4*>(proj);
+  const uint4* gate_adaln_base = reinterpret_cast<const uint4*>(gate_adaln_chunks);
+  const uint4* next_adaln_base = reinterpret_cast<const uint4*>(next_adaln_chunks);
+  const uint4* nw_v = (next_norm_w != nullptr) ? reinterpret_cast<const uint4*>(next_norm_w) : nullptr;
+  uint2* o_base = reinterpret_cast<uint2*>(out_fp8);
+
+  const float cur_scale = fmaxf(__ldg(scale_cur), kFp8MinScale);
+  const float inv_fp8_scale = 1.0f / cur_scale;
+  const float amax_thresh = cur_scale * (kFp8E4M3Max * 0.80f);
+
+  const int64_t row_begin = (static_cast<int64_t>(M) * blockIdx.x) / gridDim.x;
+  const int64_t row_end = (static_cast<int64_t>(M) * (blockIdx.x + 1)) / gridDim.x;
+  const bool use_reg = (vec_D <= kMaxReg * static_cast<int>(blockDim.x));
+  const float inv_D = 1.0f / static_cast<float>(D);
+
+  uint4 h_reg[kMaxReg];
+  float local_max = 0.0f;
+  int iter = 0;
+
+  for (int64_t row = row_begin; row < row_end; ++row, ++iter) {
+    uint4* hv = h_base + row * vec_D;
+    const uint4* pv = proj_base + row * vec_D;
+    uint2* ov = o_base + row * vec_D;
+
+    const int64_t idx = (combined_indices != nullptr) ? static_cast<int64_t>(__ldg(combined_indices + row)) : 0;
+    const uint4* gate_v = gate_adaln_base + (idx * 6LL + static_cast<int64_t>(gate_chunk_offset)) * vec_D;
+    const uint4* shift_v = next_adaln_base + (idx * 6LL + static_cast<int64_t>(next_chunk_offset)) * vec_D;
+    const uint4* scale_v = shift_v + vec_D;
+
+    float sq = 0.0f;
+    auto add_update = [&](int i) -> uint4 {
+      float2 fh0, fh1, fh2, fh3;
+      float2 fp0, fp1, fp2, fp3;
+      float2 fg0, fg1, fg2, fg3;
+      unpack_uint4_bf16(hv[i], fh0, fh1, fh2, fh3);
+      unpack_uint4_bf16(__ldg(pv + i), fp0, fp1, fp2, fp3);
+      unpack_uint4_bf16(__ldg(gate_v + i), fg0, fg1, fg2, fg3);
+      const float v0 = fmaf(fg0.x, fp0.x, fh0.x);
+      const float v1 = fmaf(fg0.y, fp0.y, fh0.y);
+      const float v2 = fmaf(fg1.x, fp1.x, fh1.x);
+      const float v3 = fmaf(fg1.y, fp1.y, fh1.y);
+      const float v4 = fmaf(fg2.x, fp2.x, fh2.x);
+      const float v5 = fmaf(fg2.y, fp2.y, fh2.y);
+      const float v6 = fmaf(fg3.x, fp3.x, fh3.x);
+      const float v7 = fmaf(fg3.y, fp3.y, fh3.y);
+      sq += v0 * v0 + v1 * v1 + v2 * v2 + v3 * v3 +
+            v4 * v4 + v5 * v5 + v6 * v6 + v7 * v7;
+      const uint4 h_new = pack_uint4_bf16(v0, v1, v2, v3, v4, v5, v6, v7);
+      hv[i] = h_new;
+      return h_new;
+    };
+
+    if (use_reg) {
+      #pragma unroll
+      for (int k = 0; k < kMaxReg; ++k) {
+        const int i = static_cast<int>(threadIdx.x) + k * static_cast<int>(blockDim.x);
+        if (i < vec_D) h_reg[k] = add_update(i);
+      }
+    } else {
+      for (int i = threadIdx.x; i < vec_D; i += blockDim.x) {
+        (void)add_update(i);
+      }
+    }
+
+    const float inv_rms = rsqrtf(block_reduce_sum_db(sq, smem_sum, iter & 1) * inv_D + eps);
+
+    auto quant_vec = [&](int i, uint4 pack) {
+      float2 f0, f1, f2, f3;
+      float2 sh0, sh1, sh2, sh3;
+      float2 sc0, sc1, sc2, sc3;
+      unpack_uint4_bf16(pack, f0, f1, f2, f3);
+      unpack_uint4_bf16(__ldg(shift_v + i), sh0, sh1, sh2, sh3);
+      unpack_uint4_bf16(__ldg(scale_v + i), sc0, sc1, sc2, sc3);
+      f0.x *= inv_rms; f0.y *= inv_rms;
+      f1.x *= inv_rms; f1.y *= inv_rms;
+      f2.x *= inv_rms; f2.y *= inv_rms;
+      f3.x *= inv_rms; f3.y *= inv_rms;
+      if (nw_v != nullptr) {
+        float2 w0, w1, w2, w3;
+        unpack_uint4_bf16(__ldg(nw_v + i), w0, w1, w2, w3);
+        f0.x *= w0.x; f0.y *= w0.y;
+        f1.x *= w1.x; f1.y *= w1.y;
+        f2.x *= w2.x; f2.y *= w2.y;
+        f3.x *= w3.x; f3.y *= w3.y;
+      }
+      const float m0 = fmaf(f0.x, 1.0f + sc0.x, sh0.x);
+      const float m1 = fmaf(f0.y, 1.0f + sc0.y, sh0.y);
+      const float m2 = fmaf(f1.x, 1.0f + sc1.x, sh1.x);
+      const float m3 = fmaf(f1.y, 1.0f + sc1.y, sh1.y);
+      const float m4 = fmaf(f2.x, 1.0f + sc2.x, sh2.x);
+      const float m5 = fmaf(f2.y, 1.0f + sc2.y, sh2.y);
+      const float m6 = fmaf(f3.x, 1.0f + sc3.x, sh3.x);
+      const float m7 = fmaf(f3.y, 1.0f + sc3.y, sh3.y);
+      local_max = fmaxf(local_max, fabsf(m0));
+      local_max = fmaxf(local_max, fabsf(m1));
+      local_max = fmaxf(local_max, fabsf(m2));
+      local_max = fmaxf(local_max, fabsf(m3));
+      local_max = fmaxf(local_max, fabsf(m4));
+      local_max = fmaxf(local_max, fabsf(m5));
+      local_max = fmaxf(local_max, fabsf(m6));
+      local_max = fmaxf(local_max, fabsf(m7));
+      ov[i] = pack_uint2_fp8_sat(m0, m1, m2, m3, m4, m5, m6, m7, inv_fp8_scale);
+    };
+
+    if (use_reg) {
+      #pragma unroll
+      for (int k = 0; k < kMaxReg; ++k) {
+        const int i = static_cast<int>(threadIdx.x) + k * static_cast<int>(blockDim.x);
+        if (i < vec_D) quant_vec(i, h_reg[k]);
+      }
+    } else {
+      for (int i = threadIdx.x; i < vec_D; i += blockDim.x) {
+        quant_vec(i, hv[i]);
+      }
+    }
+  }
+
+  if (amax_next != nullptr && __syncthreads_or(local_max > amax_thresh)) {
+    const float bmax = block_reduce_max(local_max);
+    if (threadIdx.x == 0 && bmax > __ldcg(amax_next)) {
+      atomic_max_pos_float(amax_next, bmax);
+    }
+  }
+}
+
+__global__ void residual_gate_add_rmsnorm_adaln_fp8_delayed_kernel(
+    __nv_bfloat16* __restrict__ h, const __nv_bfloat16* __restrict__ proj,
+    const __nv_bfloat16* __restrict__ gate_adaln_chunks, int gate_chunk_offset,
+    const __nv_bfloat16* __restrict__ next_norm_w,
+    const __nv_bfloat16* __restrict__ next_adaln_chunks, int next_chunk_offset,
+    const int32_t* __restrict__ combined_indices,
+    __nv_fp8_e4m3* __restrict__ out_fp8, const float* __restrict__ scale_cur,
+    float* __restrict__ amax_next, int D, float eps) {
+  const int64_t row = blockIdx.x;
+  __nv_bfloat16* hr = h + row * D;
+  const __nv_bfloat16* pr = proj + row * D;
+  __nv_fp8_e4m3* orow = out_fp8 + row * D;
+
+  const int64_t idx = (combined_indices != nullptr) ? static_cast<int64_t>(combined_indices[row]) : 0;
+  const __nv_bfloat16* gate = gate_adaln_chunks + idx * (6LL * D) + static_cast<int64_t>(gate_chunk_offset) * D;
+  const __nv_bfloat16* shift = next_adaln_chunks + idx * (6LL * D) + static_cast<int64_t>(next_chunk_offset) * D;
+  const __nv_bfloat16* scale = shift + D;
+
+  float sq = 0.0f;
+  for (int d = threadIdx.x; d < D; d += blockDim.x) {
+    const float v = fmaf(__bfloat162float(gate[d]), __bfloat162float(pr[d]), __bfloat162float(hr[d]));
+    hr[d] = __float2bfloat16(v);
+    sq += v * v;
+  }
+  const float inv_rms = rsqrtf(block_reduce_sum(sq) / static_cast<float>(D) + eps);
+  const float cur_scale = fmaxf(__ldg(scale_cur), kFp8MinScale);
+  const float inv_fp8_scale = 1.0f / cur_scale;
+  const float amax_thresh = cur_scale * (kFp8E4M3Max * 0.80f);
+
+  float local_max = 0.0f;
+  for (int d = threadIdx.x; d < D; d += blockDim.x) {
+    float v = __bfloat162float(hr[d]) * inv_rms;
+    if (next_norm_w != nullptr) v *= __bfloat162float(next_norm_w[d]);
+    const float mod = fmaf(v, 1.0f + __bfloat162float(scale[d]), __bfloat162float(shift[d]));
+    local_max = fmaxf(local_max, fabsf(mod));
+    orow[d] = float_to_fp8_sat(mod * inv_fp8_scale);
+  }
+
+  if (amax_next != nullptr && __syncthreads_or(local_max > amax_thresh)) {
+    const float bmax = block_reduce_max(local_max);
+    if (threadIdx.x == 0 && bmax > __ldcg(amax_next)) {
+      atomic_max_pos_float(amax_next, bmax);
+    }
+  }
+}
+
 __global__ void rmsnorm_adaln_bf16_vec8_kernel(const __nv_bfloat16* __restrict__ x,
                                                const __nv_bfloat16* __restrict__ norm_w,
                                                const __nv_bfloat16* __restrict__ adaln_chunks,
@@ -2030,6 +2213,42 @@ void residual_adaln_gate_add_bf16(__nv_bfloat16* x, const __nv_bfloat16* y, cons
   const int blocks = choose_grid_1d(static_cast<int64_t>(M) * D, kThreads, 4096);
   residual_adaln_gate_add_bf16_kernel<<<blocks, kThreads, 0, stream>>>(x, y, adaln_chunks, combined_indices,
                                                                        gate_chunk_offset, M, D);
+  H3BW_CUDA_CHECK(cudaGetLastError());
+}
+
+void residual_gate_add_rmsnorm_adaln_fp8_delayed(
+    __nv_bfloat16* h, const __nv_bfloat16* proj,
+    const __nv_bfloat16* gate_adaln_chunks, int gate_chunk_offset,
+    const __nv_bfloat16* next_norm_w,
+    const __nv_bfloat16* next_adaln_chunks, int next_chunk_offset,
+    const int32_t* combined_indices,
+    __nv_fp8_e4m3* out_fp8, const float* scale_cur, float* amax_next,
+    int M, int D, float eps, cudaStream_t stream) {
+  if (M <= 0 || D <= 0) return;
+  const bool can_vec8 = ((D & 7) == 0) && is_ptr_aligned(h, 16) && is_ptr_aligned(proj, 16) &&
+                        is_ptr_aligned(gate_adaln_chunks, 16) && is_ptr_aligned(next_norm_w, 16) &&
+                        is_ptr_aligned(next_adaln_chunks, 16) && is_ptr_aligned(out_fp8, 8);
+  if (can_vec8) {
+    const int vec_D = D >> 3;
+    const int threads = choose_vec8_row_threads(vec_D);
+    const int blocks = (M < 2048) ? M : 2048;
+    if (vec_D <= 3 * threads) {
+      residual_gate_add_rmsnorm_adaln_fp8_delayed_vec8_kernel<3><<<blocks, threads, 0, stream>>>(
+          h, proj, gate_adaln_chunks, gate_chunk_offset, next_norm_w, next_adaln_chunks, next_chunk_offset,
+          combined_indices, out_fp8, scale_cur, amax_next, M, D, eps);
+    } else {
+      residual_gate_add_rmsnorm_adaln_fp8_delayed_vec8_kernel<4><<<blocks, threads, 0, stream>>>(
+          h, proj, gate_adaln_chunks, gate_chunk_offset, next_norm_w, next_adaln_chunks, next_chunk_offset,
+          combined_indices, out_fp8, scale_cur, amax_next, M, D, eps);
+    }
+    H3BW_CUDA_CHECK(cudaGetLastError());
+    return;
+  }
+
+  const int threads = choose_row_threads(D);
+  residual_gate_add_rmsnorm_adaln_fp8_delayed_kernel<<<M, threads, 0, stream>>>(
+      h, proj, gate_adaln_chunks, gate_chunk_offset, next_norm_w, next_adaln_chunks, next_chunk_offset,
+      combined_indices, out_fp8, scale_cur, amax_next, D, eps);
   H3BW_CUDA_CHECK(cudaGetLastError());
 }
 
