@@ -109,8 +109,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--step-skips",
         type=int,
         choices=(0, 1, 2, 3),
-        default=3,
-        help="Middle denoising steps to skip (0 = full 8/8, 2 = 6/8 zero-consecutive, 3 = 5/8 default)",
+        default=0,
+        help="Optional middle denoising steps to skip (0 = full 8/8 default, 2 = 6/8 non-consecutive, 3 = 5/8 fastest)",
     )
     p_srv.add_argument("--dry-run", action="store_true", help="Print resolved command and exit")
     p_srv.set_defaults(func=_cmd_serve)
@@ -132,8 +132,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--step-skips",
         type=int,
         choices=(0, 1, 2, 3),
-        default=3,
-        help="Middle denoising steps to skip (0 = full 8/8, 2 = 6/8 zero-consecutive, 3 = 5/8 default)",
+        default=0,
+        help="Optional middle denoising steps to skip (0 = full 8/8 default, 2 = 6/8 non-consecutive, 3 = 5/8 fastest)",
     )
     p_ren.add_argument("--listen", default="127.0.0.1:8765")
     p_ren.set_defaults(func=_cmd_render)

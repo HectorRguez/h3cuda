@@ -35,14 +35,14 @@ def frame_count(seconds: float, fps: int = DEFAULT_FPS) -> int:
 
 @dataclass(frozen=True)
 class RenderPreset:
-    """Stock 2-dense-step Spark attention (20% top-k), VRAM routing reuse, and 5+3 Taylor skipping."""
+    """Stock 2-dense-step Spark attention (20% top-k), VRAM routing reuse, and full 8/8 steps (0 skips)."""
 
     spark: str = "on"
     spark_warmup: float = 0.25
     spark_topk: float = 0.20
     reblock_reuse_all: str = "on"
     step_cache: str = "taylor"
-    taylor_skips: int = 3
+    taylor_skips: int = 0
     step_cache_alpha: float = 0.0
 
     def request_options(

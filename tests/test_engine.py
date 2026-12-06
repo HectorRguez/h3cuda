@@ -75,22 +75,32 @@ def test_cli_serve_dry_run_and_info(capsys):
     assert '"spark-warmup=0.25"' in info_out
 
 
-def test_cli_serve_step_skips_zero(capsys):
-    rc = main(["serve", "--dry-run", "--partition", "fl2va", "--step-skips", "0"])
-    assert rc == 0
-    out = capsys.readouterr().out
-    assert "--step-cache off" in out
-    assert "--taylor-skips" not in out
+def test_cli_serve_step_skips_default_and_override(capsys):
+    rc0 = main(["serve", "--dry-run", "--partition", "fl2va"])
+    assert rc0 == 0
+    out0 = capsys.readouterr().out
+    assert "--step-cache off" in out0
+    assert "--taylor-skips" not in out0
+
+    rc2 = main(["serve", "--dry-run", "--partition", "fl2va", "--step-skips", "2"])
+    assert rc2 == 0
+    out2 = capsys.readouterr().out
+    assert "--step-cache taylor" in out2
+    assert "--taylor-skips 2" in out2
 
 
 def test_server_render_step_skips_override():
-    srv = H3Server(ServerConfig(models_dir=Path("/models"), partition="fl2va", step_skips=3))
+    srv = H3Server(ServerConfig(models_dir=Path("/models"), partition="fl2va"))
     mock_resp = MagicMock()
     mock_resp.json.return_value = {"status": "ok"}
     srv._client = MagicMock()
     srv._client.post.return_value = mock_resp
 
-    srv.render(prompt="test prompt", out=Path("/outputs/noskip.mp4"), seconds=10.0, step_skips=0)
-    payload = srv._client.post.call_args.kwargs["json"]
-    assert "step-cache=off" in payload["options"]
-    assert all(not opt.startswith("taylor-skips=") for opt in payload["options"])
+    srv.render(prompt="test prompt", out=Path("/outputs/default.mp4"), seconds=10.0)
+    payload0 = srv._client.post.call_args.kwargs["json"]
+    assert "step-cache=off" in payload0["options"]
+
+    srv.render(prompt="test prompt", out=Path("/outputs/fast.mp4"), seconds=10.0, step_skips=2)
+    payload2 = srv._client.post.call_args.kwargs["json"]
+    assert "step-cache=taylor" in payload2["options"]
+    assert "taylor-skips=2" in payload2["options"]

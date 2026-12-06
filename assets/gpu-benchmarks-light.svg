@@ -2,7 +2,7 @@
   <title>10s 1344x768 MiniMax-H3 warm and cold time-to-clip</title>
   <defs><linearGradient id="h3-peak-light" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#1a7f37" /><stop offset="78%" stop-color="#2da44e" /><stop offset="100%" stop-color="#bf8700" /></linearGradient><pattern id="h3-cold-pat-light" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="transparent" /><rect width="2.2" height="6" fill="#ffffff" fill-opacity="0.35" /></pattern></defs>
   <style>text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; } .mono { font-family: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace; }</style>
-  <text x="0" y="16" font-size="11" font-weight="600" fill="#59636e">ENGINE · GPU (10s 1344×768 CLIP, 8-BIT WEIGHTS)</text>
+  <text x="0" y="16" font-size="11" font-weight="600" fill="#59636e">ENGINE · GPU (10s 1344×768 CLIP, 8/8 ZERO-SKIP, 8-BIT)</text>
   <text x="310" y="16" font-size="11" font-weight="600" fill="#59636e">TIME TO 10s CLIP — WARM VS COLD (LOWER IS FASTER)</text>
   <text x="896" y="16" text-anchor="end" font-size="11" font-weight="600" fill="#59636e">WALL TIME</text>
   <text x="0" y="55" font-size="12.5" font-weight="700" fill="#1f2328">B200 · vLLM-Omni (baseline)</text>
@@ -38,13 +38,13 @@
   <text x="0" y="211" font-size="12.5" font-weight="700" fill="#1f2328">RTX PRO 6000 · minimax-h3-blackwell</text>
   <text x="302" y="201" text-anchor="end" font-size="9.5" font-weight="600" fill="#1f2328">Warm</text>
   <rect x="310" y="192" width="496" height="11" rx="5.5" fill="#eaeef2" />
-  <rect x="310" y="192" width="134.8" height="11" rx="5.5" fill="url(#h3-peak-light)" />
-  <text x="896" y="202" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#1a7f37">59.1 s</text>
+  <rect x="310" y="192" width="181.5" height="11" rx="5.5" fill="url(#h3-peak-light)" />
+  <text x="896" y="202" text-anchor="end" class="mono" font-size="11.5" font-weight="700" fill="#1a7f37">79.5 s</text>
   <text x="302" y="220" text-anchor="end" font-size="9.5" font-weight="500" fill="#59636e">Cold</text>
   <rect x="310" y="211" width="496" height="11" rx="5.5" fill="#eaeef2" />
-  <rect x="310" y="211" width="152.1" height="11" rx="5.5" fill="#7cc992" />
-  <rect x="310" y="211" width="152.1" height="11" rx="5.5" fill="url(#h3-cold-pat-light)" />
-  <text x="896" y="221" text-anchor="end" class="mono" font-size="11" font-weight="500" fill="#59636e">66.6 s</text>
+  <rect x="310" y="211" width="199.6" height="11" rx="5.5" fill="#7cc992" />
+  <rect x="310" y="211" width="199.6" height="11" rx="5.5" fill="url(#h3-cold-pat-light)" />
+  <text x="896" y="221" text-anchor="end" class="mono" font-size="11" font-weight="500" fill="#59636e">87.4 s</text>
   <rect x="310" y="248" width="14" height="9" rx="4.5" fill="#1a7f37" />
   <text x="329" y="256" font-size="10.5" fill="#59636e">Warm steady-state 10 s clip</text>
   <rect x="492" y="248" width="14" height="9" rx="4.5" fill="#7cc992" />
