@@ -58,7 +58,7 @@ jobs:
             changed="$(git diff-tree --no-commit-id --name-only -r "$after")"
           fi
 
-          if ! echo "$changed" | grep -Eq '^(csrc/|minimax_h3_blackwell/|Dockerfile$|pyproject\.toml$)'; then
+          if ! echo "$changed" | grep -Eq '^(csrc/|h3cuda/|Dockerfile$|pyproject\.toml$)'; then
             echo "No runtime files changed; skipping downstream dispatch."
             exit 0
           fi

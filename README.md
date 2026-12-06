@@ -1,6 +1,6 @@
-# minimax-h3-blackwell (`h3cuda`)
+# h3cuda
 
-**`h3cuda` — the cheapest way to self-host 8-step MiniMax-H3: a standalone, pure-MIT, PyTorch-less C++20/CUDA inference engine built from the ground up for single-GPU NVIDIA RTX Blackwell (`sm_120a`).**
+**The cheapest way to self-host 8-step MiniMax-H3: a standalone, pure-MIT, PyTorch-less C++20/CUDA inference engine built from the ground up for single-GPU NVIDIA RTX Blackwell (`sm_120a`).**
 
 Serving MiniMax-H3 on `vLLM-Omni` requires an NVIDIA B200 (`150 GB` GPU memory, `20+ GB` PyTorch container) and takes **140 s** to cold-boot. Existing native C++ runtimes like `tela` remove PyTorch but rely on a source-available license with a `$1M` commercial cap, custom repacked INT8 weights, and defaults tuned for smaller consumer cards that leave RTX PRO 6000 Blackwell hardware underutilized.
 
@@ -98,13 +98,13 @@ Pull the prebuilt standalone Blackwell image from GHCR and mount a persistent `/
 ```bash
 # 1. Download official MiniMaxAI/MiniMax-H3 + LightX2V v1.1 LoRAs and bake native FP8 weights onto /models
 docker run --rm --gpus all -v "$(pwd)/models:/models" -v "$(pwd)/cache:/cache" \
-  ghcr.io/hectorrguez/minimax-h3-blackwell:sm120 \
+  ghcr.io/hectorrguez/h3cuda:sm120 \
   prepare-weights --models-dir /models
 
 # 2. Launch the h3cuda HTTP server (single high-fidelity fast default, <1 ms fl2va <-> ref2va hot-swap)
 docker run --rm --gpus all -p 8765:8765 \
   -v "$(pwd)/models:/models" -v "$(pwd)/cache:/cache" -v "$(pwd)/outputs:/outputs" \
-  ghcr.io/hectorrguez/minimax-h3-blackwell:sm120 \
+  ghcr.io/hectorrguez/h3cuda:sm120 \
   serve --listen 0.0.0.0:8765 --partition fl2va
 ```
 
@@ -114,7 +114,7 @@ Embed `H3Server` in any `2 CPU / 4 GiB RAM` GPU worker:
 
 ```python
 from pathlib import Path
-from minimax_h3_blackwell import H3Server, ServerConfig
+from h3cuda import H3Server, ServerConfig
 
 with H3Server(ServerConfig(
     models_dir=Path("/models"),
@@ -135,10 +135,10 @@ Clone this repository directly into your ComfyUI `custom_nodes` directory:
 
 ```bash
 cd ComfyUI/custom_nodes
-git clone https://github.com/HectorRguez/minimax-h3-blackwell.git
+git clone https://github.com/HectorRguez/h3cuda.git
 ```
 
-Restart ComfyUI to register three native nodes under **MiniMax-H3 Blackwell (`h3cuda`)**:
+Restart ComfyUI to register three native nodes under **MiniMax-H3 Blackwell**:
 - **MiniMax-H3 Blackwell (T2V)** — Text-to-Video (`IMAGE` frames + `video_path`)
 - **MiniMax-H3 Blackwell (I2V / FL2VA)** — First-frame Image-to-Video
 - **MiniMax-H3 Blackwell (Ref2VA Lip-Sync)** — Reference image + audio lip-sync (`IMAGE` + `AUDIO` + `video_path`)

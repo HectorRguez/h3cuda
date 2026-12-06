@@ -34,7 +34,7 @@ RUN mkdir -p /cuda-libs \
 # Ultra-slim PyTorch-less Ubuntu 24.04 runtime image (~1.1 GB unpacked; weights mount at /models)
 FROM ubuntu:24.04 AS runtime
 
-LABEL org.opencontainers.image.source="https://github.com/HectorRguez/minimax-h3-blackwell" \
+LABEL org.opencontainers.image.source="https://github.com/HectorRguez/h3cuda" \
       org.opencontainers.image.description="Standalone MIT-licensed RTX Blackwell (sm_120a) C++/CUDA inference engine for MiniMax-H3 (T2V, I2V, Ref2VA audio+video)" \
       org.opencontainers.image.licenses="MIT"
 
@@ -52,7 +52,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 WORKDIR /app
 COPY pyproject.toml README.md LICENSE /app/
-COPY minimax_h3_blackwell /app/minimax_h3_blackwell
+COPY h3cuda /app/h3cuda
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 python3-pip ffmpeg ca-certificates libgomp1 \
@@ -65,9 +65,9 @@ RUN echo "/usr/local/lib/cuda" > /etc/ld.so.conf.d/cuda.conf && ldconfig
 
 RUN mkdir -p /opt/h3cuda/bin /models /cache
 COPY --from=builder /src/build/h3cuda /opt/h3cuda/bin/h3cuda
-RUN chmod 0755 /opt/h3cuda/bin/h3cuda && ln -sf /opt/h3cuda/bin/h3cuda /usr/local/bin/h3cuda
+RUN chmod 0755 /opt/h3cuda/bin/h3cuda
 
 EXPOSE 8765
 
-ENTRYPOINT ["minimax-h3-blackwell"]
+ENTRYPOINT ["h3cuda"]
 CMD ["serve", "--listen", "0.0.0.0:8765"]

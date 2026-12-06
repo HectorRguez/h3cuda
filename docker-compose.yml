@@ -1,5 +1,5 @@
 services:
-  minimax-h3-blackwell:
+  h3cuda:
     build:
       context: .
       args:

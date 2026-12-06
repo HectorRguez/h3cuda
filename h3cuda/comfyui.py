@@ -1,7 +1,7 @@
 """Minimal ComfyUI custom nodes for the standalone `h3cuda` MiniMax-H3 Blackwell CUDA server.
 
-Install by cloning this repo into `ComfyUI/custom_nodes/minimax-h3-blackwell` and pointing
-`server_url` at a running `minimax-h3-blackwell serve` (or Docker container) endpoint.
+Install by cloning this repo into `ComfyUI/custom_nodes/h3cuda` and pointing
+`server_url` at a running `h3cuda serve` (or Docker container) endpoint.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import wave
 from pathlib import Path
 from typing import Any
 
-from minimax_h3_blackwell.presets import DEFAULT_HEIGHT, DEFAULT_WIDTH, frame_count, render_options
+from h3cuda.presets import DEFAULT_HEIGHT, DEFAULT_WIDTH, frame_count, render_options
 
 DEFAULT_SERVER_URL = os.environ.get("H3CUDA_SERVER_URL", "http://127.0.0.1:8765")
 

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from minimax_h3_blackwell.presets import (
+from h3cuda.presets import (
     AUDIO_VAE_FP32,
     DEFAULT_CHECKPOINTS,
     TEXT_ENCODER_FP8,

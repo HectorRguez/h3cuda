@@ -1,4 +1,4 @@
-"""CLI entrypoint for `minimax-h3-blackwell` (standalone `h3cuda` Blackwell CUDA engine)."""
+"""CLI entrypoint for `h3cuda` (standalone `h3cuda` Blackwell CUDA engine)."""
 from __future__ import annotations
 
 import argparse
@@ -7,9 +7,9 @@ import os
 import sys
 from pathlib import Path
 
-from minimax_h3_blackwell.engine import H3Server, ServerConfig
-from minimax_h3_blackwell.presets import DEFAULT_HEIGHT, DEFAULT_WIDTH, frame_count, render_options
-from minimax_h3_blackwell.weights import prepare_weights
+from h3cuda.engine import H3Server, ServerConfig
+from h3cuda.presets import DEFAULT_HEIGHT, DEFAULT_WIDTH, frame_count, render_options
+from h3cuda.weights import prepare_weights
 
 
 def _cmd_serve(args: argparse.Namespace) -> int:
@@ -98,7 +98,7 @@ def _cmd_info(_: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        prog="minimax-h3-blackwell",
+        prog="h3cuda",
         description="Standalone MIT-licensed RTX Blackwell (sm_120a) CUDA inference engine for MiniMax-H3",
     )
     sub = p.add_subparsers(dest="command", required=True)

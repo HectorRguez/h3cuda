@@ -1,7 +1,7 @@
 import importlib.util
 from pathlib import Path
 
-from minimax_h3_blackwell.comfyui import (
+from h3cuda.comfyui import (
     NODE_CLASS_MAPPINGS,
     NODE_DISPLAY_NAME_MAPPINGS,
     MiniMaxH3BlackwellI2V,
@@ -33,7 +33,7 @@ def test_comfyui_node_mappings_and_schemas():
 def test_comfyui_root_entrypoint_loads_like_custom_node():
     repo_root = Path(__file__).resolve().parent.parent
     init_py = repo_root / "__init__.py"
-    spec = importlib.util.spec_from_file_location("minimax_h3_blackwell_custom_node", init_py)
+    spec = importlib.util.spec_from_file_location("h3cuda_custom_node", init_py)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

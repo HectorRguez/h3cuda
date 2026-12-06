@@ -3,8 +3,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from minimax_h3_blackwell.cli import main
-from minimax_h3_blackwell.engine import H3Server, ServerConfig
+from h3cuda.cli import main
+from h3cuda.engine import H3Server, ServerConfig
 
 
 def test_server_command_fl2va():

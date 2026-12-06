@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx
 
-from minimax_h3_blackwell.presets import (
+from h3cuda.presets import (
     DEFAULT_CHECKPOINTS,
     DEFAULT_HEIGHT,
     DEFAULT_PRESET,

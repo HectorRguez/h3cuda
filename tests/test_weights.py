@@ -2,7 +2,7 @@ from pathlib import Path
 import sys
 import types
 
-from minimax_h3_blackwell.weights import BAKED_ARTIFACTS, OFFICIAL_H3_REPO, TURBO_LORAS, prepare_weights
+from h3cuda.weights import BAKED_ARTIFACTS, OFFICIAL_H3_REPO, TURBO_LORAS, prepare_weights
 
 
 def test_weight_specs_reference_official_hf_and_turbo():
@@ -45,7 +45,7 @@ def test_prepare_weights_invokes_h3cuda_bake(tmp_path: Path, monkeypatch):
             if name != "tokenizer.json":
                 (out_dir / name).write_bytes(b"baked")
 
-    monkeypatch.setattr("minimax_h3_blackwell.weights.subprocess.run", fake_run)
+    monkeypatch.setattr("h3cuda.weights.subprocess.run", fake_run)
 
     stub = types.ModuleType("huggingface_hub")
     stub.hf_hub_download = lambda *a, **k: (_ for _ in ()).throw(AssertionError("should not download loras"))

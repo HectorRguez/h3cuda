@@ -3,9 +3,9 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "minimax-h3-blackwell"
+name = "h3cuda"
 version = "0.2.0"
-description = "h3cuda — the cheapest way to self-host 8-step MiniMax-H3 on a single RTX Blackwell GPU (pure-MIT C++/CUDA, zero PyTorch)"
+description = "The cheapest way to self-host 8-step MiniMax-H3 (pure-MIT C++/CUDA engine for NVIDIA RTX Blackwell)"
 readme = "README.md"
 license = {file = "LICENSE"}
 requires-python = ">=3.10"
@@ -22,11 +22,10 @@ dev = [
 ]
 
 [project.scripts]
-h3cuda = "minimax_h3_blackwell.cli:main"
-minimax-h3-blackwell = "minimax_h3_blackwell.cli:main"
+h3cuda = "h3cuda.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/HectorRguez/minimax-h3-blackwell"
+Homepage = "https://github.com/HectorRguez/h3cuda"
 
 [tool.setuptools.packages.find]
-include = ["minimax_h3_blackwell*"]
+include = ["h3cuda*"]

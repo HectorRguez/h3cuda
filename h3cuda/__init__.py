@@ -1,7 +1,7 @@
 """Standalone MIT-licensed RTX Blackwell (sm_120a) CUDA inference engine for MiniMax-H3."""
 
-from minimax_h3_blackwell.engine import H3Server, ServerConfig
-from minimax_h3_blackwell.presets import (
+from h3cuda.engine import H3Server, ServerConfig
+from h3cuda.presets import (
     DEFAULT_HEIGHT,
     DEFAULT_WIDTH,
     KNOTS_8STEP_SHIFT6,
