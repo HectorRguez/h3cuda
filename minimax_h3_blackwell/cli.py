@@ -1,4 +1,4 @@
-"""CLI entrypoint for `minimax-h3-blackwell`."""
+"""CLI entrypoint for `minimax-h3-blackwell` (standalone `h3bw` Blackwell CUDA engine)."""
 from __future__ import annotations
 
 import argparse
@@ -20,6 +20,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         partition=args.partition,
         listen=args.listen,
         checkpoint=args.checkpoint,
+        attention=args.attention,
         cuda_graph=args.cuda_graph,
         step_skips=args.step_skips,
     )
@@ -42,6 +43,7 @@ def _cmd_render(args: argparse.Namespace) -> int:
         engine_bin=Path(args.engine_bin),
         partition="ref2va" if args.mode == "presenter" else "fl2va",
         listen=args.listen,
+        attention=args.attention,
         step_skips=args.step_skips,
     )
     refs = [p for p in (args.ref_image, args.ref_audio) if p]
@@ -57,6 +59,7 @@ def _cmd_render(args: argparse.Namespace) -> int:
             seed=args.seed,
             first_frame=args.first_frame,
             refs=refs or None,
+            attention=args.attention,
             step_skips=args.step_skips,
         )
     print(json.dumps(res, indent=2))
@@ -67,7 +70,8 @@ def _cmd_prepare_weights(args: argparse.Namespace) -> int:
     res = prepare_weights(
         Path(args.models_dir),
         engine_bin=Path(args.engine_bin),
-        bake_int8=args.bake_int8,
+        hf_dir=Path(args.hf_dir) if args.hf_dir else None,
+        bake_fp8=args.bake_fp8,
     )
     print(json.dumps(res, indent=2))
     return 0
@@ -75,7 +79,9 @@ def _cmd_prepare_weights(args: argparse.Namespace) -> int:
 
 def _cmd_info(_: argparse.Namespace) -> int:
     payload = {
-        "engine_bin": os.environ.get("TELA_BIN", "/opt/tela/bin/tela"),
+        "engine": "h3bw",
+        "license": "MIT",
+        "engine_bin": os.environ.get("H3BW_BIN", "/opt/h3bw/bin/h3bw"),
         "options_broll": render_options("broll"),
         "options_presenter": render_options("presenter"),
         "frames_5s": frame_count(5.0),
@@ -90,21 +96,22 @@ def _cmd_info(_: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="minimax-h3-blackwell",
-        description="PyTorch-less RTX Blackwell (sm_120) CUDA inference engine for MiniMax-H3",
+        description="Standalone MIT-licensed RTX Blackwell (sm_120a) CUDA inference engine for MiniMax-H3",
     )
     sub = p.add_subparsers(dest="command", required=True)
 
     def add_common(sp: argparse.ArgumentParser) -> None:
-        sp.add_argument("--models-dir", default=os.environ.get("TELA_MODELS", "/models"))
-        sp.add_argument("--cache-dir", default=os.environ.get("TELA_CACHE", "/cache"))
-        sp.add_argument("--engine-bin", default=os.environ.get("TELA_BIN", "/opt/tela/bin/tela"))
+        sp.add_argument("--models-dir", default=os.environ.get("H3BW_MODELS", "/models"))
+        sp.add_argument("--cache-dir", default=os.environ.get("H3BW_CACHE", "/cache"))
+        sp.add_argument("--engine-bin", default=os.environ.get("H3BW_BIN", "/opt/h3bw/bin/h3bw"))
 
-    p_srv = sub.add_parser("serve", help="Launch the native CUDA HTTP server")
+    p_srv = sub.add_parser("serve", help="Launch the standalone `h3bw` CUDA HTTP server")
     add_common(p_srv)
     p_srv.add_argument("--partition", choices=("fl2va", "ref2va"), default="fl2va")
     p_srv.add_argument("--listen", default="0.0.0.0:8765")
     p_srv.add_argument("--checkpoint", default=None)
-    p_srv.add_argument("--cuda-graph", default="auto")
+    p_srv.add_argument("--attention", choices=("spark", "dense"), default="spark")
+    p_srv.add_argument("--cuda-graph", choices=("on", "off"), default="on")
     p_srv.add_argument(
         "--step-skips",
         type=int,
@@ -115,7 +122,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_srv.add_argument("--dry-run", action="store_true", help="Print resolved command and exit")
     p_srv.set_defaults(func=_cmd_serve)
 
-    p_ren = sub.add_parser("render", help="One-shot render via local HTTP server")
+    p_ren = sub.add_parser("render", help="One-shot render via local `h3bw` HTTP server")
     add_common(p_ren)
     p_ren.add_argument("--prompt", required=True)
     p_ren.add_argument("-o", "--out", required=True)
@@ -128,6 +135,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ren.add_argument("--first-frame", default=None)
     p_ren.add_argument("--ref-image", default=None)
     p_ren.add_argument("--ref-audio", default=None)
+    p_ren.add_argument("--attention", choices=("spark", "dense"), default="spark")
     p_ren.add_argument(
         "--step-skips",
         type=int,
@@ -138,9 +146,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_ren.add_argument("--listen", default="127.0.0.1:8765")
     p_ren.set_defaults(func=_cmd_render)
 
-    p_prep = sub.add_parser("prepare-weights", help="Download base INT8 weights and pre-fold 8-step v1.1 LoRAs")
+    p_prep = sub.add_parser(
+        "prepare-weights",
+        help="Download official MiniMaxAI/MiniMax-H3 + LightX2V Turbo LoRAs and bake native Blackwell FP8 weights",
+    )
     add_common(p_prep)
-    p_prep.add_argument("--bake-int8", action=argparse.BooleanOptionalAction, default=True)
+    p_prep.add_argument("--hf-dir", default=None, help="Optional existing local MiniMaxAI/MiniMax-H3 snapshot path")
+    p_prep.add_argument("--bake-fp8", action=argparse.BooleanOptionalAction, default=True)
     p_prep.set_defaults(func=_cmd_prepare_weights)
 
     p_info = sub.add_parser("info", help="Show default preset configuration")

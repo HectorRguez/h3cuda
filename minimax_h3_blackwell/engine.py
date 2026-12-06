@@ -1,4 +1,4 @@
-"""Process and HTTP client wrapper around the native CUDA MiniMax-H3 server."""
+"""Process and HTTP client wrapper around the standalone `h3bw` Blackwell CUDA server."""
 from __future__ import annotations
 
 import os
@@ -17,6 +17,7 @@ from minimax_h3_blackwell.presets import (
     DEFAULT_PRESET,
     DEFAULT_WIDTH,
     KNOTS_8STEP_SHIFT6,
+    AttentionMode,
     Partition,
     RenderMode,
     frame_count,
@@ -28,13 +29,14 @@ from minimax_h3_blackwell.presets import (
 class ServerConfig:
     models_dir: Path = Path("/models")
     cache_dir: Path = Path("/cache")
-    engine_bin: Path = Path(os.environ.get("TELA_BIN", "/opt/tela/bin/tela"))
+    engine_bin: Path = Path(os.environ.get("H3BW_BIN", "/opt/h3bw/bin/h3bw"))
     partition: Partition = "fl2va"
     listen: str = "127.0.0.1:8765"
     checkpoint: str | None = None
-    cuda_graph: str = "auto"
+    attention: AttentionMode = DEFAULT_PRESET.attention
+    cuda_graph: str = "on"
     knots: str = KNOTS_8STEP_SHIFT6
-    step_skips: int = DEFAULT_PRESET.taylor_skips
+    step_skips: int = DEFAULT_PRESET.step_skips
     cuda_cache_path: Path | None = None
     extra_args: tuple[str, ...] = ()
 
@@ -46,6 +48,8 @@ class ServerConfig:
         return self.models_dir / DEFAULT_CHECKPOINTS[part]
 
     def build_command(self) -> list[str]:
+        if self.attention not in ("spark", "dense"):
+            raise ValueError(f"attention must be 'spark' or 'dense', got {self.attention!r}")
         if not (0 <= self.step_skips <= 3):
             raise ValueError(f"step_skips must be between 0 and 3, got {self.step_skips}")
         ckpt = self.resolve_checkpoint()
@@ -53,40 +57,24 @@ class ServerConfig:
             str(self.engine_bin),
             "serve",
             "--models", str(self.models_dir),
+            "--partition", self.partition,
             "--checkpoint", str(ckpt),
-            "--quant", "dit=int8",
-            "--quant", "vae-video-dec=int8",
-            "--quant", "text=int8",
-            "--sampler", "euler",
-            "--cfg", "1.0",
-            "--shift", "6/3",
-            "--knots", self.knots,
-            "--spark", DEFAULT_PRESET.spark,
+            "--attention", self.attention,
             "--spark-warmup", str(DEFAULT_PRESET.spark_warmup),
             "--spark-topk", str(DEFAULT_PRESET.spark_topk),
-            "--reblock-reuse-all", DEFAULT_PRESET.reblock_reuse_all,
-        ]
-        if self.step_skips == 0:
-            cmd.extend(["--step-cache", "off"])
-        else:
-            cmd.extend([
-                "--step-cache", DEFAULT_PRESET.step_cache,
-                "--taylor-skips", str(self.step_skips),
-                "--step-cache-alpha", str(DEFAULT_PRESET.step_cache_alpha),
-            ])
-        cmd.extend([
+            "--spark-reuse-mask", "on" if DEFAULT_PRESET.spark_reuse_mask else "off",
+            "--step-skips", str(self.step_skips),
+            "--knots", self.knots,
             "--cuda-graph", self.cuda_graph,
-            "--lora", "none",
             "--listen", self.listen,
-        ])
+        ]
         cmd.extend(self.extra_args)
         return cmd
 
     def build_env(self) -> dict[str, str]:
         env = os.environ.copy()
-        env["TELA_MODELS"] = str(self.models_dir)
-        env["TELA_CACHE"] = str(self.cache_dir)
-        env["TELA_OVERWRITE"] = "1"
+        env["H3BW_MODELS"] = str(self.models_dir)
+        env["H3BW_CACHE"] = str(self.cache_dir)
         cache_path = self.cuda_cache_path or (self.cache_dir / "nv_compute_cache_sm120")
         env.setdefault("CUDA_CACHE_PATH", str(cache_path))
         env.setdefault("CUDA_CACHE_MAXSIZE", "2147483648")
@@ -94,7 +82,7 @@ class ServerConfig:
 
 
 class H3Server:
-    """Lifecycle manager and typed `/render` client for a local MiniMax-H3 CUDA server."""
+    """Lifecycle manager and typed `/render` client for the standalone `h3bw` CUDA server."""
 
     def __init__(self, config: ServerConfig):
         self.config = config
@@ -124,7 +112,7 @@ class H3Server:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if self._proc is not None and self._proc.poll() is not None:
-                raise RuntimeError(f"H3 server exited prematurely with code {self._proc.returncode}")
+                raise RuntimeError(f"h3bw server exited prematurely with code {self._proc.returncode}")
             try:
                 resp = self._client.get("/health", timeout=2.0)
                 if resp.status_code == 200:
@@ -132,7 +120,7 @@ class H3Server:
             except httpx.HTTPError:
                 pass
             time.sleep(0.2)
-        raise TimeoutError(f"H3 server did not pass /health within {timeout:.1f}s")
+        raise TimeoutError(f"h3bw server did not pass /health within {timeout:.1f}s")
 
     def render(
         self,
@@ -151,6 +139,7 @@ class H3Server:
         crf: int = 18,
         pix_fmt: str = "yuv420p",
         checkpoint: str | None = None,
+        attention: AttentionMode | None = None,
         step_skips: int | None = None,
         extra_options: list[str] | None = None,
     ) -> dict[str, Any]:
@@ -167,8 +156,14 @@ class H3Server:
         elif target_ckpt is None and mode in ("broll", "fl2va") and self.config.partition != "fl2va":
             target_ckpt = str(self.config.resolve_checkpoint("fl2va"))
 
+        resolved_attn = self.config.attention if attention is None else attention
         resolved_skips = self.config.step_skips if step_skips is None else step_skips
-        options = render_options(mode=mode, checkpoint=target_ckpt, step_skips=resolved_skips)
+        options = render_options(
+            mode=mode,
+            checkpoint=target_ckpt,
+            attention=resolved_attn,
+            step_skips=resolved_skips,
+        )
         if extra_options:
             options.extend(extra_options)
 

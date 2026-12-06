@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "minimax-h3-blackwell"
-version = "0.1.0"
-description = "PyTorch-less Blackwell (sm_120) CUDA inference engine and container for MiniMax-H3 (T2V, I2V, Ref2VA lip-sync)"
+version = "0.2.0"
+description = "Standalone MIT-licensed Blackwell (sm_120a) C++/CUDA inference engine and container for MiniMax-H3 (T2V, I2V, Ref2VA lip-sync)"
 readme = "README.md"
 license = {file = "LICENSE"}
 requires-python = ">=3.10"
@@ -26,7 +26,6 @@ minimax-h3-blackwell = "minimax_h3_blackwell.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/HectorRguez/minimax-h3-blackwell"
-Upstream = "https://github.com/sfumato-ai/tela"
 
 [tool.setuptools.packages.find]
 include = ["minimax_h3_blackwell*"]

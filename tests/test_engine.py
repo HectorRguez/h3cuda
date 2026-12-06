@@ -11,29 +11,31 @@ def test_server_command_fl2va():
     cfg = ServerConfig(
         models_dir=Path("/models"),
         cache_dir=Path("/cache"),
-        engine_bin=Path("/opt/tela/bin/tela"),
+        engine_bin=Path("/opt/h3bw/bin/h3bw"),
         partition="fl2va",
         listen="0.0.0.0:8765",
     )
     cmd = cfg.build_command()
-    assert cmd[:2] == ["/opt/tela/bin/tela", "serve"]
-    assert "dit=int8" in cmd
-    assert "/models/diffusion_models/minimax-h3-fl2va-v11-8step-int8.safetensors" in cmd
-    assert "--spark-warmup" in cmd
+    assert cmd[:2] == ["/opt/h3bw/bin/h3bw", "serve"]
+    assert "/models/dit_fl2va_fp8.safetensors" in cmd
+    assert cmd[cmd.index("--partition") + 1] == "fl2va"
+    assert cmd[cmd.index("--attention") + 1] == "spark"
     assert cmd[cmd.index("--spark-warmup") + 1] == "0.25"
-    assert "--spark-topk" in cmd
     assert cmd[cmd.index("--spark-topk") + 1] == "0.2"
+    assert cmd[cmd.index("--spark-reuse-mask") + 1] == "on"
+    assert cmd[cmd.index("--step-skips") + 1] == "0"
+    assert cmd[cmd.index("--cuda-graph") + 1] == "on"
     assert "--vae-tileshare" not in cmd
     assert "--radial-warmup" not in cmd
     assert "--pv-tau" not in cmd
-    assert "--lora" in cmd and cmd[cmd.index("--lora") + 1] == "none"
 
 
-def test_server_command_ref2va():
-    cfg = ServerConfig(models_dir=Path("/models"), partition="ref2va")
+def test_server_command_ref2va_and_dense():
+    cfg = ServerConfig(models_dir=Path("/models"), partition="ref2va", attention="dense")
     cmd = cfg.build_command()
-    assert "/models/diffusion_models/minimax-h3-ref2va-v11-8step-int8.safetensors" in cmd
-    assert cmd[cmd.index("--spark-topk") + 1] == "0.2"
+    assert "/models/dit_ref2va_fp8.safetensors" in cmd
+    assert cmd[cmd.index("--partition") + 1] == "ref2va"
+    assert cmd[cmd.index("--attention") + 1] == "dense"
 
 
 def test_server_base_url_normalizes_wildcard():
@@ -53,8 +55,10 @@ def test_server_render_seconds_and_frames():
     payload = srv._client.post.call_args.kwargs["json"]
     assert payload["frames"] == 243
     assert payload["out"] == "/outputs/clip.mp4"
+    assert "attention=spark" in payload["options"]
     assert "spark-warmup=0.25" in payload["options"]
     assert "spark-topk=0.2" in payload["options"]
+    assert "step-skips=0" in payload["options"]
 
     with pytest.raises(ValueError):
         srv.render(prompt="test", out="/tmp/a.mp4", seconds=5.0, frames=124)
@@ -64,32 +68,34 @@ def test_cli_serve_dry_run_and_info(capsys):
     rc = main(["serve", "--dry-run", "--partition", "fl2va"])
     assert rc == 0
     out = capsys.readouterr().out
+    assert "/opt/h3bw/bin/h3bw serve" in out
+    assert "--attention spark" in out
     assert "--spark-warmup 0.25" in out
     assert "--spark-topk 0.2" in out
-    assert "--vae-tileshare" not in out
-    assert "--radial-warmup" not in out
+    assert "--step-skips 0" in out
 
     rc_info = main(["info"])
     assert rc_info == 0
     info_out = capsys.readouterr().out
-    assert '"spark-warmup=0.25"' in info_out
+    assert '"engine": "h3bw"' in info_out
+    assert '"license": "MIT"' in info_out
+    assert '"attention=spark"' in info_out
 
 
-def test_cli_serve_step_skips_default_and_override(capsys):
-    rc0 = main(["serve", "--dry-run", "--partition", "fl2va"])
+def test_cli_serve_step_skips_and_dense_override(capsys):
+    rc0 = main(["serve", "--dry-run", "--partition", "fl2va", "--attention", "dense"])
     assert rc0 == 0
     out0 = capsys.readouterr().out
-    assert "--step-cache off" in out0
-    assert "--taylor-skips" not in out0
+    assert "--attention dense" in out0
+    assert "--step-skips 0" in out0
 
     rc2 = main(["serve", "--dry-run", "--partition", "fl2va", "--step-skips", "2"])
     assert rc2 == 0
     out2 = capsys.readouterr().out
-    assert "--step-cache taylor" in out2
-    assert "--taylor-skips 2" in out2
+    assert "--step-skips 2" in out2
 
 
-def test_server_render_step_skips_override():
+def test_server_render_step_skips_and_attention_override():
     srv = H3Server(ServerConfig(models_dir=Path("/models"), partition="fl2va"))
     mock_resp = MagicMock()
     mock_resp.json.return_value = {"status": "ok"}
@@ -98,9 +104,10 @@ def test_server_render_step_skips_override():
 
     srv.render(prompt="test prompt", out=Path("/outputs/default.mp4"), seconds=10.0)
     payload0 = srv._client.post.call_args.kwargs["json"]
-    assert "step-cache=off" in payload0["options"]
+    assert "step-skips=0" in payload0["options"]
+    assert "attention=spark" in payload0["options"]
 
-    srv.render(prompt="test prompt", out=Path("/outputs/fast.mp4"), seconds=10.0, step_skips=2)
+    srv.render(prompt="test prompt", out=Path("/outputs/fast.mp4"), seconds=10.0, attention="dense", step_skips=2)
     payload2 = srv._client.post.call_args.kwargs["json"]
-    assert "step-cache=taylor" in payload2["options"]
-    assert "taylor-skips=2" in payload2["options"]
+    assert "attention=dense" in payload2["options"]
+    assert "step-skips=2" in payload2["options"]

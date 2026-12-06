@@ -1,4 +1,4 @@
-MIT License (Wrapper, Tooling, Dockerfile, Tests, and Documentation)
+MIT License
 
 Copyright (c) 2026 Hector Rodriguez
 
@@ -20,17 +20,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===============================================================================
-UPSTREAM ENGINE NOTICE (sfumato-ai/tela & cpp/optimize.patch)
-===============================================================================
+-------------------------------------------------------------------------------
+THIRD-PARTY WEIGHTS NOTICE
 
-The CUDA/C++ patch in `cpp/optimize.patch` and the compiled `tela` binaries
-packaged in the published container images are derivative works of
-sfumato-ai/tela (https://github.com/sfumato-ai/tela) and remain governed by the
-Sfumato Source-Available Community License v1.0 (see `LICENSE-TELA`), including
-Section 3's Commercial License Requirement for Legal Entities with >= USD $1M
-annual gross revenue or >= USD $1M cumulative external funding.
-
-Pretrained model weights (MiniMax-H3, Qwen3-VL, LightX2V Turbo LoRAs,
-and community quantizations) remain subject to their respective original
-licenses.
+Pretrained model weights downloaded at runtime (MiniMaxAI/MiniMax-H3,
+Qwen3-VL, and lightx2v/Minimax-h3-Turbo LoRAs) remain subject to their
+respective original model licenses.

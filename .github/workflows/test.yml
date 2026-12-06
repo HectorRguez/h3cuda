@@ -14,27 +14,22 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -e ".[dev]"
-      - run: pytest -q
+      - run: pytest -v
 
-  verify-patch:
+  verify-standalone:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Verify optimize.patch applies cleanly & passes perf_lint.py
+      - name: Verify standalone C++20/CUDA engine layout (zero external runtime dependency)
         run: |
-          git init /tmp/tela-check
-          cd /tmp/tela-check
-          git remote add origin https://github.com/sfumato-ai/tela.git
-          git fetch --depth 1 origin 3742e8015518069ebd9aeb69124507eaac7ec9d6
-          git checkout FETCH_HEAD
-          git apply "${GITHUB_WORKSPACE}/cpp/optimize.patch"
-          python3 scripts/perf_lint.py
+          test -f csrc/CMakeLists.txt
+          test -f csrc/server/main.cpp
+          test ! -e cpp/optimize.patch
+          test ! -e LICENSE-TELA
+          ! grep -i "sfumato-ai/tela" Dockerfile pyproject.toml docker-compose.yml
 
   notify-downstream:
-    needs: [test, verify-patch]
+    needs: [test, verify-standalone]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
@@ -60,7 +55,7 @@ jobs:
             changed="$(git diff-tree --no-commit-id --name-only -r "$after")"
           fi
 
-          if ! echo "$changed" | grep -Eq '^(cpp/|minimax_h3_blackwell/|Dockerfile$|pyproject\.toml$)'; then
+          if ! echo "$changed" | grep -Eq '^(csrc/|minimax_h3_blackwell/|Dockerfile$|pyproject\.toml$)'; then
             echo "No runtime files changed; skipping downstream dispatch."
             exit 0
           fi

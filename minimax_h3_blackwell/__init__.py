@@ -1,4 +1,4 @@
-"""PyTorch-less RTX Blackwell (sm_120) CUDA inference engine for MiniMax-H3."""
+"""Standalone MIT-licensed RTX Blackwell (sm_120a) CUDA inference engine for MiniMax-H3."""
 
 from minimax_h3_blackwell.engine import H3Server, ServerConfig
 from minimax_h3_blackwell.presets import (
@@ -20,4 +20,4 @@ __all__ = [
     "frame_count",
     "render_options",
 ]
-__version__ = "0.1.0"
+__version__ = "0.2.0"

@@ -1,114 +1,136 @@
-"""Weight download and offline 8-step v1.1 LoRA folding (zero PyTorch)."""
+"""Download official MiniMaxAI/MiniMax-H3 + LightX2V Turbo LoRAs and bake native Blackwell FP8 weights (zero PyTorch)."""
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from minimax_h3_blackwell.presets import (
+    AUDIO_VAE_FP32,
+    DEFAULT_CHECKPOINTS,
+    TEXT_ENCODER_FP8,
+    TOKENIZER_JSON,
+    VIDEO_VAE_36L,
+)
+
+OFFICIAL_H3_REPO = "MiniMaxAI/MiniMax-H3"
+LIGHTX2V_REPO = "lightx2v/Minimax-h3-Turbo"
 LIGHTX2V_REV = "30f485ed874aa44c8183348ad361c5eabad318da"
 
 
 @dataclass(frozen=True)
-class WeightSpec:
+class LoraSpec:
+    partition: str
     repo: str
     filename: str
-    dest_rel: str
     revision: str | None = None
 
 
-BASE_DOWNLOADS: tuple[WeightSpec, ...] = (
-    WeightSpec(
-        "Comfy-Org/MiniMax-H3",
-        "text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-        "text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-    ),
-    WeightSpec(
-        "Comfy-Org/MiniMax-H3",
-        "vae/minimax_h3_video_vae_int8_convrot.safetensors",
-        "vae/minimax_h3_video_vae_int8_convrot.safetensors",
-    ),
-    WeightSpec(
-        "Comfy-Org/MiniMax-H3",
-        "vae/minimax_h3_audio_vae_fp32.safetensors",
-        "vae/minimax_h3_audio_vae_fp32.safetensors",
-    ),
-    WeightSpec(
-        "Comfy-Org/MiniMax-H3",
-        "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-        "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-    ),
-    WeightSpec(
-        "Comfy-Org/MiniMax-H3",
-        "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
-        "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
-    ),
-    WeightSpec(
-        "lightx2v/Minimax-h3-Turbo",
-        "minimax_h3_fl2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors",
-        "loras/minimax_h3_fl2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors",
+TURBO_LORAS: tuple[LoraSpec, ...] = (
+    LoraSpec(
+        partition="fl2va",
+        repo=LIGHTX2V_REPO,
+        filename="minimax_h3_fl2v_turbo_8step_v1.1_768p_bf16.safetensors",
         revision=LIGHTX2V_REV,
     ),
-    WeightSpec(
-        "lightx2v/Minimax-h3-Turbo",
-        "minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors",
-        "loras/minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors",
+    LoraSpec(
+        partition="ref2va",
+        repo=LIGHTX2V_REPO,
+        filename="minimax_h3_ref2v_turbo_8step_v1.1_768p_bf16.safetensors",
         revision=LIGHTX2V_REV,
     ),
 )
 
-BAKE_PAIRS: tuple[tuple[str, str, str], ...] = (
-    (
-        "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-        "loras/minimax_h3_fl2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors",
-        "diffusion_models/minimax-h3-fl2va-v11-8step-int8.safetensors",
-    ),
-    (
-        "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
-        "loras/minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors",
-        "diffusion_models/minimax-h3-ref2va-v11-8step-int8.safetensors",
-    ),
+BAKED_ARTIFACTS: tuple[str, ...] = (
+    DEFAULT_CHECKPOINTS["fl2va"],
+    DEFAULT_CHECKPOINTS["ref2va"],
+    TEXT_ENCODER_FP8,
+    VIDEO_VAE_36L,
+    AUDIO_VAE_FP32,
+    TOKENIZER_JSON,
 )
+
+
+def _find_tokenizer_in_snapshot(snapshot_dir: Path) -> Path | None:
+    for rel in (
+        "FL2VA/tokenizer/tokenizer.json",
+        "FL2VA/text_encoder/tokenizer.json",
+        "tokenizer/tokenizer.json",
+        "text_encoder/tokenizer.json",
+        "tokenizer.json",
+    ):
+        p = snapshot_dir / rel
+        if p.is_file():
+            return p
+    return None
 
 
 def prepare_weights(
     models_dir: Path,
     *,
-    engine_bin: Path = Path("/opt/tela/bin/tela"),
-    bake_int8: bool = True,
+    engine_bin: Path = Path(os.environ.get("H3BW_BIN", "/opt/h3bw/bin/h3bw")),
+    hf_dir: Path | None = None,
+    bake_fp8: bool = True,
 ) -> dict[str, Any]:
-    """Download pinned base INT8 weights from HuggingFace and pre-fold 8-step v1.1 Turbo LoRAs."""
-    from huggingface_hub import hf_hub_download
+    """Download official MiniMaxAI/MiniMax-H3 checkpoints + LightX2V Turbo LoRAs and run `h3bw bake`."""
+    models_dir.mkdir(parents=True, exist_ok=True)
 
-    for sub in ("diffusion_models", "text_encoders", "vae", "loras"):
-        (models_dir / sub).mkdir(parents=True, exist_ok=True)
+    missing_baked = [name for name in BAKED_ARTIFACTS if not (models_dir / name).is_file()]
+    if bake_fp8 and not missing_baked:
+        return {"downloaded": [], "baked": [], "status": "up_to_date"}
+
+    from huggingface_hub import hf_hub_download, snapshot_download
 
     downloaded: list[str] = []
-    for spec in BASE_DOWNLOADS:
-        dst = models_dir / spec.dest_rel
-        if dst.is_file() and dst.stat().st_size > 1_000_000:
-            continue
-        local = hf_hub_download(spec.repo, spec.filename, revision=spec.revision, local_dir="/tmp/hf_h3_dl")
-        shutil.move(local, str(dst))
-        downloaded.append(spec.dest_rel)
+    if hf_dir is not None and hf_dir.is_dir():
+        snapshot_dir = hf_dir
+    else:
+        snapshot_dir = Path(
+            snapshot_download(
+                repo_id=OFFICIAL_H3_REPO,
+                local_dir=str(hf_dir) if hf_dir is not None else None,
+            )
+        )
+        downloaded.append(OFFICIAL_H3_REPO)
+
+    lora_dir = models_dir / "_loras"
+    lora_dir.mkdir(parents=True, exist_ok=True)
+    lora_paths: dict[str, Path] = {}
+    for spec in TURBO_LORAS:
+        dst = lora_dir / spec.filename
+        if not (dst.is_file() and dst.stat().st_size > 1_000_000):
+            local = hf_hub_download(
+                spec.repo,
+                spec.filename,
+                revision=spec.revision,
+                local_dir=str(lora_dir),
+            )
+            if Path(local).resolve() != dst.resolve():
+                shutil.move(local, str(dst))
+            downloaded.append(spec.filename)
+        lora_paths[spec.partition] = dst
 
     baked: list[str] = []
-    if bake_int8:
-        for base_rel, lora_rel, out_rel in BAKE_PAIRS:
-            out_path = models_dir / out_rel
-            if out_path.is_file():
-                continue
-            subprocess.run(
-                [
-                    str(engine_bin), "quantize",
-                    "--checkpoint", str(models_dir / base_rel),
-                    "--lora", f"{models_dir / lora_rel}:1.0",
-                    "--format", "int8",
-                    "--out", str(out_path),
-                ],
-                check=True,
-            )
-            baked.append(out_path.name)
+    if bake_fp8:
+        cmd = [
+            str(engine_bin),
+            "bake",
+            "--hf-dir", str(snapshot_dir),
+            "--out-dir", str(models_dir),
+            "--fl2va-lora", str(lora_paths["fl2va"]),
+            "--ref2va-lora", str(lora_paths["ref2va"]),
+        ]
+        subprocess.run(cmd, check=True)
+
+        tok_dst = models_dir / TOKENIZER_JSON
+        if not tok_dst.is_file():
+            tok_src = _find_tokenizer_in_snapshot(snapshot_dir)
+            if tok_src is not None:
+                shutil.copy2(tok_src, tok_dst)
+
+        baked = [name for name in BAKED_ARTIFACTS if (models_dir / name).is_file()]
 
     return {"downloaded": downloaded, "baked": baked}

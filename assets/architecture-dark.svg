@@ -1,59 +1,59 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 226" width="896" height="226" role="img" aria-label="MiniMax-H3 omni architecture mapped onto CPU and RTX Blackwell sm_120 GPU.">
-  <title>MiniMax-H3 Omni-Modal pipeline on RTX Blackwell sm_120: CPU inputs, Qwen3-VL + Token Refiner, 33B Joint DiT loop, 36L Video VAE + BigVGAN, and FFmpeg mux</title>
-  <defs><marker id="arr-dark" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M1,1.5 L9,5 L1,8.5 Z" fill="#9198a1" /></marker></defs>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 226" width="896" height="226" role="img" aria-label="Standalone h3bw MiniMax-H3 Blackwell FP8 pipeline mapped onto CPU and RTX PRO 6000 GPU.">
+  <title>Standalone h3bw MiniMax-H3 Blackwell FP8 pipeline</title>
+  <defs><marker id="arr-dark" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M1,1.5 L9,5 L1,8.5 Z" fill="#8b949e" /></marker></defs>
   <style>text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; } .mono { font-family: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace; }</style>
-  <rect x="142" y="14" width="606" height="202" rx="10" fill="#122021" stroke="#245d48" stroke-width="1.3" />
-  <text x="155" y="34" font-size="11.5" font-weight="800" fill="#3fb984" letter-spacing="0.7">GPU · RTX BLACKWELL (sm_120a · 0-PTX)</text>
-  <text x="2" y="56" font-size="11.5" font-weight="800" fill="#9198a1" letter-spacing="0.7">CPU · 4–8 GiB</text>
-  <text x="768" y="56" font-size="11.5" font-weight="800" fill="#9198a1" letter-spacing="0.7">CPU</text>
+  <rect x="142" y="14" width="606" height="202" rx="10" fill="#0d2617" stroke="#3fb950" stroke-width="1.3" />
+  <text x="155" y="34" font-size="11.5" font-weight="800" fill="#3fb950" letter-spacing="0.7">GPU · RTX PRO 6000 BLACKWELL (sm_120a · STANDALONE h3bw · MIT)</text>
+  <text x="2" y="56" font-size="11.5" font-weight="800" fill="#8b949e" letter-spacing="0.7">CPU · 2c / 4 GiB</text>
+  <text x="768" y="56" font-size="11.5" font-weight="800" fill="#8b949e" letter-spacing="0.7">CPU</text>
   <rect x="0" y="66" width="122" height="108" rx="7" fill="#161b22" stroke="#484f58" stroke-width="1.2" />
   <text x="61" y="92" text-anchor="middle" font-size="12.5" font-weight="700" fill="#e6edf3">Inputs</text>
-  <text x="61" y="112" text-anchor="middle" font-size="10.8" fill="#9198a1">Text prompt</text>
-  <text x="61" y="128" text-anchor="middle" font-size="10.8" fill="#9198a1">Ref / 1st frame</text>
-  <text x="61" y="144" text-anchor="middle" font-size="10.8" fill="#9198a1">48 kHz audio</text>
-  <text x="61" y="162" text-anchor="middle" font-size="9.5" fill="#3fb984">T2V · I2V · Ref2VA</text>
+  <text x="61" y="112" text-anchor="middle" font-size="10.8" fill="#8b949e">Text prompt</text>
+  <text x="61" y="128" text-anchor="middle" font-size="10.8" fill="#8b949e">Ref / 1st frame</text>
+  <text x="61" y="144" text-anchor="middle" font-size="10.8" fill="#8b949e">32 kHz audio</text>
+  <text x="61" y="162" text-anchor="middle" font-size="9.5" fill="#3fb950">HTTP · CLI · ComfyUI</text>
   <rect x="156" y="62" width="144" height="62" rx="6" fill="#161b22" stroke="#484f58" stroke-width="1.2" />
   <text x="228" y="83" text-anchor="middle" font-size="12" font-weight="700" fill="#e6edf3">Qwen3-VL 32B</text>
-  <text x="228" y="99" text-anchor="middle" font-size="10.2" fill="#9198a1">INT8 · Layer 50 states</text>
-  <text x="228" y="114" text-anchor="middle" font-size="10" fill="#3fb984">→ Token Refiner</text>
+  <text x="228" y="99" text-anchor="middle" font-size="10.2" fill="#8b949e">FP8 · 50 LM layers</text>
+  <text x="228" y="114" text-anchor="middle" font-size="10" fill="#3fb950">→ Token Refiner</text>
   <rect x="156" y="136" width="144" height="64" rx="6" fill="#161b22" stroke="#484f58" stroke-width="1.2" />
   <text x="228" y="157" text-anchor="middle" font-size="12" font-weight="700" fill="#e6edf3">Media Encoders</text>
-  <text x="228" y="173" text-anchor="middle" font-size="10.2" fill="#9198a1">H3 Video VAE (24 ch)</text>
-  <text x="228" y="188" text-anchor="middle" font-size="10.2" fill="#9198a1">Audio VAE (32 ch) · once</text>
-  <rect x="324" y="82" width="148" height="100" rx="6" fill="#35a877" />
-  <text x="398" y="104" text-anchor="middle" font-size="13" font-weight="800" fill="#0d1117">33B Omni DiT</text>
-  <text x="398" y="121" text-anchor="middle" font-size="10.5" font-weight="600" fill="#0d1117" opacity="0.93">50 joint blocks · MM-RoPE</text>
-  <text x="398" y="137" text-anchor="middle" font-size="10.2" font-weight="500" fill="#0d1117" opacity="0.90">2-Dense + Spark 20%</text>
-  <text x="398" y="153" text-anchor="middle" font-size="10.2" font-weight="500" fill="#0d1117" opacity="0.90">Tile-INT8 SwiGLU</text>
-  <text x="398" y="169" text-anchor="middle" font-size="10.2" font-weight="500" fill="#0d1117" opacity="0.90">VRAM CUDA Graphs</text>
-  <rect x="490" y="82" width="96" height="100" rx="6" fill="#35a877" />
-  <text x="538" y="107" text-anchor="middle" font-size="12" font-weight="800" fill="#0d1117">Flow</text>
-  <text x="538" y="123" text-anchor="middle" font-size="12" font-weight="800" fill="#0d1117">Solver</text>
-  <text x="538" y="143" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0d1117" opacity="0.92">Euler</text>
-  <text x="538" y="158" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0d1117" opacity="0.92">All 8/8 steps</text>
-  <text x="538" y="173" text-anchor="middle" font-size="9.5" font-weight="500" fill="#0d1117" opacity="0.88">Zero skips</text>
-  <path d="M538,80 L538,63 Q538,55 530,55 L406,55 Q398,55 398,63 L398,78" fill="none" stroke="#9198a1" stroke-width="1.6" marker-end="url(#arr-dark)" />
-  <text x="468" y="48" text-anchor="middle" font-size="10.8" font-weight="700" fill="#9198a1">8-step denoising loop</text>
-  <rect x="608" y="62" width="126" height="62" rx="6" fill="#c4922a" />
-  <text x="671" y="83" text-anchor="middle" font-size="12" font-weight="800" fill="#0d1117">36L Video VAE</text>
-  <text x="671" y="99" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0d1117" opacity="0.92">ConvRot-INT8</text>
-  <text x="671" y="114" text-anchor="middle" font-size="9.8" font-weight="500" fill="#0d1117" opacity="0.88">Full untiled decoder</text>
-  <rect x="608" y="136" width="126" height="64" rx="6" fill="#c4922a" />
-  <text x="671" y="157" text-anchor="middle" font-size="12" font-weight="800" fill="#0d1117">Audio Decoder</text>
-  <text x="671" y="173" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0d1117" opacity="0.92">Audio VAE + BigVGAN</text>
-  <text x="671" y="188" text-anchor="middle" font-size="9.8" font-weight="500" fill="#0d1117" opacity="0.88">Synced stereo / 48 kHz</text>
+  <text x="228" y="173" text-anchor="middle" font-size="10.2" fill="#8b949e">3D CNN Video Enc (24 ch)</text>
+  <text x="228" y="188" text-anchor="middle" font-size="10.2" fill="#8b949e">DAC Audio Enc (FP32)</text>
+  <rect x="324" y="82" width="148" height="100" rx="6" fill="#2ea043" />
+  <text x="398" y="102" text-anchor="middle" font-size="13" font-weight="800" fill="#ffffff">33B Omni DiT</text>
+  <text x="398" y="118" text-anchor="middle" font-size="10.2" font-weight="600" fill="#ffffff" opacity="0.93">Native FP8 · Exact AdaLN</text>
+  <text x="398" y="134" text-anchor="middle" font-size="10" font-weight="500" fill="#ffffff" opacity="0.90">2-Dense + Spark 20%</text>
+  <text x="398" y="150" text-anchor="middle" font-size="10" font-weight="500" fill="#ffffff" opacity="0.90">&lt;1 ms fl2va ↔ ref2va</text>
+  <text x="398" y="166" text-anchor="middle" font-size="10" font-weight="500" fill="#ffffff" opacity="0.90">8/8 CUDA Graph Replays</text>
+  <rect x="490" y="82" width="96" height="100" rx="6" fill="#2ea043" />
+  <text x="538" y="107" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">Flow</text>
+  <text x="538" y="123" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">Solver</text>
+  <text x="538" y="143" text-anchor="middle" font-size="10.2" font-weight="600" fill="#ffffff" opacity="0.92">Euler</text>
+  <text x="538" y="158" text-anchor="middle" font-size="10.2" font-weight="600" fill="#ffffff" opacity="0.92">All 8/8 steps</text>
+  <text x="538" y="173" text-anchor="middle" font-size="9.5" font-weight="500" fill="#ffffff" opacity="0.88">Zero skips</text>
+  <path d="M538,80 L538,63 Q538,55 530,55 L406,55 Q398,55 398,63 L398,78" fill="none" stroke="#8b949e" stroke-width="1.6" marker-end="url(#arr-dark)" />
+  <text x="468" y="48" text-anchor="middle" font-size="10.8" font-weight="700" fill="#8b949e">8-step denoising loop</text>
+  <rect x="608" y="62" width="126" height="62" rx="6" fill="#d29922" />
+  <text x="671" y="83" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">36L Video VAE</text>
+  <text x="671" y="99" text-anchor="middle" font-size="10.2" font-weight="600" fill="#ffffff" opacity="0.92">FP8 ViT3D · B=14 tiles</text>
+  <text x="671" y="114" text-anchor="middle" font-size="9.8" font-weight="500" fill="#ffffff" opacity="0.88">CUDA Graph + async D2H</text>
+  <rect x="608" y="136" width="126" height="64" rx="6" fill="#d29922" />
+  <text x="671" y="157" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">Audio Decoder</text>
+  <text x="671" y="173" text-anchor="middle" font-size="10.2" font-weight="600" fill="#ffffff" opacity="0.92">FP32 BigVGAN</text>
+  <text x="671" y="188" text-anchor="middle" font-size="9.8" font-weight="500" fill="#ffffff" opacity="0.88">32 kHz stereo AAC</text>
   <rect x="766" y="66" width="130" height="108" rx="7" fill="#161b22" stroke="#484f58" stroke-width="1.2" />
-  <text x="831" y="98" text-anchor="middle" font-size="12.5" font-weight="700" fill="#e6edf3">FFmpeg Mux</text>
-  <text x="831" y="118" text-anchor="middle" font-size="10.8" fill="#9198a1">1344×768 24 fps</text>
-  <text x="831" y="134" text-anchor="middle" font-size="10.8" fill="#9198a1">H.264 + AAC</text>
-  <text x="831" y="152" text-anchor="middle" font-size="10.5" font-weight="600" fill="#3fb984">→ Output MP4</text>
-  <path d="M122,93 L152,93" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr-dark)" />
-  <path d="M122,155 L152,155" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr-dark)" />
-  <path d="M300,93 L312,93 L312,118 L320,118" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr-dark)" />
-  <path d="M300,168 L312,168 L312,146 L320,146" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr-dark)" />
-  <path d="M472,132 L486,132" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr-dark)" />
-  <path d="M586,118 L596,118 L596,93 L604,93" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr-dark)" />
-  <path d="M586,146 L596,146 L596,168 L604,168" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr-dark)" />
-  <path d="M734,93 L750,93 L750,108 L762,108" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr-dark)" />
-  <path d="M734,168 L750,168 L750,136 L762,136" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr-dark)" />
+  <text x="831" y="98" text-anchor="middle" font-size="12.5" font-weight="700" fill="#e6edf3">Async FFmpeg</text>
+  <text x="831" y="118" text-anchor="middle" font-size="10.8" fill="#8b949e">1344×768 24 fps</text>
+  <text x="831" y="134" text-anchor="middle" font-size="10.8" fill="#8b949e">H.264 + AAC pipe</text>
+  <text x="831" y="152" text-anchor="middle" font-size="10.5" font-weight="600" fill="#3fb950">→ Output MP4</text>
+  <path d="M122,93 L152,93" fill="none" stroke="#8b949e" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr-dark)" />
+  <path d="M122,155 L152,155" fill="none" stroke="#8b949e" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr-dark)" />
+  <path d="M300,93 L312,93 L312,118 L320,118" fill="none" stroke="#8b949e" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr-dark)" />
+  <path d="M300,168 L312,168 L312,146 L320,146" fill="none" stroke="#8b949e" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr-dark)" />
+  <path d="M472,132 L486,132" fill="none" stroke="#8b949e" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr-dark)" />
+  <path d="M586,118 L596,118 L596,93 L604,93" fill="none" stroke="#8b949e" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr-dark)" />
+  <path d="M586,146 L596,146 L596,168 L604,168" fill="none" stroke="#8b949e" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr-dark)" />
+  <path d="M734,93 L750,93 L750,108 L762,108" fill="none" stroke="#8b949e" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr-dark)" />
+  <path d="M734,168 L750,168 L750,136 L762,136" fill="none" stroke="#8b949e" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr-dark)" />
 </svg>

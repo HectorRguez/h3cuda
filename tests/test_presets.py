@@ -21,24 +21,30 @@ def test_knots_count():
 
 def test_render_options_variants():
     broll = render_options("broll")
+    assert "attention=spark" in broll
     assert "spark-warmup=0.25" in broll
     assert "spark-topk=0.2" in broll
-    assert "reblock-reuse-all=on" in broll
-    assert "step-cache=off" in broll
-    assert all(not opt.startswith(("taylor-skips=", "radial-warmup", "pv-tau", "vae-tileshare", "spark-topk-late")) for opt in broll)
+    assert "spark-reuse-mask=on" in broll
+    assert "step-skips=0" in broll
+    assert all(not opt.startswith(("taylor-skips=", "radial-warmup", "pv-tau", "vae-tileshare")) for opt in broll)
 
-    pres = render_options("presenter", checkpoint="/models/ref2va.safetensors")
-    assert pres[0] == "checkpoint=/models/ref2va.safetensors"
-    assert "step-cache=off" in pres
-    assert "spark-warmup=0.25" in pres
+    dense = render_options("broll", attention="dense")
+    assert "attention=dense" in dense
+    assert "step-skips=0" in dense
+    assert all(not opt.startswith("spark-") for opt in dense)
+
+    pres = render_options("presenter", checkpoint="/models/dit_ref2va_fp8.safetensors")
+    assert pres[0] == "checkpoint=/models/dit_ref2va_fp8.safetensors"
+    assert "attention=spark" in pres
+    assert "step-skips=0" in pres
 
     skip2 = render_options("broll", step_skips=2)
-    assert "step-cache=taylor" in skip2
-    assert "taylor-skips=2" in skip2
+    assert "step-skips=2" in skip2
 
     skip3 = render_options("broll", step_skips=3)
-    assert "step-cache=taylor" in skip3
-    assert "taylor-skips=3" in skip3
+    assert "step-skips=3" in skip3
 
     with pytest.raises(ValueError):
         render_options("broll", step_skips=4)
+    with pytest.raises(ValueError):
+        render_options("broll", attention="invalid")  # type: ignore[arg-type]

@@ -1,0 +1,475 @@
+#include "core/fp8_gemm.h"
+
+#include <cstdint>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+#include <unordered_map>
+
+namespace h3bw {
+namespace {
+
+enum class GemmKind : uint8_t {
+  FP8_BF16 = 0,
+  BF16 = 1,
+  FP16 = 2,
+  FP32 = 3,
+  FP32_TF32 = 4,
+};
+
+struct GemmKey {
+  cublasLtHandle_t handle = nullptr;
+  int M = 0;
+  int N = 0;
+  int K = 0;
+  uint8_t kind = 0;
+  uint8_t want_bias = 0;
+  uint8_t aligned16 = 0;
+
+  bool operator==(const GemmKey& o) const noexcept {
+    return handle == o.handle && M == o.M && N == o.N && K == o.K && kind == o.kind && want_bias == o.want_bias &&
+           aligned16 == o.aligned16;
+  }
+};
+
+struct GemmKeyHash {
+  std::size_t operator()(const GemmKey& k) const noexcept {
+    std::size_t h = reinterpret_cast<std::uintptr_t>(k.handle);
+    auto mix = [&](uint64_t v) {
+      h ^= static_cast<std::size_t>(v) + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
+    };
+    mix(static_cast<uint64_t>(static_cast<uint32_t>(k.M)));
+    mix(static_cast<uint64_t>(static_cast<uint32_t>(k.N)));
+    mix(static_cast<uint64_t>(static_cast<uint32_t>(k.K)));
+    mix((static_cast<uint64_t>(k.kind) << 16) | (static_cast<uint64_t>(k.want_bias) << 8) | k.aligned16);
+    return h;
+  }
+};
+
+struct CachedAlgo {
+  cublasLtMatmulAlgo_t algo{};
+  bool fused_bias = false;
+};
+
+std::mutex g_cache_mu;
+std::unordered_map<GemmKey, CachedAlgo, GemmKeyHash> g_algo_cache;
+
+struct MatmulDescGuard {
+  cublasLtMatmulDesc_t desc = nullptr;
+  MatmulDescGuard(cublasComputeType_t compute_type, cudaDataType_t scale_type) {
+    H3BW_CUBLAS_CHECK(cublasLtMatmulDescCreate(&desc, compute_type, scale_type));
+  }
+  ~MatmulDescGuard() {
+    if (desc) cublasLtMatmulDescDestroy(desc);
+  }
+  MatmulDescGuard(const MatmulDescGuard&) = delete;
+  MatmulDescGuard& operator=(const MatmulDescGuard&) = delete;
+};
+
+struct MatrixLayoutGuard {
+  cublasLtMatrixLayout_t layout = nullptr;
+  MatrixLayoutGuard(cudaDataType_t dtype, uint64_t rows, uint64_t cols, int64_t ld) {
+    H3BW_CUBLAS_CHECK(cublasLtMatrixLayoutCreate(&layout, dtype, rows, cols, ld));
+  }
+  ~MatrixLayoutGuard() {
+    if (layout) cublasLtMatrixLayoutDestroy(layout);
+  }
+  MatrixLayoutGuard(const MatrixLayoutGuard&) = delete;
+  MatrixLayoutGuard& operator=(const MatrixLayoutGuard&) = delete;
+};
+
+struct PrefGuard {
+  cublasLtMatmulPreference_t pref = nullptr;
+  explicit PrefGuard(std::size_t max_ws) {
+    H3BW_CUBLAS_CHECK(cublasLtMatmulPreferenceCreate(&pref));
+    H3BW_CUBLAS_CHECK(
+        cublasLtMatmulPreferenceSetAttribute(pref, CUBLASLT_MATMUL_PREF_MAX_WORKSPACE_BYTES, &max_ws, sizeof(max_ws)));
+  }
+  ~PrefGuard() {
+    if (pref) cublasLtMatmulPreferenceDestroy(pref);
+  }
+  PrefGuard(const PrefGuard&) = delete;
+  PrefGuard& operator=(const PrefGuard&) = delete;
+};
+
+struct CudaEventGuard {
+  cudaEvent_t ev = nullptr;
+  CudaEventGuard() { H3BW_CUDA_CHECK(cudaEventCreate(&ev)); }
+  ~CudaEventGuard() {
+    if (ev) cudaEventDestroy(ev);
+  }
+  CudaEventGuard(const CudaEventGuard&) = delete;
+  CudaEventGuard& operator=(const CudaEventGuard&) = delete;
+};
+
+inline bool can_autotune_gemm(int M, int N, int K, float beta, cudaStream_t stream) noexcept {
+  if (beta != 0.0f) return false;
+  const double flops = 2.0 * static_cast<double>(M) * static_cast<double>(N) * static_cast<double>(K);
+  if (flops < 1e10) return false;
+  cudaStreamCaptureStatus cap_st = cudaStreamCaptureStatusNone;
+  if (cudaStreamIsCapturing(stream, &cap_st) != cudaSuccess) return false;
+  return cap_st == cudaStreamCaptureStatusNone;
+}
+
+// Benchmark returned cuBLASLt heuristics (1 warmup + 2 timed reps) when autotuning is allowed.
+// Must NOT be called while holding g_cache_mu or during CUDA Graph capture.
+bool select_best_heuristic_algo(cublasLtHandle_t lt, cublasLtMatmulDesc_t desc, cublasLtMatrixLayout_t a_layout,
+                                cublasLtMatrixLayout_t b_layout, cublasLtMatrixLayout_t c_layout, const void* A_lt,
+                                const void* B_lt, void* C_lt, const float* alpha, const float* beta, void* workspace,
+                                std::size_t ws_bytes, const cublasLtMatmulHeuristicResult_t* heurs, int returned,
+                                bool do_autotune, cudaStream_t stream, cublasLtMatmulAlgo_t& out_algo) {
+  int first_valid = -1;
+  int valid_count = 0;
+  for (int i = 0; i < returned; ++i) {
+    if (heurs[i].state == CUBLAS_STATUS_SUCCESS && heurs[i].workspaceSize <= ws_bytes) {
+      if (first_valid < 0) first_valid = i;
+      ++valid_count;
+    }
+  }
+  if (first_valid < 0) return false;
+
+  if (!do_autotune || valid_count <= 1) {
+    out_algo = heurs[first_valid].algo;
+    return true;
+  }
+
+  CudaEventGuard start_ev;
+  CudaEventGuard stop_ev;
+  int best_idx = first_valid;
+  float best_ms = 1e30f;
+
+  for (int i = 0; i < returned; ++i) {
+    if (heurs[i].state != CUBLAS_STATUS_SUCCESS || heurs[i].workspaceSize > ws_bytes) continue;
+
+    // 1 warmup rep
+    cublasStatus_t st = cublasLtMatmul(lt, desc, alpha, A_lt, a_layout, B_lt, b_layout, beta, C_lt, c_layout, C_lt,
+                                       c_layout, &heurs[i].algo, workspace, ws_bytes, stream);
+    if (st != CUBLAS_STATUS_SUCCESS) continue;
+
+    // 2 timed reps
+    H3BW_CUDA_CHECK(cudaEventRecord(start_ev.ev, stream));
+    st = cublasLtMatmul(lt, desc, alpha, A_lt, a_layout, B_lt, b_layout, beta, C_lt, c_layout, C_lt, c_layout,
+                        &heurs[i].algo, workspace, ws_bytes, stream);
+    if (st == CUBLAS_STATUS_SUCCESS) {
+      st = cublasLtMatmul(lt, desc, alpha, A_lt, a_layout, B_lt, b_layout, beta, C_lt, c_layout, C_lt, c_layout,
+                          &heurs[i].algo, workspace, ws_bytes, stream);
+    }
+    if (st != CUBLAS_STATUS_SUCCESS) continue;
+
+    H3BW_CUDA_CHECK(cudaEventRecord(stop_ev.ev, stream));
+    H3BW_CUDA_CHECK(cudaEventSynchronize(stop_ev.ev));
+    float ms = 0.0f;
+    H3BW_CUDA_CHECK(cudaEventElapsedTime(&ms, start_ev.ev, stop_ev.ev));
+    if (ms < best_ms) {
+      best_ms = ms;
+      best_idx = i;
+    }
+  }
+
+  out_algo = heurs[best_idx].algo;
+  return true;
+}
+
+__device__ __forceinline__ float load_as_f32(const __nv_bfloat16* p) { return __bfloat162float(*p); }
+__device__ __forceinline__ float load_as_f32(const __half* p) { return __half2float(*p); }
+__device__ __forceinline__ float load_as_f32(const float* p) { return *p; }
+
+__device__ __forceinline__ void store_from_f32(__nv_bfloat16* p, float v) { *p = __float2bfloat16(v); }
+__device__ __forceinline__ void store_from_f32(__half* p, float v) { *p = __float2half(v); }
+__device__ __forceinline__ void store_from_f32(float* p, float v) { *p = v; }
+
+template <typename T>
+__global__ void add_bias_2d_kernel(T* __restrict__ C, const T* __restrict__ bias, int M, int N) {
+  const int64_t total = static_cast<int64_t>(M) * static_cast<int64_t>(N);
+  const int64_t stride = static_cast<int64_t>(gridDim.x) * blockDim.x;
+  for (int64_t idx = static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x; idx < total; idx += stride) {
+    const int n = static_cast<int>(idx % N);
+    const float v = load_as_f32(C + idx) + load_as_f32(bias + n);
+    store_from_f32(C + idx, v);
+  }
+}
+
+template <typename T>
+void launch_add_bias(T* C, const T* bias, int M, int N, cudaStream_t stream) {
+  const int64_t total = static_cast<int64_t>(M) * static_cast<int64_t>(N);
+  if (total <= 0) return;
+  constexpr int kThreads = 256;
+  int blocks = static_cast<int>((total + kThreads - 1) / kThreads);
+  if (blocks > 65535) blocks = 65535;
+  add_bias_2d_kernel<T><<<blocks, kThreads, 0, stream>>>(C, bias, M, N);
+  H3BW_CUDA_CHECK(cudaGetLastError());
+}
+
+inline uint8_t check_aligned16(const void* a, const void* b, const void* c) noexcept {
+  std::uintptr_t u =
+      reinterpret_cast<std::uintptr_t>(a) | reinterpret_cast<std::uintptr_t>(b) | reinterpret_cast<std::uintptr_t>(c);
+  return (u & 15u) == 0 ? 1 : 0;
+}
+
+bool lookup_cached_algo(const GemmKey& key, CachedAlgo& out) {
+  std::lock_guard<std::mutex> lock(g_cache_mu);
+  auto it = g_algo_cache.find(key);
+  if (it == g_algo_cache.end()) return false;
+  out = it->second;
+  return true;
+}
+
+void store_cached_algo(const GemmKey& key, const CachedAlgo& val) {
+  std::lock_guard<std::mutex> lock(g_cache_mu);
+  g_algo_cache[key] = val;
+}
+
+void configure_common_tn_desc(cublasLtMatmulDesc_t desc, cublasLtEpilogue_t epilogue, const void* bias,
+                              cudaDataType_t bias_dtype) {
+  cublasOperation_t op_a = CUBLAS_OP_T;
+  cublasOperation_t op_b = CUBLAS_OP_N;
+  H3BW_CUBLAS_CHECK(cublasLtMatmulDescSetAttribute(desc, CUBLASLT_MATMUL_DESC_TRANSA, &op_a, sizeof(op_a)));
+  H3BW_CUBLAS_CHECK(cublasLtMatmulDescSetAttribute(desc, CUBLASLT_MATMUL_DESC_TRANSB, &op_b, sizeof(op_b)));
+  H3BW_CUBLAS_CHECK(cublasLtMatmulDescSetAttribute(desc, CUBLASLT_MATMUL_DESC_EPILOGUE, &epilogue, sizeof(epilogue)));
+  if (epilogue == CUBLASLT_EPILOGUE_BIAS && bias != nullptr) {
+    H3BW_CUBLAS_CHECK(cublasLtMatmulDescSetAttribute(desc, CUBLASLT_MATMUL_DESC_BIAS_POINTER, &bias, sizeof(bias)));
+    H3BW_CUBLAS_CHECK(
+        cublasLtMatmulDescSetAttribute(desc, CUBLASLT_MATMUL_DESC_BIAS_DATA_TYPE, &bias_dtype, sizeof(bias_dtype)));
+  }
+}
+
+void run_standard_tn(cublasLtHandle_t lt, void* workspace, std::size_t ws_bytes, GemmKind kind, cudaDataType_t dtype,
+                     int M, int N, int K, const void* A_row, const void* B_row, void* C_row, const void* bias,
+                     float beta, cudaStream_t stream, bool& did_fused_bias) {
+  // Row-major C[M, N] = A[M, K] @ B[N, K]^T  <==>  Col-major C^T[N, M] = (B^T[K, N])^T @ A^T[K, M]
+  // So A_lt = B_row (K x N, opA = T), B_lt = A_row (K x M, opB = N), C_lt = D_lt = C_row (N x M).
+  MatrixLayoutGuard a_layout(dtype, static_cast<uint64_t>(K), static_cast<uint64_t>(N), static_cast<int64_t>(K));
+  MatrixLayoutGuard b_layout(dtype, static_cast<uint64_t>(K), static_cast<uint64_t>(M), static_cast<int64_t>(K));
+  MatrixLayoutGuard c_layout(dtype, static_cast<uint64_t>(N), static_cast<uint64_t>(M), static_cast<int64_t>(N));
+
+  const bool try_fused_bias = (bias != nullptr && beta == 0.0f);
+  const bool use_tf32 = (kind == GemmKind::FP32 && M >= 4096 && N >= 1024 && K >= 1024);
+  const cublasComputeType_t compute_type = use_tf32 ? CUBLAS_COMPUTE_32F_FAST_TF32 : CUBLAS_COMPUTE_32F;
+  const GemmKind cache_kind = use_tf32 ? GemmKind::FP32_TF32 : kind;
+  GemmKey key{lt, M, N, K, static_cast<uint8_t>(cache_kind), static_cast<uint8_t>(try_fused_bias ? 1 : 0),
+              check_aligned16(A_row, B_row, C_row)};
+
+  CachedAlgo cached{};
+  const bool hit = lookup_cached_algo(key, cached);
+
+  if (hit) {
+    MatmulDescGuard desc(compute_type, CUDA_R_32F);
+    configure_common_tn_desc(desc.desc, cached.fused_bias ? CUBLASLT_EPILOGUE_BIAS : CUBLASLT_EPILOGUE_DEFAULT,
+                             cached.fused_bias ? bias : nullptr, dtype);
+    const float alpha = 1.0f;
+    H3BW_CUBLAS_CHECK(cublasLtMatmul(lt, desc.desc, &alpha, B_row, a_layout.layout, A_row, b_layout.layout, &beta,
+                                     C_row, c_layout.layout, C_row, c_layout.layout, &cached.algo, workspace, ws_bytes,
+                                     stream));
+    did_fused_bias = cached.fused_bias;
+    return;
+  }
+
+  PrefGuard pref(ws_bytes);
+  const bool do_autotune = can_autotune_gemm(M, N, K, beta, stream);
+  constexpr int kMaxHeurs = 8;
+  const int req_heurs = do_autotune ? kMaxHeurs : 1;
+  cublasLtMatmulHeuristicResult_t heurs[kMaxHeurs]{};
+  int returned = 0;
+  const float alpha = 1.0f;
+
+  if (try_fused_bias) {
+    MatmulDescGuard bias_desc(compute_type, CUDA_R_32F);
+    configure_common_tn_desc(bias_desc.desc, CUBLASLT_EPILOGUE_BIAS, bias, dtype);
+    cublasStatus_t st = cublasLtMatmulAlgoGetHeuristic(lt, bias_desc.desc, a_layout.layout, b_layout.layout,
+                                                       c_layout.layout, c_layout.layout, pref.pref, req_heurs, heurs,
+                                                       &returned);
+    if (st == CUBLAS_STATUS_SUCCESS && returned > 0 &&
+        select_best_heuristic_algo(lt, bias_desc.desc, a_layout.layout, b_layout.layout, c_layout.layout, B_row, A_row,
+                                   C_row, &alpha, &beta, workspace, ws_bytes, heurs, returned, do_autotune, stream,
+                                   cached.algo)) {
+      cached.fused_bias = true;
+      store_cached_algo(key, cached);
+      H3BW_CUBLAS_CHECK(cublasLtMatmul(lt, bias_desc.desc, &alpha, B_row, a_layout.layout, A_row, b_layout.layout,
+                                       &beta, C_row, c_layout.layout, C_row, c_layout.layout, &cached.algo, workspace,
+                                       ws_bytes, stream));
+      did_fused_bias = true;
+      return;
+    }
+  }
+
+  MatmulDescGuard def_desc(compute_type, CUDA_R_32F);
+  configure_common_tn_desc(def_desc.desc, CUBLASLT_EPILOGUE_DEFAULT, nullptr, dtype);
+  H3BW_CUBLAS_CHECK(cublasLtMatmulAlgoGetHeuristic(lt, def_desc.desc, a_layout.layout, b_layout.layout, c_layout.layout,
+                                                   c_layout.layout, pref.pref, req_heurs, heurs, &returned));
+  if (returned <= 0 ||
+      !select_best_heuristic_algo(lt, def_desc.desc, a_layout.layout, b_layout.layout, c_layout.layout, B_row, A_row,
+                                   C_row, &alpha, &beta, workspace, ws_bytes, heurs, returned, do_autotune, stream,
+                                   cached.algo)) {
+    throw std::runtime_error("cuBLASLt heuristic failed for TN GEMM (M=" + std::to_string(M) +
+                             ", N=" + std::to_string(N) + ", K=" + std::to_string(K) + ")");
+  }
+  cached.fused_bias = false;
+  store_cached_algo(key, cached);
+
+  H3BW_CUBLAS_CHECK(cublasLtMatmul(lt, def_desc.desc, &alpha, B_row, a_layout.layout, A_row, b_layout.layout, &beta,
+                                   C_row, c_layout.layout, C_row, c_layout.layout, &cached.algo, workspace, ws_bytes,
+                                   stream));
+  did_fused_bias = false;
+}
+
+}  // namespace
+
+BlasEngine::BlasEngine() {
+  H3BW_CUBLAS_CHECK(cublasLtCreate(&lt_));
+  workspace_.alloc(kWorkspaceBytes);
+}
+
+BlasEngine::~BlasEngine() {
+  if (lt_) {
+    {
+      std::lock_guard<std::mutex> lock(g_cache_mu);
+      for (auto it = g_algo_cache.begin(); it != g_algo_cache.end();) {
+        if (it->first.handle == lt_) {
+          it = g_algo_cache.erase(it);
+        } else {
+          ++it;
+        }
+      }
+    }
+    cublasLtDestroy(lt_);
+    lt_ = nullptr;
+  }
+}
+
+void BlasEngine::gemm_fp8_tn(int M, int N, int K, const __nv_fp8_e4m3* A, const float* a_scale,
+                             const __nv_fp8_e4m3* B, const float* b_scale, __nv_bfloat16* C,
+                             const __nv_bfloat16* bias, cudaStream_t stream) {
+  if (M <= 0 || N <= 0 || K <= 0) return;
+
+  // Row-major C[M, N] = (A[M, K] * a_scale) @ (B[N, K]^T * b_scale) + bias[N]
+  // Col-major C^T[N, M] = (B^T[K, N])^T @ A^T[K, M], so:
+  //   A_lt = B (K x N, opA = T), a_scale_lt = b_scale
+  //   B_lt = A (K x M, opB = N), b_scale_lt = a_scale
+  //   C_lt = D_lt = C (N x M, BF16)
+  MatrixLayoutGuard a_layout(CUDA_R_8F_E4M3, static_cast<uint64_t>(K), static_cast<uint64_t>(N),
+                             static_cast<int64_t>(K));
+  MatrixLayoutGuard b_layout(CUDA_R_8F_E4M3, static_cast<uint64_t>(K), static_cast<uint64_t>(M),
+                             static_cast<int64_t>(K));
+  MatrixLayoutGuard c_layout(CUDA_R_16BF, static_cast<uint64_t>(N), static_cast<uint64_t>(M), static_cast<int64_t>(N));
+
+  const bool want_bias = (bias != nullptr);
+  GemmKey key{lt_, M, N, K, static_cast<uint8_t>(GemmKind::FP8_BF16), static_cast<uint8_t>(want_bias ? 1 : 0),
+              check_aligned16(A, B, C)};
+
+  CachedAlgo cached{};
+  const bool hit = lookup_cached_algo(key, cached);
+
+  auto init_fp8_desc = [&](cublasLtMatmulDesc_t d, cublasLtEpilogue_t ep, const __nv_bfloat16* b_ptr) {
+    // Fast FP8 Tensor Core accumulation on Blackwell sm_120 (FAST_ACCUM = 1: 898.8 vs 875.0 TFLOPS).
+    const int8_t fast_accum = 1;
+    H3BW_CUBLAS_CHECK(
+        cublasLtMatmulDescSetAttribute(d, CUBLASLT_MATMUL_DESC_FAST_ACCUM, &fast_accum, sizeof(fast_accum)));
+    const void* a_scale_lt = static_cast<const void*>(b_scale);
+    const void* b_scale_lt = static_cast<const void*>(a_scale);
+    H3BW_CUBLAS_CHECK(
+        cublasLtMatmulDescSetAttribute(d, CUBLASLT_MATMUL_DESC_A_SCALE_POINTER, &a_scale_lt, sizeof(a_scale_lt)));
+    H3BW_CUBLAS_CHECK(
+        cublasLtMatmulDescSetAttribute(d, CUBLASLT_MATMUL_DESC_B_SCALE_POINTER, &b_scale_lt, sizeof(b_scale_lt)));
+    configure_common_tn_desc(d, ep, b_ptr, CUDA_R_16BF);
+  };
+
+  const float alpha = 1.0f;
+  const float beta = 0.0f;
+
+  if (hit) {
+    MatmulDescGuard desc(CUBLAS_COMPUTE_32F, CUDA_R_32F);
+    init_fp8_desc(desc.desc, cached.fused_bias ? CUBLASLT_EPILOGUE_BIAS : CUBLASLT_EPILOGUE_DEFAULT,
+                  cached.fused_bias ? bias : nullptr);
+    H3BW_CUBLAS_CHECK(cublasLtMatmul(lt_, desc.desc, &alpha, B, a_layout.layout, A, b_layout.layout, &beta, C,
+                                     c_layout.layout, C, c_layout.layout, &cached.algo, workspace_.data(),
+                                     kWorkspaceBytes, stream));
+    if (bias != nullptr && !cached.fused_bias) {
+      launch_add_bias<__nv_bfloat16>(C, bias, M, N, stream);
+    }
+    return;
+  }
+
+  PrefGuard pref(kWorkspaceBytes);
+  const bool do_autotune = can_autotune_gemm(M, N, K, beta, stream);
+  constexpr int kMaxHeurs = 8;
+  const int req_heurs = do_autotune ? kMaxHeurs : 1;
+  cublasLtMatmulHeuristicResult_t heurs[kMaxHeurs]{};
+  int returned = 0;
+
+  if (want_bias) {
+    MatmulDescGuard bias_desc(CUBLAS_COMPUTE_32F, CUDA_R_32F);
+    init_fp8_desc(bias_desc.desc, CUBLASLT_EPILOGUE_BIAS, bias);
+    cublasStatus_t st = cublasLtMatmulAlgoGetHeuristic(lt_, bias_desc.desc, a_layout.layout, b_layout.layout,
+                                                       c_layout.layout, c_layout.layout, pref.pref, req_heurs, heurs,
+                                                       &returned);
+    if (st == CUBLAS_STATUS_SUCCESS && returned > 0 &&
+        select_best_heuristic_algo(lt_, bias_desc.desc, a_layout.layout, b_layout.layout, c_layout.layout, B, A, C,
+                                   &alpha, &beta, workspace_.data(), kWorkspaceBytes, heurs, returned, do_autotune,
+                                   stream, cached.algo)) {
+      cached.fused_bias = true;
+      store_cached_algo(key, cached);
+      H3BW_CUBLAS_CHECK(cublasLtMatmul(lt_, bias_desc.desc, &alpha, B, a_layout.layout, A, b_layout.layout, &beta, C,
+                                       c_layout.layout, C, c_layout.layout, &cached.algo, workspace_.data(),
+                                       kWorkspaceBytes, stream));
+      return;
+    }
+  }
+
+  MatmulDescGuard def_desc(CUBLAS_COMPUTE_32F, CUDA_R_32F);
+  init_fp8_desc(def_desc.desc, CUBLASLT_EPILOGUE_DEFAULT, nullptr);
+  H3BW_CUBLAS_CHECK(cublasLtMatmulAlgoGetHeuristic(lt_, def_desc.desc, a_layout.layout, b_layout.layout,
+                                                   c_layout.layout, c_layout.layout, pref.pref, req_heurs, heurs,
+                                                   &returned));
+  if (returned <= 0 ||
+      !select_best_heuristic_algo(lt_, def_desc.desc, a_layout.layout, b_layout.layout, c_layout.layout, B, A, C,
+                                  &alpha, &beta, workspace_.data(), kWorkspaceBytes, heurs, returned, do_autotune,
+                                  stream, cached.algo)) {
+    throw std::runtime_error("cuBLASLt heuristic failed for FP8 TN GEMM (M=" + std::to_string(M) +
+                             ", N=" + std::to_string(N) + ", K=" + std::to_string(K) + ")");
+  }
+  cached.fused_bias = false;
+  store_cached_algo(key, cached);
+
+  H3BW_CUBLAS_CHECK(cublasLtMatmul(lt_, def_desc.desc, &alpha, B, a_layout.layout, A, b_layout.layout, &beta, C,
+                                   c_layout.layout, C, c_layout.layout, &cached.algo, workspace_.data(),
+                                   kWorkspaceBytes, stream));
+
+  if (bias != nullptr) {
+    launch_add_bias<__nv_bfloat16>(C, bias, M, N, stream);
+  }
+}
+
+void BlasEngine::gemm_bf16_tn(int M, int N, int K, const __nv_bfloat16* A, const __nv_bfloat16* B, __nv_bfloat16* C,
+                              const __nv_bfloat16* bias, cudaStream_t stream, float beta) {
+  if (M <= 0 || N <= 0 || K <= 0) return;
+  bool fused_bias = false;
+  run_standard_tn(lt_, workspace_.data(), kWorkspaceBytes, GemmKind::BF16, CUDA_R_16BF, M, N, K, A, B, C, bias, beta,
+                  stream, fused_bias);
+  if (bias != nullptr && !fused_bias) {
+    launch_add_bias<__nv_bfloat16>(C, bias, M, N, stream);
+  }
+}
+
+void BlasEngine::gemm_fp16_tn(int M, int N, int K, const __half* A, const __half* B, __half* C, const __half* bias,
+                              cudaStream_t stream, float beta) {
+  if (M <= 0 || N <= 0 || K <= 0) return;
+  bool fused_bias = false;
+  run_standard_tn(lt_, workspace_.data(), kWorkspaceBytes, GemmKind::FP16, CUDA_R_16F, M, N, K, A, B, C, bias, beta,
+                  stream, fused_bias);
+  if (bias != nullptr && !fused_bias) {
+    launch_add_bias<__half>(C, bias, M, N, stream);
+  }
+}
+
+void BlasEngine::gemm_f32_tn(int M, int N, int K, const float* A, const float* B, float* C, const float* bias,
+                             cudaStream_t stream, float beta) {
+  if (M <= 0 || N <= 0 || K <= 0) return;
+  bool fused_bias = false;
+  run_standard_tn(lt_, workspace_.data(), kWorkspaceBytes, GemmKind::FP32, CUDA_R_32F, M, N, K, A, B, C, bias, beta,
+                  stream, fused_bias);
+  if (bias != nullptr && !fused_bias) {
+    launch_add_bias<float>(C, bias, M, N, stream);
+  }
+}
+
+}  // namespace h3bw
