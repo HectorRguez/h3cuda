@@ -151,21 +151,21 @@ Standard **16:9 (`1920×1080`, 24 fps)** 3-way side-by-side comparisons with liv
 
 ### 10 s Text-to-Video (Wire-Mesh Screen over Swiss Tourbillon Watch · Live 2× Zoom)
 
-![3-way 10s wire-mesh Swiss tourbillon watch comparison with live 2x zoom](assets/samples/wiremesh_10s_3way_preview.webp?v=2)
+![3-way 10s wire-mesh Swiss tourbillon watch comparison with live 2x zoom](assets/samples/wiremesh_10s_3way_preview.webp?v=3)
 
 - **1080p 3-Way Comparison Video:** [wiremesh_10s_3way_compare.mp4](assets/samples/wiremesh_10s_3way_compare.mp4)
 - **Full `1344×768` Raw Clips:** [B200 `vLLM-Omni` (`68.0 s`)](assets/samples/wiremesh_10s_b200_vllm_omni.mp4) · [RTX PRO 6000 `tela` (`88.4 s`)](assets/samples/wiremesh_10s_tela_default.mp4) · [RTX PRO 6000 `h3cuda` (`64.3 s`)](assets/samples/wiremesh_10s_rtx6000_fp8.mp4)
 
 ### 5 s Image-to-Video (Hohmann Orbital Transfer · Live 2× Typography & Motion Zoom)
 
-![3-way 5s Hohmann orbital transfer comparison with live 2x zoom](assets/samples/orbital_5s_3way_preview.webp?v=2)
+![3-way 5s Hohmann orbital transfer comparison with live 2x zoom](assets/samples/orbital_5s_3way_preview.webp?v=3)
 
 - **1080p 3-Way Comparison Video:** [orbital_5s_3way_compare.mp4](assets/samples/orbital_5s_3way_compare.mp4)
 - **Full `1344×768` Raw Clips:** [B200 `vLLM-Omni` (`26.6 s`)](assets/samples/orbital_5s_b200_vllm_omni.mp4) · [RTX PRO 6000 `tela` (`39.0 s`)](assets/samples/orbital_5s_tela_default.mp4) · [RTX PRO 6000 `h3cuda` (`27.7 s`)](assets/samples/orbital_5s_rtx6000_fp8.mp4)
 
-### 10 s Reference-to-Video (Master Horologist Lip-Sync · Live 1.5× Skin Texture & Mouth Zoom)
+### 10 s Reference-to-Video (Master Horologist Lip-Sync · Matched Face-Scale Skin Texture & Lip-Sync Zoom)
 
-![3-way 10s master horologist lip-sync comparison with live 1.5x zoom](assets/samples/craftsman_10s_3way_preview.webp?v=2)
+![3-way 10s master horologist lip-sync comparison with matched face-scale zoom](assets/samples/craftsman_10s_3way_preview.webp?v=3)
 
 - **1080p 3-Way Comparison Video (with 32 kHz English Audio):** [craftsman_10s_3way_compare.mp4](assets/samples/craftsman_10s_3way_compare.mp4)
 - **Full `1344×768` Raw Clips:** [B200 `vLLM-Omni` (`66.4 s`)](assets/samples/craftsman_10s_b200_vllm_omni.mp4) · [RTX PRO 6000 `tela` (`99.5 s`)](assets/samples/craftsman_10s_tela_default.mp4) · [RTX PRO 6000 `h3cuda` (`67.8 s`)](assets/samples/craftsman_10s_rtx6000_fp8.mp4)
@@ -174,8 +174,8 @@ Figure 4 shows static 3-way detail crops taken directly from the three compariso
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/visual-parity-dark.svg?v=11" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/visual-parity-light.svg?v=11" />
-    <img alt="Figure 4: 3-way detail crops comparing default B200 vLLM-Omni, RTX PRO 6000 tela, and standalone RTX PRO 6000 h3cuda across wire-mesh tourbillon watch T2V, orbital telemetry I2V, and weathered horologist Ref2VA lip-sync." src="assets/visual-parity-light.svg?v=11" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/visual-parity-dark.svg?v=12" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/visual-parity-light.svg?v=12" />
+    <img alt="Figure 4: 3-way detail crops comparing default B200 vLLM-Omni, RTX PRO 6000 tela, and standalone RTX PRO 6000 h3cuda across wire-mesh tourbillon watch T2V, orbital telemetry I2V, and weathered horologist Ref2VA lip-sync." src="assets/visual-parity-light.svg?v=12" width="100%" />
   </picture>
 </p>
