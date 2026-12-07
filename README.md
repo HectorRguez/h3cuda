@@ -91,16 +91,6 @@ Serving MiniMax-H3 through `vLLM-Omni` wraps every stage in PyTorch and Python o
 
 <sub>End-to-end pipeline on a single RTX PRO 6000 with zero PyTorch: one standalone C++/CUDA binary runs every stage on GPU and streams finished frames straight to FFmpeg.</sub>
 
-<p>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/flamegraph-compare-dark.svg?v=22" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/flamegraph-compare-light.svg?v=22" />
-    <img alt="Stage-by-stage latency breakdown comparing B200 vLLM-Omni, tela, and h3cuda for a 10-second lip-sync clip." src="assets/flamegraph-compare-light.svg?v=22" width="100%" />
-  </picture>
-</p>
-
-<sub>Where the time goes for a 10-second 768p lip-sync clip across B200 <code>vLLM-Omni</code>, RTX PRO 6000 <code>tela</code>, and RTX PRO 6000 <code>h3cuda</code>.</sub>
-
 ### 2. Fit the Entire Dual-Model Stack Inside 96 GB
 
 Holding the 32B text encoder, VAEs, and both 33B video models (T2V/I2V and Ref2VA/Lip-Sync) in naive FP8 takes `109 GB`, overflowing a `96 GB` RTX PRO 6000.
