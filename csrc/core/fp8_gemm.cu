@@ -116,6 +116,8 @@ std::filesystem::path resolve_autotune_cache_path() {
   std::filesystem::path dir;
   if (const char* env_dir = std::getenv("H3CUDA_CACHE_DIR"); env_dir && env_dir[0] != '\0') {
     dir = env_dir;
+  } else if (const char* h3_cache = std::getenv("H3CUDA_CACHE"); h3_cache && h3_cache[0] != '\0') {
+    dir = h3_cache;
   } else if (const char* xdg = std::getenv("XDG_CACHE_HOME"); xdg && xdg[0] != '\0') {
     dir = std::filesystem::path(xdg) / "h3cuda";
   } else if (const char* home = std::getenv("HOME"); home && home[0] != '\0') {

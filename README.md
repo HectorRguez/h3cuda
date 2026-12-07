@@ -6,17 +6,17 @@ Serving MiniMax-H3 with `vLLM-Omni` requires an expensive B200 GPU and over two 
 
 `h3cuda` removes PyTorch completely, runs official HuggingFace weights directly in native Blackwell FP8 with the full BF16 Video VAE, and delivers **near-full visual parity with `fal.ai`'s post-trained H3 Turbo at 6× lower cost**. 
 
-Compared to `tela`, it runs 30% faster on the same RTX PRO 6000, avoids INT8 fine-detail artifacts, and holds exact reference portrait framing.
+Compared to `tela`, it runs 29% faster on the same RTX PRO 6000, avoids INT8 fine-detail artifacts, and holds exact reference portrait framing.
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=26" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=26" />
-    <img alt="10-second 768p MiniMax-H3 generation time comparing B200 vLLM-Omni, L40S tela, RTX PRO 6000 tela, and h3cuda on RTX PRO 6000." src="assets/gpu-benchmarks-light.svg?v=26" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=27" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=27" />
+    <img alt="10-second 768p MiniMax-H3 generation time comparing B200 vLLM-Omni, L40S tela, RTX PRO 6000 tela, and h3cuda on RTX PRO 6000." src="assets/gpu-benchmarks-light.svg?v=27" width="100%" />
   </picture>
 </p>
 
-<sub>10-second 768p audio-video generation time (warm render and boot + render) comparing B200 <code>vLLM-Omni</code>, L40S <code>tela</code>, RTX PRO 6000 <code>tela</code>, and RTX PRO 6000 <code>h3cuda</code>.</sub>
+<sub>10-second 768p audio-video generation time (warm render and cold boot + first render with mounted <code>/cache</code>) comparing B200 <code>vLLM-Omni</code>, L40S <code>tela</code>, RTX PRO 6000 <code>tela</code>, and RTX PRO 6000 <code>h3cuda</code>.</sub>
 
 ## Samples
 
@@ -24,29 +24,29 @@ Every comparison below runs the **default out-of-the-box setup** on identical pr
 
 ### Text-to-Video: Kyoto Rainy Alley
 
-![3-way comparison of rainy Kyoto alley across fal.ai H3 Turbo, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/kyoto_10s_3way_preview.webp?v=3)
+![3-way comparison of rainy Kyoto alley across fal.ai H3 Turbo, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/kyoto_10s_3way_preview.webp?v=4)
 
 All three render this baseline scene cleanly at matched scale: `h3cuda` tracks hosted `fal.ai` H3 Turbo in wet cobblestone reflections, warm paper lanterns, and smooth dolly motion, while `tela` holds similar overall quality with slightly softer reflections.
 
 ### Image-to-Video: Orbital Transfer with tiny font
 
-![3-way comparison of Hohmann orbital transfer fine text and motion across fal.ai H3 Turbo, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/orbital_5s_3way_preview.webp?v=8)
+![3-way comparison of Hohmann orbital transfer fine text and motion across fal.ai H3 Turbo, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/orbital_5s_3way_preview.webp?v=9)
 
 Hosted `fal.ai` H3 Turbo and `h3cuda` keep the orbital diagram geometry and `"v = 6.84 km/s · e = 0.965"` readable through the final frame (`fal.ai` keeps `"VEHICLE"` slightly cleaner than `h3cuda`). `tela` shoots a thin cyan streak upward from the spacecraft and the trailing `"0.965"` drifts in the final second where the streak crosses it.
 
 ### Reference-to-Video: Watchmaker Bench (No Lip-Sync)
 
-![3-way comparison of dynamic Ref2VA without driving audio across fal.ai H3 Turbo, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/watchmaker_ref2va_5s_3way_preview.webp?v=1)
+![3-way comparison of dynamic Ref2VA without driving audio across fal.ai H3 Turbo, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/watchmaker_ref2va_5s_3way_preview.webp?v=2)
 
 With only a single reference image and no driving audio (`mode="ref2va"`, `audio="generate"`), both `fal.ai` H3 Turbo and `h3cuda` place the watchmaker into a smooth push-in dolly shot while preserving his identity, brass spectacles, tweed vest, and bright antique workshop shelves from `<Picture 1>` (with `fal.ai` pushing closer onto the pocket watch gears). `tela` drops the workshop background into dark brown tones, softens facial identity, and produces a smeared orange reflection blob across the workbench.
 
 ### Reference-to-video with audio
 
-![3-way comparison of studio pop-filter wire mesh lip-sync across fal.ai H3 Turbo, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/popfilter_5s_3way_preview.webp?v=4)
+![3-way comparison of studio pop-filter wire mesh lip-sync across fal.ai H3 Turbo, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/popfilter_5s_3way_preview.webp?v=5)
 
 Hosted `fal.ai` H3 Turbo and `h3cuda` both keep a clean single steel pop-filter ring with natural lip sync behind the woven mesh. `h3cuda` matches the input reference framing nearly 1:1 (headroom, acoustic booth, and microphone), `fal.ai` zooms in moderately to a tighter portrait crop, and `tela` zooms in aggressively and hallucinates a second inner pop-filter hoop across her face.
 
-![3-way comparison of master horologist lip-sync across fal.ai H3 Turbo, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/craftsman_10s_3way_preview.webp?v=6)
+![3-way comparison of master horologist lip-sync across fal.ai H3 Turbo, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/craftsman_10s_3way_preview.webp?v=7)
 
 All three keep skin pores, wrinkles, beard strands, and brass spectacles sharp. Hosted `fal.ai` H3 Turbo and `h3cuda` both preserve the exact centered medium close-up and antique workshop background of the input reference, while `tela` zooms tightly onto his face.
 
@@ -56,7 +56,7 @@ All three keep skin pores, wrinkles, beard strands, and brass spectacles sharp. 
 
 | Setup (`1344×768`, 10 s lip-sync clip, default) | 10 s Time | ¢/sec of video |
 |---|---:|---:|
-| **RTX PRO 6000 · `h3cuda`** | 67.4 s | **0.66¢** |
+| **RTX PRO 6000 · `h3cuda`** | 68.7 s | **0.67¢** |
 | RTX PRO 6000 · `tela` | 96.1 s | 0.97¢ |
 | L40S · `tela` | 174.8 s | 1.08¢ |
 | B200 · `vLLM-Omni` | 68.8 s | 1.60¢ |
@@ -77,9 +77,9 @@ Serving MiniMax-H3 through `vLLM-Omni` wraps every stage in PyTorch and Python o
 
 `h3cuda` is built from scratch specifically for a single **96 GB RTX PRO 6000 Blackwell**:
 
-- **Zero Python or PyTorch:** Compiles into a single `~8 MB` MIT-licensed C++/CUDA binary that runs comfortably on a minimal `2 CPU / 4 GB RAM` host container.
+- **Zero Python or PyTorch:** Compiles into a single standalone MIT-licensed C++/CUDA binary that runs comfortably on a minimal `2 CPU / 4 GB RAM` host container.
 - **Native Blackwell FP8 + BF16 Video VAE:** Merges official HuggingFace weights and Turbo LoRAs directly in FP32 into native Blackwell `E4M3` FP8, while keeping the full 36-layer Video VAE in BF16 so fine text, skin texture, and wire meshes stay sharp.
-- **Full CUDA Graph replay at 10 s `768p`:** Captures and replays every evaluated denoising step with zero host launch gaps, then streams finished frames straight into FFmpeg (`67.4 s` warm, `98.0 s` cold start-to-clip).
+- **Full CUDA Graph replay at 10 s `768p`:** Captures and replays every evaluated denoising step with zero host launch gaps and strict byte-exact determinism, then converts frames to BT.601 YUV420p on GPU and pipes straight into FFmpeg (`68.7 s` warm, `82.5 s` cold boot-to-clip with persistent `/cache`, `11.8 s` cold boot / `4.8 s` warm restart).
 
 <p>
   <picture>
@@ -89,63 +89,64 @@ Serving MiniMax-H3 through `vLLM-Omni` wraps every stage in PyTorch and Python o
   </picture>
 </p>
 
-<sub>End-to-end pipeline on a single RTX PRO 6000 with zero PyTorch: one standalone 8 MB C++/CUDA binary runs every stage on GPU and streams finished frames straight to FFmpeg.</sub>
+<sub>End-to-end pipeline on a single RTX PRO 6000 with zero PyTorch: one standalone C++/CUDA binary runs every stage on GPU and streams finished frames straight to FFmpeg.</sub>
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/flamegraph-compare-dark.svg?v=21" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/flamegraph-compare-light.svg?v=21" />
-    <img alt="Stage-by-stage latency breakdown comparing B200 vLLM-Omni, tela, and h3cuda for a 10-second lip-sync clip." src="assets/flamegraph-compare-light.svg?v=21" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/flamegraph-compare-dark.svg?v=22" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/flamegraph-compare-light.svg?v=22" />
+    <img alt="Stage-by-stage latency breakdown comparing B200 vLLM-Omni, tela, and h3cuda for a 10-second lip-sync clip." src="assets/flamegraph-compare-light.svg?v=22" width="100%" />
   </picture>
 </p>
 
 <sub>Where the time goes for a 10-second 768p lip-sync clip across B200 <code>vLLM-Omni</code>, RTX PRO 6000 <code>tela</code>, and RTX PRO 6000 <code>h3cuda</code>.</sub>
 
-### 2. Fit as much as possible on the 96 GB
+### 2. Fit the Entire Dual-Model Stack Inside 96 GB
 
-Holding the 32B text encoder, VAEs, and both 33B video models (T2V/I2V and Lip-Sync) in standard FP8 takes `109 GB`, overflowing a `96 GB` RTX PRO 6000.
+Holding the 32B text encoder, VAEs, and both 33B video models (T2V/I2V and Ref2VA/Lip-Sync) in standard FP8 takes `109 GB`, overflowing a `96 GB` RTX PRO 6000.
 
-Inside every one of its 50 transformer blocks sits a huge conditioning matrix (`AdaLN`) whose **only input is the current denoising step number** (Step 0, Step 1, ..., Step 7). Because an 8-step turbo model always runs the **exact same 8 step numbers** on every clip, `h3cuda` evaluates those matrices once in full FP32 precision, saves their outputs in a tiny **~0.3 GB lookup table**, and drops the 12.8 GB of weights completely. At inference time, each step simply reads its precomputed row from the table: **zero mathematical approximation, zero quality loss**, shrinking each official FP8 model from `34 GB` to `21.2 GB`.
+`h3cuda` solves this directly from the **official unmodified HuggingFace MiniMax-H3 weights + official Turbo LoRAs**—folding LoRAs in FP32 and keeping the DiTs/Qwen3-VL in native FP8 and the 36-layer Video VAE in BF16 (rather than relying on third-party INT8 or 4-bit community checkpoints):
 
-With this standard approximation, we fit **Qwen3-VL (`32 GB`) + T2V/I2V (`21.2 GB`) + Lip-Sync (`21.2 GB`) + full BF16 VAEs (`12 GB`) = `86.4 GB`** simultaneously on one card with `9.6 GB` free. This means zero PCIe weight streaming, instant task switching, `~19 s` cold boot, and only `4 GB` of host RAM.
+- **One-time AdaLN precomputation (`-12.8 GB` per 33B DiT):** Inside every one of the 50 transformer blocks sits an `AdaLN` conditioning projection whose only input is the denoising step number. During one-time `prepare-weights`, `h3cuda` evaluates those projections in FP32 at the fixed 8-step knots, saves the exact outputs into a `~0.3 GB` lookup table (`0.0` algebraic error; pass `precompute_adaln=false` to retain full dynamic weights for arbitrary schedules), and drops `12.8 GB` of weights per model—shrinking each official FP8 DiT from `34 GB` to `19.7 GB` in VRAM. *(This achieves the same `~12.8 GB`/model reduction as the low-rank AdaLN curves baked into community checkpoints, using a zero-dependency exact lookup for fixed 8-step serving.)*
+- **Zero-copy buffer discipline (`77.5 GB` peak with both 33B models resident):** Pairing that reduction with host-streamed `embed_tokens` (`Qwen3-VL` takes `23.8 GB` in VRAM), a compact `uint16_t` sparse routing mask, and scratch-slab aliasing fits **`Qwen3-VL` (`23.8 GB`) + `T2V/I2V` (`19.7 GB`) + `Ref2VA/Lip-Sync` (`19.7 GB`) + full 36L BF16 Video VAE, Audio VAE & live 10 s workspace (`14.3 GB`) = `77.5 GB` peak** on a single card with **`17.6 GB` free**. That means zero PCIe weight streaming, `< 1 ms` (`0.02 ms`) task switching between T2V/I2V and Ref2VA, `11.8 s` cold boot (`4.8 s` warm restart), and a `2 CPU / 4 GB RAM` host footprint.
+
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/memory-layout-dark.svg?v=8" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/memory-layout-light.svg?v=8" />
-    <img alt="GPU memory layout comparing official vLLM-Omni, standard FP8, tela default INT8, and h3cuda with precomputed lookup tables fitting both official FP8 models inside 96 GB VRAM." src="assets/memory-layout-light.svg?v=8" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/memory-layout-dark.svg?v=9" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/memory-layout-light.svg?v=9" />
+    <img alt="GPU memory layout comparing official vLLM-Omni, tela default INT8, standard FP8 without AdaLN precomputation, and h3cuda fitting both official FP8 models plus Qwen3-VL, BF16 VAEs, and live workspace in 77.5 GB peak VRAM." src="assets/memory-layout-light.svg?v=9" width="100%" />
   </picture>
 </p>
 
-<sub>How both 33B video models fit inside a single 96 GB GPU: precomputing the fixed 8-step lookup table shrinks each official FP8 model from 34 GB to 21.2 GB with zero approximation.</sub>
+<sub>How the full dual-model official FP8 + BF16 stack fits inside one 96 GB GPU: one-time AdaLN precomputation and buffer aliasing bring live 10 s dual-model peak VRAM down to 77.5 GB (17.6 GB free, &lt;1 ms partition hot-swap).</sub>
 
 ### 3. Cut Denoising Time Without Blurring Fine Detail
 
 In an 8-step diffusion model, not every step needs the same amount of work:
 
 - **Steps 0 and 1 stay 100% dense:** Full attention across every token locks down global composition, small text, and motion paths before any shortcut turns on.
-- **Step 2 builds one sparse routing map:** From Step 2 onward, only the top 20% most relevant token blocks attend to each other. That block map is computed once and reused from GPU memory (`334 MB`).
-- **Steps 3 and 5 are skipped (never two in a row):** Instead of running the 33B model again, `h3cuda` extrapolates the next velocity state directly from previous steps.
-- **Step 6 reuses middle-layer attention from Step 4:** The deep middle layers (`10–44`) change slowly late in denoising, so Step 4 saves their attention outputs in spare VRAM (FP8) and Step 6 reuses them while keeping outer layers, MLPs, and the final Step 7 polish completely live.
+- **Step 2 builds one sparse routing map:** From Step 2 onward, only the top 20% most relevant token blocks attend to each other. That block map is computed once and reused from GPU memory across Steps 4, 6, and 7.
+- **Steps 3 and 5 are skipped (never two in a row):** Instead of running the 33B model again, `h3cuda` extrapolates the next velocity state directly from previous steps, keeping every evaluated step (Steps 4, 6, and 7) a **full 50-layer live pass**.
 - **The 36-layer Video VAE stays intact:** We never prune or aggressively quantize the video decoder, which keeps subtle skin pores, eyelashes, and thin typography crisp instead of waxy.
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/schedule-timeline-dark.svg?v=4" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/schedule-timeline-light.svg?v=4" />
-    <img alt="8-step denoising timeline showing dense warmup on steps 0-1, reusable 20% sparse map from step 2, skipped steps 3 and 5, middle-layer attention reuse from step 4 to step 6, and final live polish on step 7." src="assets/schedule-timeline-light.svg?v=4" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/schedule-timeline-dark.svg?v=5" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/schedule-timeline-light.svg?v=5" />
+    <img alt="Simplified 8-step denoising timeline showing dense warmup on steps 0-1, reusable 20% sparse block map computed once on step 2, skipped steps 3 and 5, and full live passes on steps 4, 6, and 7." src="assets/schedule-timeline-light.svg?v=5" width="100%" />
   </picture>
 </p>
 
-<sub>How the 8-step schedule cuts denoising time without losing sharpness: only 6 steps run the 33B model (never two skips in a row), early layout stays 100% dense, and the full 36-layer Video VAE stays untouched.</sub>
+<sub>How the simplified 8-step schedule cuts denoising time without losing sharpness: only 6 steps run the 33B model (never two skips in a row), early layout stays 100% dense, every evaluated step runs all 50 layers live, and the full 36-layer Video VAE stays untouched.</sub>
 
-Want the uncached 8-of-8 pass instead? Pass `--step-skips 0 --attn-cache-skips 0`.
+Want the uncached 8-of-8 pass instead? Pass `--step-skips 0`.
 
 <details>
 <summary>Under the hood: Blackwell kernels &amp; validation numbers</summary>
 
-- **Native Blackwell FP8 (`sm_120a`) attention:** Custom 2D TMA (`CUtensorMap` + `mbarrier`) FP8 FlashAttention kernels with zero register spills for both dense and 20% Spark block-sparse passes.
-- **Fused DiT &amp; VAE ops:** Fused QKV-split/QK-Norm/3D-RoPE-to-FP8, single-pass residual-add + RMSNorm + AdaLN-to-FP8, pre-graph autotuned `cuBLASLt` FP8 GEMMs, full CUDA Graph replay across every evaluated step, and a batched (`B=14`) BF16-residual Video VAE decoder with async pinned-memory FFmpeg output.
-- **Validation fidelity:** Across our `1344×768` 24 fps validation suite, the default schedule measures `29.6–35.4 dB PSNR` / `0.902–0.987 SSIM` against the uncached `8/8` pass (`81.2 s` T2V / `85.1 s` lip-sync).
+- **Native Blackwell FP8 (`sm_120a`) kernels:** Custom 3-stage 2D TMA (`CUtensorMap` + `mbarrier`) FP8 FlashAttention for both dense and 20% Spark block-sparse passes (zero-atomic radix top-k, compact `uint16_t` mask reuse), fused TMA FP8 DualSwiGLU, fused FP8 GEMM + AdaLN residual epilogue, and L2-hot split QKV with dead-slab aliasing.
+- **Fast boot, conditioning &amp; decoding:** Multi-threaded `O_DIRECT`/cached `pread` pinned-DMA single-slab weight loading, disk-persisted `cuBLASLt` autotune cache, Tensor Core BF16 Qwen3-VL ViT + 50-layer vision-prefix KV cache (`6.5×` faster re-prompting on the same reference image) + host-streamed `embed_tokens`, batched `D=64` TMA BF16-residual Video VAE (`6.6 s` for 10 s 768p) with GPU BT.601 YUV420p output and overlapped Audio VAE decode, and byte-exact CUDA Graph determinism (`PSNR = ∞`, `SSIM = 1.0000` across repeated runs).
+- **Validation fidelity:** Across all five `1344×768` 24 fps README scenes, the default 6/8 Taylor schedule measures **`28.9–37.1 dB PSNR` / `0.872–0.985 SSIM`** against the uncached `8/8` pass (`78.0 s` T2V / `81.6 s` lip-sync).
 
 </details>
 
