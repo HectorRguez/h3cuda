@@ -75,8 +75,6 @@ MiniMax-H3 is a large joint video-and-audio model: it pairs a 32B text/vision en
 
 Serving MiniMax-H3 through `vLLM-Omni` wraps every stage in PyTorch and Python orchestration, taking over two minutes just to boot and requiring an expensive B200 GPU.
 
-`tela` (`v0.5.1`, BSL-1.1) also removes PyTorch into a standalone C++/CUDA engine built primarily for 6–24 GB consumer GPUs. Even with its latest seam-free feathered INT8 Video VAE and kernel updates, its default 8-step setup leans on **INT8 (`convrot`) quantization** across the text encoder, 33B video model, and Video VAE, folds BF16 LoRAs back into INT8, and automatically **turns off CUDA Graphs at 10-second `768p` token counts** (`cuda_graph=OFF`), leaving throughput on the table on a 96 GB RTX PRO 6000 (`96.1 s` warm).
-
 `h3cuda` is built from scratch specifically for a single **96 GB RTX PRO 6000 Blackwell**:
 
 - **Zero Python or PyTorch:** Compiles into a single `~8 MB` MIT-licensed C++/CUDA binary that runs comfortably on a minimal `2 CPU / 4 GB RAM` host container.
@@ -107,14 +105,9 @@ Serving MiniMax-H3 through `vLLM-Omni` wraps every stage in PyTorch and Python o
 
 Holding the 32B text encoder, VAEs, and both 33B video models (T2V/I2V and Lip-Sync) in standard FP8 takes `109 GB`, overflowing a `96 GB` RTX PRO 6000.
 
-The reason each 33B model is so large (`34 GB` in FP8) comes down to one surprising architectural quirk: inside every one of its 50 transformer blocks sits a huge conditioning matrix (`AdaLN`) whose **only input is the current denoising step number** (Step 0, Step 1, ..., Step 7). Those matrices never look at your prompt, your reference image, your audio, or your video pixels, yet across 50 blocks they take up **12.8 GB** (nearly 40% of the entire model).
+Inside every one of its 50 transformer blocks sits a huge conditioning matrix (`AdaLN`) whose **only input is the current denoising step number** (Step 0, Step 1, ..., Step 7). Because an 8-step turbo model always runs the **exact same 8 step numbers** on every clip, `h3cuda` evaluates those matrices once in full FP32 precision, saves their outputs in a tiny **~0.3 GB lookup table**, and drops the 12.8 GB of weights completely. At inference time, each step simply reads its precomputed row from the table: **zero mathematical approximation, zero quality loss**, shrinking each official FP8 model from `34 GB` to `21.2 GB`.
 
-Because an 8-step turbo model always runs the **exact same 8 step numbers** on every clip, those 12.8 GB of weights always output the **exact same numbers** every single time. During one-time weight setup (`h3cuda prepare-weights`), `h3cuda` evaluates those matrices once in full FP32 precision, saves their outputs in a tiny **~0.3 GB lookup table**, and drops the 12.8 GB of weights completely. At inference time, each step simply reads its precomputed row from the table: **zero mathematical approximation, zero quality loss**, shrinking each official FP8 model from `34 GB` to `21.2 GB`.
-
-**Why this beats `tela`'s memory layout on a 96 GB server:**
-- **`tela` relies on third-party quantized checkpoints and a single-model consumer layout:** Instead of loading official HuggingFace weights, `tela` depends on pre-pruned community checkpoints that approximate the timestep network with a **rank-8 low-rank curve** and quantize the DiT, Qwen3-VL, and Video VAE to **INT8** (or 4-bit weights). Because `tela` targets 6–24 GB cards, its server only keeps **one 33B video model (`~23.5 GB`)** resident in VRAM, streams the text encoder (`25.6 GB` INT8, or `14.7 GB` 4-bit) over PCIe from host RAM (requiring `> 40 GB` of system RAM to keep INT8 codecs warm), and reloads checkpoints when switching between T2V/I2V and Lip-Sync.
-- **`h3cuda` keeps the entire official FP8 stack permanently in 96 GB VRAM:** By shrinking both official FP8 models to `21.2 GB` losslessly, `h3cuda` fits **Qwen3-VL (`32 GB`) + T2V/I2V (`21.2 GB`) + Lip-Sync (`21.2 GB`) + full BF16 VAEs (`12 GB`) = `86.4 GB`** simultaneously on one card with `9.6 GB` free. That gives you zero approximation, zero PCIe weight streaming, **`< 1 ms` task switching**, `~19 s` cold boot, and only `4 GB` of host RAM.
-
+With this standard approximation, we fit **Qwen3-VL (`32 GB`) + T2V/I2V (`21.2 GB`) + Lip-Sync (`21.2 GB`) + full BF16 VAEs (`12 GB`) = `86.4 GB`** simultaneously on one card with `9.6 GB` free. This means zero PCIe weight streaming, instant task switching, `~19 s` cold boot, and only `4 GB` of host RAM.
 <p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/memory-layout-dark.svg?v=7" />
