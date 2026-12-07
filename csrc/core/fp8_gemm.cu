@@ -1,10 +1,17 @@
 #include "core/fp8_gemm.h"
 
+#include <algorithm>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace h3cuda {
 namespace {
@@ -49,10 +56,228 @@ struct GemmKeyHash {
 struct CachedAlgo {
   cublasLtMatmulAlgo_t algo{};
   bool fused_bias = false;
+  bool from_disk = false;
+  cublasLtMatrixLayout_t a_layout = nullptr;
+  cublasLtMatrixLayout_t b_layout = nullptr;
+  cublasLtMatrixLayout_t c_layout = nullptr;
 };
 
 std::mutex g_cache_mu;
 std::unordered_map<GemmKey, CachedAlgo, GemmKeyHash> g_algo_cache;
+
+// ---------------------------------------------------------------------------
+// Persistent Disk Cache for Autotuned cuBLASLt Algorithms
+// ---------------------------------------------------------------------------
+struct DiskCacheHeader {
+  char magic[8];
+  uint32_t sm_arch;
+  uint32_t cuda_rt_ver;
+  uint32_t cublaslt_ver;
+  uint32_t algo_bytes;
+  uint32_t entry_count;
+  uint32_t reserved;
+};
+
+struct DiskCacheEntry {
+  int32_t M;
+  int32_t N;
+  int32_t K;
+  uint8_t kind;
+  uint8_t want_bias;
+  uint8_t aligned16;
+  uint8_t fused_bias;
+  cublasLtMatmulAlgo_t algo;
+};
+
+constexpr char kDiskCacheMagic[8] = {'H', '3', 'L', 'T', '0', '0', '0', '1'};
+
+void get_env_versions(uint32_t& sm_arch, uint32_t& rt_ver, uint32_t& lt_ver) noexcept {
+  sm_arch = 0;
+  rt_ver = 0;
+  lt_ver = 0;
+  int dev = 0;
+  if (cudaGetDevice(&dev) == cudaSuccess) {
+    int maj = 0, min = 0;
+    cudaDeviceGetAttribute(&maj, cudaDevAttrComputeCapabilityMajor, dev);
+    cudaDeviceGetAttribute(&min, cudaDevAttrComputeCapabilityMinor, dev);
+    sm_arch = static_cast<uint32_t>(maj * 10 + min);
+  }
+  int rtv = 0;
+  if (cudaRuntimeGetVersion(&rtv) == cudaSuccess && rtv > 0) {
+    rt_ver = static_cast<uint32_t>(rtv);
+  }
+  lt_ver = static_cast<uint32_t>(cublasLtGetVersion());
+}
+
+std::filesystem::path resolve_autotune_cache_path() {
+  uint32_t sm_arch = 0, rt_ver = 0, lt_ver = 0;
+  get_env_versions(sm_arch, rt_ver, lt_ver);
+
+  std::filesystem::path dir;
+  if (const char* env_dir = std::getenv("H3CUDA_CACHE_DIR"); env_dir && env_dir[0] != '\0') {
+    dir = env_dir;
+  } else if (const char* xdg = std::getenv("XDG_CACHE_HOME"); xdg && xdg[0] != '\0') {
+    dir = std::filesystem::path(xdg) / "h3cuda";
+  } else if (const char* home = std::getenv("HOME"); home && home[0] != '\0') {
+    dir = std::filesystem::path(home) / ".cache" / "h3cuda";
+  } else {
+    dir = "/tmp/h3cuda_cache";
+  }
+
+  std::string fname = "cublaslt_autotune_sm" + std::to_string(sm_arch) + "_cu" + std::to_string(rt_ver) + "_lt" +
+                      std::to_string(lt_ver) + ".bin";
+  return dir / fname;
+}
+
+void destroy_cached_layouts(CachedAlgo& c) noexcept {
+  if (c.a_layout) {
+    cublasLtMatrixLayoutDestroy(c.a_layout);
+    c.a_layout = nullptr;
+  }
+  if (c.b_layout) {
+    cublasLtMatrixLayoutDestroy(c.b_layout);
+    c.b_layout = nullptr;
+  }
+  if (c.c_layout) {
+    cublasLtMatrixLayoutDestroy(c.c_layout);
+    c.c_layout = nullptr;
+  }
+}
+
+void populate_cached_layouts(GemmKind kind, int M, int N, int K, CachedAlgo& c) {
+  destroy_cached_layouts(c);
+  cudaDataType_t ab_dt = CUDA_R_32F;
+  cudaDataType_t c_dt = CUDA_R_32F;
+  switch (kind) {
+    case GemmKind::FP8_BF16:
+      ab_dt = CUDA_R_8F_E4M3;
+      c_dt = CUDA_R_16BF;
+      break;
+    case GemmKind::BF16:
+      ab_dt = CUDA_R_16BF;
+      c_dt = CUDA_R_16BF;
+      break;
+    case GemmKind::FP16:
+      ab_dt = CUDA_R_16F;
+      c_dt = CUDA_R_16F;
+      break;
+    case GemmKind::FP32:
+    case GemmKind::FP32_TF32:
+      ab_dt = CUDA_R_32F;
+      c_dt = CUDA_R_32F;
+      break;
+  }
+  H3CUDA_CUBLAS_CHECK(
+      cublasLtMatrixLayoutCreate(&c.a_layout, ab_dt, static_cast<uint64_t>(K), static_cast<uint64_t>(N), K));
+  H3CUDA_CUBLAS_CHECK(
+      cublasLtMatrixLayoutCreate(&c.b_layout, ab_dt, static_cast<uint64_t>(K), static_cast<uint64_t>(M), K));
+  H3CUDA_CUBLAS_CHECK(
+      cublasLtMatrixLayoutCreate(&c.c_layout, c_dt, static_cast<uint64_t>(N), static_cast<uint64_t>(M), N));
+}
+
+void load_disk_autotune_cache(cublasLtHandle_t lt) {
+  const auto path = resolve_autotune_cache_path();
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(path, ec)) return;
+
+  std::ifstream in(path, std::ios::binary);
+  if (!in) return;
+
+  DiskCacheHeader hdr{};
+  if (!in.read(reinterpret_cast<char*>(&hdr), sizeof(hdr))) return;
+  uint32_t sm_arch = 0, rt_ver = 0, lt_ver = 0;
+  get_env_versions(sm_arch, rt_ver, lt_ver);
+
+  if (std::memcmp(hdr.magic, kDiskCacheMagic, 8) != 0 || hdr.sm_arch != sm_arch || hdr.cuda_rt_ver != rt_ver ||
+      hdr.cublaslt_ver != lt_ver || hdr.algo_bytes != sizeof(cublasLtMatmulAlgo_t) || hdr.entry_count > 65536) {
+    return;
+  }
+
+  std::vector<DiskCacheEntry> entries(hdr.entry_count);
+  if (hdr.entry_count > 0 &&
+      !in.read(reinterpret_cast<char*>(entries.data()),
+               static_cast<std::streamsize>(entries.size() * sizeof(DiskCacheEntry)))) {
+    return;
+  }
+
+  std::lock_guard<std::mutex> lock(g_cache_mu);
+  int loaded = 0;
+  for (const auto& e : entries) {
+    GemmKey key{lt, e.M, e.N, e.K, e.kind, e.want_bias, e.aligned16};
+    if (g_algo_cache.find(key) != g_algo_cache.end()) continue;
+    CachedAlgo c{};
+    c.algo = e.algo;
+    c.fused_bias = (e.fused_bias != 0);
+    c.from_disk = true;
+    try {
+      populate_cached_layouts(static_cast<GemmKind>(e.kind), e.M, e.N, e.K, c);
+      g_algo_cache.emplace(key, c);
+      ++loaded;
+    } catch (...) {
+      destroy_cached_layouts(c);
+    }
+  }
+  if (loaded > 0) {
+    std::fprintf(stderr, "[blas] Loaded %d cached cuBLASLt autotune tactics from %s\n", loaded, path.c_str());
+  }
+}
+
+void save_disk_autotune_cache_locked(cublasLtHandle_t lt) {
+  try {
+    const auto path = resolve_autotune_cache_path();
+    std::error_code ec;
+    std::filesystem::create_directories(path.parent_path(), ec);
+    if (ec) return;
+
+    std::vector<DiskCacheEntry> entries;
+    entries.reserve(g_algo_cache.size());
+    for (const auto& [k, v] : g_algo_cache) {
+      if (k.handle != lt) continue;
+      // Persist autotuned-sized shapes (flops >= 1e10) so cache stays compact & clean.
+      const double flops = 2.0 * static_cast<double>(k.M) * static_cast<double>(k.N) * static_cast<double>(k.K);
+      if (flops < 1e10) continue;
+      DiskCacheEntry e{};
+      e.M = k.M;
+      e.N = k.N;
+      e.K = k.K;
+      e.kind = k.kind;
+      e.want_bias = k.want_bias;
+      e.aligned16 = k.aligned16;
+      e.fused_bias = v.fused_bias ? 1 : 0;
+      e.algo = v.algo;
+      entries.push_back(e);
+    }
+    if (entries.empty()) return;
+
+    DiskCacheHeader hdr{};
+    std::memcpy(hdr.magic, kDiskCacheMagic, 8);
+    get_env_versions(hdr.sm_arch, hdr.cuda_rt_ver, hdr.cublaslt_ver);
+    hdr.algo_bytes = static_cast<uint32_t>(sizeof(cublasLtMatmulAlgo_t));
+    hdr.entry_count = static_cast<uint32_t>(entries.size());
+    hdr.reserved = 0;
+
+    auto tmp_path = path;
+    tmp_path += ".tmp." + std::to_string(reinterpret_cast<std::uintptr_t>(lt));
+    {
+      std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
+      if (!out) return;
+      out.write(reinterpret_cast<const char*>(&hdr), sizeof(hdr));
+      out.write(reinterpret_cast<const char*>(entries.data()),
+                static_cast<std::streamsize>(entries.size() * sizeof(DiskCacheEntry)));
+      out.flush();
+      if (!out) {
+        std::filesystem::remove(tmp_path, ec);
+        return;
+      }
+    }
+    std::filesystem::rename(tmp_path, path, ec);
+    if (ec) {
+      std::filesystem::remove(tmp_path, ec);
+    }
+  } catch (...) {
+    // Disk cache persistence is best-effort and must never fail inference.
+  }
+}
 
 struct MatmulDescGuard {
   cublasLtMatmulDesc_t desc = nullptr;
@@ -111,7 +336,7 @@ inline bool can_autotune_gemm(int M, int N, int K, float beta, cudaStream_t stre
   return cap_st == cudaStreamCaptureStatusNone;
 }
 
-// Benchmark returned cuBLASLt heuristics (1 warmup + 3 timed reps) when autotuning is allowed.
+// Benchmark returned cuBLASLt heuristics with GPU clock ramp warmup + deduplication + median-of-3 timing.
 // Must NOT be called while holding g_cache_mu or during CUDA Graph capture.
 bool select_best_heuristic_algo(cublasLtHandle_t lt, cublasLtMatmulDesc_t desc, cublasLtMatrixLayout_t a_layout,
                                 cublasLtMatrixLayout_t b_layout, cublasLtMatrixLayout_t c_layout, const void* A_lt,
@@ -133,6 +358,13 @@ bool select_best_heuristic_algo(cublasLtHandle_t lt, cublasLtMatmulDesc_t desc, 
     return true;
   }
 
+  // Ramp GPU boost clocks before comparing heuristics so heurs[0] isn't penalized by idle clocks.
+  for (int w = 0; w < 2; ++w) {
+    (void)cublasLtMatmul(lt, desc, alpha, A_lt, a_layout, B_lt, b_layout, beta, C_lt, c_layout, C_lt, c_layout,
+                         &heurs[first_valid].algo, workspace, ws_bytes, stream);
+  }
+  H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
+
   CudaEventGuard start_ev;
   CudaEventGuard stop_ev;
   int best_idx = first_valid;
@@ -141,26 +373,38 @@ bool select_best_heuristic_algo(cublasLtHandle_t lt, cublasLtMatmulDesc_t desc, 
   for (int i = 0; i < returned; ++i) {
     if (heurs[i].state != CUBLAS_STATUS_SUCCESS || heurs[i].workspaceSize > ws_bytes) continue;
 
+    // Deduplicate identical algo payloads returned by cuBLASLt heuristic search.
+    bool dup = false;
+    for (int prev = 0; prev < i; ++prev) {
+      if (heurs[prev].state == CUBLAS_STATUS_SUCCESS && heurs[prev].workspaceSize <= ws_bytes &&
+          std::memcmp(&heurs[prev].algo, &heurs[i].algo, sizeof(cublasLtMatmulAlgo_t)) == 0) {
+        dup = true;
+        break;
+      }
+    }
+    if (dup) continue;
+
     // 1 warmup rep
     cublasStatus_t st = cublasLtMatmul(lt, desc, alpha, A_lt, a_layout, B_lt, b_layout, beta, C_lt, c_layout, C_lt,
                                        c_layout, &heurs[i].algo, workspace, ws_bytes, stream);
     if (st != CUBLAS_STATUS_SUCCESS) continue;
 
-    // 3 timed reps
-    H3CUDA_CUDA_CHECK(cudaEventRecord(start_ev.ev, stream));
+    // 3 timed reps (median eliminates single-rep jitter while keeping autotune fast)
+    float rep_ms[3] = {1e30f, 1e30f, 1e30f};
     for (int rep = 0; rep < 3; ++rep) {
+      H3CUDA_CUDA_CHECK(cudaEventRecord(start_ev.ev, stream));
       st = cublasLtMatmul(lt, desc, alpha, A_lt, a_layout, B_lt, b_layout, beta, C_lt, c_layout, C_lt, c_layout,
                           &heurs[i].algo, workspace, ws_bytes, stream);
       if (st != CUBLAS_STATUS_SUCCESS) break;
+      H3CUDA_CUDA_CHECK(cudaEventRecord(stop_ev.ev, stream));
+      H3CUDA_CUDA_CHECK(cudaEventSynchronize(stop_ev.ev));
+      H3CUDA_CUDA_CHECK(cudaEventElapsedTime(&rep_ms[rep], start_ev.ev, stop_ev.ev));
     }
     if (st != CUBLAS_STATUS_SUCCESS) continue;
-
-    H3CUDA_CUDA_CHECK(cudaEventRecord(stop_ev.ev, stream));
-    H3CUDA_CUDA_CHECK(cudaEventSynchronize(stop_ev.ev));
-    float ms = 0.0f;
-    H3CUDA_CUDA_CHECK(cudaEventElapsedTime(&ms, start_ev.ev, stop_ev.ev));
-    if (ms < best_ms) {
-      best_ms = ms;
+    std::sort(rep_ms, rep_ms + 3);
+    const float med_ms = rep_ms[1];
+    if (med_ms < best_ms) {
+      best_ms = med_ms;
       best_idx = i;
     }
   }
@@ -213,9 +457,28 @@ bool lookup_cached_algo(const GemmKey& key, CachedAlgo& out) {
   return true;
 }
 
-void store_cached_algo(const GemmKey& key, const CachedAlgo& val) {
+void store_cached_algo(const GemmKey& key, CachedAlgo val, bool persist_if_large) {
+  populate_cached_layouts(static_cast<GemmKind>(key.kind), key.M, key.N, key.K, val);
   std::lock_guard<std::mutex> lock(g_cache_mu);
-  g_algo_cache[key] = val;
+  auto it = g_algo_cache.find(key);
+  if (it != g_algo_cache.end()) {
+    destroy_cached_layouts(it->second);
+    it->second = val;
+  } else {
+    g_algo_cache.emplace(key, val);
+  }
+  if (persist_if_large) {
+    save_disk_autotune_cache_locked(key.handle);
+  }
+}
+
+void invalidate_cached_algo(const GemmKey& key) {
+  std::lock_guard<std::mutex> lock(g_cache_mu);
+  auto it = g_algo_cache.find(key);
+  if (it != g_algo_cache.end()) {
+    destroy_cached_layouts(it->second);
+    g_algo_cache.erase(it);
+  }
 }
 
 void configure_common_tn_desc(cublasLtMatmulDesc_t desc, cublasLtEpilogue_t epilogue, const void* bias,
@@ -235,12 +498,6 @@ void configure_common_tn_desc(cublasLtMatmulDesc_t desc, cublasLtEpilogue_t epil
 void run_standard_tn(cublasLtHandle_t lt, void* workspace, std::size_t ws_bytes, GemmKind kind, cudaDataType_t dtype,
                      int M, int N, int K, const void* A_row, const void* B_row, void* C_row, const void* bias,
                      float beta, cudaStream_t stream, bool& did_fused_bias) {
-  // Row-major C[M, N] = A[M, K] @ B[N, K]^T  <==>  Col-major C^T[N, M] = (B^T[K, N])^T @ A^T[K, M]
-  // So A_lt = B_row (K x N, opA = T), B_lt = A_row (K x M, opB = N), C_lt = D_lt = C_row (N x M).
-  MatrixLayoutGuard a_layout(dtype, static_cast<uint64_t>(K), static_cast<uint64_t>(N), static_cast<int64_t>(K));
-  MatrixLayoutGuard b_layout(dtype, static_cast<uint64_t>(K), static_cast<uint64_t>(M), static_cast<int64_t>(K));
-  MatrixLayoutGuard c_layout(dtype, static_cast<uint64_t>(N), static_cast<uint64_t>(M), static_cast<int64_t>(N));
-
   const bool try_fused_bias = (bias != nullptr && beta == 0.0f);
   const bool use_tf32 = (kind == GemmKind::FP32 && M >= 4096 && N >= 1024 && K >= 1024);
   const cublasComputeType_t compute_type = use_tf32 ? CUBLAS_COMPUTE_32F_FAST_TF32 : CUBLAS_COMPUTE_32F;
@@ -249,23 +506,31 @@ void run_standard_tn(cublasLtHandle_t lt, void* workspace, std::size_t ws_bytes,
               check_aligned16(A_row, B_row, C_row)};
 
   CachedAlgo cached{};
-  const bool hit = lookup_cached_algo(key, cached);
-
-  if (hit) {
+  if (lookup_cached_algo(key, cached)) {
     MatmulDescGuard desc(compute_type, CUDA_R_32F);
     configure_common_tn_desc(desc.desc, cached.fused_bias ? CUBLASLT_EPILOGUE_BIAS : CUBLASLT_EPILOGUE_DEFAULT,
                              cached.fused_bias ? bias : nullptr, dtype);
     const float alpha = 1.0f;
-    H3CUDA_CUBLAS_CHECK(cublasLtMatmul(lt, desc.desc, &alpha, B_row, a_layout.layout, A_row, b_layout.layout, &beta,
-                                     C_row, c_layout.layout, C_row, c_layout.layout, &cached.algo, workspace, ws_bytes,
-                                     stream));
-    did_fused_bias = cached.fused_bias;
-    return;
+    cublasStatus_t st = cublasLtMatmul(lt, desc.desc, &alpha, B_row, cached.a_layout, A_row, cached.b_layout, &beta,
+                                       C_row, cached.c_layout, C_row, cached.c_layout, &cached.algo, workspace,
+                                       ws_bytes, stream);
+    if (st == CUBLAS_STATUS_SUCCESS) {
+      did_fused_bias = cached.fused_bias;
+      return;
+    }
+    if (!cached.from_disk) {
+      H3CUDA_CUBLAS_CHECK(st);
+    }
+    invalidate_cached_algo(key);
   }
+
+  MatrixLayoutGuard a_layout(dtype, static_cast<uint64_t>(K), static_cast<uint64_t>(N), static_cast<int64_t>(K));
+  MatrixLayoutGuard b_layout(dtype, static_cast<uint64_t>(K), static_cast<uint64_t>(M), static_cast<int64_t>(K));
+  MatrixLayoutGuard c_layout(dtype, static_cast<uint64_t>(N), static_cast<uint64_t>(M), static_cast<int64_t>(N));
 
   PrefGuard pref(ws_bytes);
   const bool do_autotune = can_autotune_gemm(M, N, K, beta, stream);
-  constexpr int kMaxHeurs = 16;
+  constexpr int kMaxHeurs = 32;
   const int req_heurs = do_autotune ? kMaxHeurs : 1;
   cublasLtMatmulHeuristicResult_t heurs[kMaxHeurs]{};
   int returned = 0;
@@ -282,7 +547,8 @@ void run_standard_tn(cublasLtHandle_t lt, void* workspace, std::size_t ws_bytes,
                                    C_row, &alpha, &beta, workspace, ws_bytes, heurs, returned, do_autotune, stream,
                                    cached.algo)) {
       cached.fused_bias = true;
-      store_cached_algo(key, cached);
+      cached.from_disk = false;
+      store_cached_algo(key, cached, do_autotune);
       H3CUDA_CUBLAS_CHECK(cublasLtMatmul(lt, bias_desc.desc, &alpha, B_row, a_layout.layout, A_row, b_layout.layout,
                                        &beta, C_row, c_layout.layout, C_row, c_layout.layout, &cached.algo, workspace,
                                        ws_bytes, stream));
@@ -303,7 +569,8 @@ void run_standard_tn(cublasLtHandle_t lt, void* workspace, std::size_t ws_bytes,
                              ", N=" + std::to_string(N) + ", K=" + std::to_string(K) + ")");
   }
   cached.fused_bias = false;
-  store_cached_algo(key, cached);
+  cached.from_disk = false;
+  store_cached_algo(key, cached, do_autotune);
 
   H3CUDA_CUBLAS_CHECK(cublasLtMatmul(lt, def_desc.desc, &alpha, B_row, a_layout.layout, A_row, b_layout.layout, &beta,
                                    C_row, c_layout.layout, C_row, c_layout.layout, &cached.algo, workspace, ws_bytes,
@@ -316,6 +583,7 @@ void run_standard_tn(cublasLtHandle_t lt, void* workspace, std::size_t ws_bytes,
 BlasEngine::BlasEngine() {
   H3CUDA_CUBLAS_CHECK(cublasLtCreate(&lt_));
   workspace_.alloc(kWorkspaceBytes);
+  load_disk_autotune_cache(lt_);
 }
 
 BlasEngine::~BlasEngine() {
@@ -324,6 +592,7 @@ BlasEngine::~BlasEngine() {
       std::lock_guard<std::mutex> lock(g_cache_mu);
       for (auto it = g_algo_cache.begin(); it != g_algo_cache.end();) {
         if (it->first.handle == lt_) {
+          destroy_cached_layouts(it->second);
           it = g_algo_cache.erase(it);
         } else {
           ++it;
@@ -347,26 +616,12 @@ void BlasEngine::gemm_fp8_tn(int M, int N, int K, const __nv_fp8_e4m3* A, const 
                              const __nv_bfloat16* bias, cudaStream_t stream) {
   if (M <= 0 || N <= 0 || K <= 0) return;
 
-  // Row-major C[M, N] = (A[M, K] * a_scale) @ (B[N, K]^T * b_scale) + bias[N]
-  // Col-major C^T[N, M] = (B^T[K, N])^T @ A^T[K, M], so:
-  //   A_lt = B (K x N, opA = T), a_scale_lt = b_scale
-  //   B_lt = A (K x M, opB = N), b_scale_lt = a_scale
-  //   C_lt = D_lt = C (N x M, BF16)
-  MatrixLayoutGuard a_layout(CUDA_R_8F_E4M3, static_cast<uint64_t>(K), static_cast<uint64_t>(N),
-                             static_cast<int64_t>(K));
-  MatrixLayoutGuard b_layout(CUDA_R_8F_E4M3, static_cast<uint64_t>(K), static_cast<uint64_t>(M),
-                             static_cast<int64_t>(K));
-  MatrixLayoutGuard c_layout(CUDA_R_16BF, static_cast<uint64_t>(N), static_cast<uint64_t>(M), static_cast<int64_t>(N));
-
   const bool want_bias = (bias != nullptr);
   GemmKey key{lt_, M, N, K, static_cast<uint8_t>(GemmKind::FP8_BF16), static_cast<uint8_t>(want_bias ? 1 : 0),
               check_aligned16(A, B, C)};
 
-  CachedAlgo cached{};
-  const bool hit = lookup_cached_algo(key, cached);
-
   auto init_fp8_desc = [&](cublasLtMatmulDesc_t d, cublasLtEpilogue_t ep, const __nv_bfloat16* b_ptr) {
-    // Full FP32 accumulation on Blackwell sm_120 (FAST_ACCUM = 0: ~896-900 TFLOPS + full FP32 precision).
+    // Full FP32 accumulation on Blackwell sm_120 (FAST_ACCUM = 0: 1:1 throughput on RTX PRO 6000 + full FP32 precision).
     const int8_t fast_accum = 0;
     H3CUDA_CUBLAS_CHECK(
         cublasLtMatmulDescSetAttribute(d, CUBLASLT_MATMUL_DESC_FAST_ACCUM, &fast_accum, sizeof(fast_accum)));
@@ -382,22 +637,35 @@ void BlasEngine::gemm_fp8_tn(int M, int N, int K, const __nv_fp8_e4m3* A, const 
   const float alpha = 1.0f;
   const float beta = 0.0f;
 
-  if (hit) {
+  CachedAlgo cached{};
+  if (lookup_cached_algo(key, cached)) {
     MatmulDescGuard desc(CUBLAS_COMPUTE_32F, CUDA_R_32F);
     init_fp8_desc(desc.desc, cached.fused_bias ? CUBLASLT_EPILOGUE_BIAS : CUBLASLT_EPILOGUE_DEFAULT,
                   cached.fused_bias ? bias : nullptr);
-    H3CUDA_CUBLAS_CHECK(cublasLtMatmul(lt_, desc.desc, &alpha, B, a_layout.layout, A, b_layout.layout, &beta, C,
-                                     c_layout.layout, C, c_layout.layout, &cached.algo, workspace_.data(),
-                                     kWorkspaceBytes, stream));
-    if (bias != nullptr && !cached.fused_bias) {
-      launch_add_bias<__nv_bfloat16>(C, bias, M, N, stream);
+    cublasStatus_t st = cublasLtMatmul(lt_, desc.desc, &alpha, B, cached.a_layout, A, cached.b_layout, &beta, C,
+                                       cached.c_layout, C, cached.c_layout, &cached.algo, workspace_.data(),
+                                       kWorkspaceBytes, stream);
+    if (st == CUBLAS_STATUS_SUCCESS) {
+      if (bias != nullptr && !cached.fused_bias) {
+        launch_add_bias<__nv_bfloat16>(C, bias, M, N, stream);
+      }
+      return;
     }
-    return;
+    if (!cached.from_disk) {
+      H3CUDA_CUBLAS_CHECK(st);
+    }
+    invalidate_cached_algo(key);
   }
+
+  MatrixLayoutGuard a_layout(CUDA_R_8F_E4M3, static_cast<uint64_t>(K), static_cast<uint64_t>(N),
+                             static_cast<int64_t>(K));
+  MatrixLayoutGuard b_layout(CUDA_R_8F_E4M3, static_cast<uint64_t>(K), static_cast<uint64_t>(M),
+                             static_cast<int64_t>(K));
+  MatrixLayoutGuard c_layout(CUDA_R_16BF, static_cast<uint64_t>(N), static_cast<uint64_t>(M), static_cast<int64_t>(N));
 
   PrefGuard pref(kWorkspaceBytes);
   const bool do_autotune = can_autotune_gemm(M, N, K, beta, stream);
-  constexpr int kMaxHeurs = 16;
+  constexpr int kMaxHeurs = 64;
   const int req_heurs = do_autotune ? kMaxHeurs : 1;
   cublasLtMatmulHeuristicResult_t heurs[kMaxHeurs]{};
   int returned = 0;
@@ -413,7 +681,8 @@ void BlasEngine::gemm_fp8_tn(int M, int N, int K, const __nv_fp8_e4m3* A, const 
                                    &alpha, &beta, workspace_.data(), kWorkspaceBytes, heurs, returned, do_autotune,
                                    stream, cached.algo)) {
       cached.fused_bias = true;
-      store_cached_algo(key, cached);
+      cached.from_disk = false;
+      store_cached_algo(key, cached, do_autotune);
       H3CUDA_CUBLAS_CHECK(cublasLtMatmul(lt_, bias_desc.desc, &alpha, B, a_layout.layout, A, b_layout.layout, &beta, C,
                                        c_layout.layout, C, c_layout.layout, &cached.algo, workspace_.data(),
                                        kWorkspaceBytes, stream));
@@ -434,7 +703,8 @@ void BlasEngine::gemm_fp8_tn(int M, int N, int K, const __nv_fp8_e4m3* A, const 
                              ", N=" + std::to_string(N) + ", K=" + std::to_string(K) + ")");
   }
   cached.fused_bias = false;
-  store_cached_algo(key, cached);
+  cached.from_disk = false;
+  store_cached_algo(key, cached, do_autotune);
 
   H3CUDA_CUBLAS_CHECK(cublasLtMatmul(lt_, def_desc.desc, &alpha, B, a_layout.layout, A, b_layout.layout, &beta, C,
                                    c_layout.layout, C, c_layout.layout, &cached.algo, workspace_.data(),
@@ -476,6 +746,79 @@ void BlasEngine::gemm_f32_tn(int M, int N, int K, const float* A, const float* B
   if (bias != nullptr && !fused_bias) {
     launch_add_bias<float>(C, bias, M, N, stream);
   }
+}
+
+void BlasEngine::gemm_f32_tn_batched(int batch, int M, int N, int K, const float* A, int64_t strideA, const float* B,
+                                     int64_t strideB, float* C, int64_t strideC, float alpha, cudaStream_t stream) {
+  if (batch <= 0 || M <= 0 || N <= 0 || K <= 0) return;
+  // Row-major C[b, M, N] = alpha * A[b, M, K] @ B[b, N, K]^T
+  // Col-major C^T[b, N, M] = alpha * (B^T[b, K, N])^T @ A^T[b, K, M]
+  MatrixLayoutGuard a_layout(CUDA_R_32F, static_cast<uint64_t>(K), static_cast<uint64_t>(N), static_cast<int64_t>(K));
+  MatrixLayoutGuard b_layout(CUDA_R_32F, static_cast<uint64_t>(K), static_cast<uint64_t>(M), static_cast<int64_t>(K));
+  MatrixLayoutGuard c_layout(CUDA_R_32F, static_cast<uint64_t>(N), static_cast<uint64_t>(M), static_cast<int64_t>(N));
+  H3CUDA_CUBLAS_CHECK(
+      cublasLtMatrixLayoutSetAttribute(a_layout.layout, CUBLASLT_MATRIX_LAYOUT_BATCH_COUNT, &batch, sizeof(batch)));
+  H3CUDA_CUBLAS_CHECK(
+      cublasLtMatrixLayoutSetAttribute(b_layout.layout, CUBLASLT_MATRIX_LAYOUT_BATCH_COUNT, &batch, sizeof(batch)));
+  H3CUDA_CUBLAS_CHECK(
+      cublasLtMatrixLayoutSetAttribute(c_layout.layout, CUBLASLT_MATRIX_LAYOUT_BATCH_COUNT, &batch, sizeof(batch)));
+  H3CUDA_CUBLAS_CHECK(cublasLtMatrixLayoutSetAttribute(a_layout.layout, CUBLASLT_MATRIX_LAYOUT_STRIDED_BATCH_OFFSET,
+                                                       &strideB, sizeof(strideB)));
+  H3CUDA_CUBLAS_CHECK(cublasLtMatrixLayoutSetAttribute(b_layout.layout, CUBLASLT_MATRIX_LAYOUT_STRIDED_BATCH_OFFSET,
+                                                       &strideA, sizeof(strideA)));
+  H3CUDA_CUBLAS_CHECK(cublasLtMatrixLayoutSetAttribute(c_layout.layout, CUBLASLT_MATRIX_LAYOUT_STRIDED_BATCH_OFFSET,
+                                                       &strideC, sizeof(strideC)));
+
+  MatmulDescGuard desc(CUBLAS_COMPUTE_32F, CUDA_R_32F);
+  configure_common_tn_desc(desc.desc, CUBLASLT_EPILOGUE_DEFAULT, nullptr, CUDA_R_32F);
+  PrefGuard pref(kWorkspaceBytes);
+  cublasLtMatmulHeuristicResult_t heur{};
+  int returned = 0;
+  H3CUDA_CUBLAS_CHECK(cublasLtMatmulAlgoGetHeuristic(lt_, desc.desc, a_layout.layout, b_layout.layout, c_layout.layout,
+                                                   c_layout.layout, pref.pref, 1, &heur, &returned));
+  if (returned <= 0 || heur.state != CUBLAS_STATUS_SUCCESS) {
+    throw std::runtime_error("cuBLASLt batched FP32 TN heuristic failed");
+  }
+  const float beta = 0.0f;
+  H3CUDA_CUBLAS_CHECK(cublasLtMatmul(lt_, desc.desc, &alpha, B, a_layout.layout, A, b_layout.layout, &beta, C,
+                                   c_layout.layout, C, c_layout.layout, &heur.algo, workspace_.data(), kWorkspaceBytes,
+                                   stream));
+}
+
+void BlasEngine::gemm_bf16_f32_tn_batched(int batch, int M, int N, int K, const __nv_bfloat16* A, int64_t strideA,
+                                          const __nv_bfloat16* B, int64_t strideB, float* C, int64_t strideC,
+                                          float alpha, cudaStream_t stream) {
+  if (batch <= 0 || M <= 0 || N <= 0 || K <= 0) return;
+  MatrixLayoutGuard a_layout(CUDA_R_16BF, static_cast<uint64_t>(K), static_cast<uint64_t>(N), static_cast<int64_t>(K));
+  MatrixLayoutGuard b_layout(CUDA_R_16BF, static_cast<uint64_t>(K), static_cast<uint64_t>(M), static_cast<int64_t>(K));
+  MatrixLayoutGuard c_layout(CUDA_R_32F, static_cast<uint64_t>(N), static_cast<uint64_t>(M), static_cast<int64_t>(N));
+  H3CUDA_CUBLAS_CHECK(
+      cublasLtMatrixLayoutSetAttribute(a_layout.layout, CUBLASLT_MATRIX_LAYOUT_BATCH_COUNT, &batch, sizeof(batch)));
+  H3CUDA_CUBLAS_CHECK(
+      cublasLtMatrixLayoutSetAttribute(b_layout.layout, CUBLASLT_MATRIX_LAYOUT_BATCH_COUNT, &batch, sizeof(batch)));
+  H3CUDA_CUBLAS_CHECK(
+      cublasLtMatrixLayoutSetAttribute(c_layout.layout, CUBLASLT_MATRIX_LAYOUT_BATCH_COUNT, &batch, sizeof(batch)));
+  H3CUDA_CUBLAS_CHECK(cublasLtMatrixLayoutSetAttribute(a_layout.layout, CUBLASLT_MATRIX_LAYOUT_STRIDED_BATCH_OFFSET,
+                                                       &strideB, sizeof(strideB)));
+  H3CUDA_CUBLAS_CHECK(cublasLtMatrixLayoutSetAttribute(b_layout.layout, CUBLASLT_MATRIX_LAYOUT_STRIDED_BATCH_OFFSET,
+                                                       &strideA, sizeof(strideA)));
+  H3CUDA_CUBLAS_CHECK(cublasLtMatrixLayoutSetAttribute(c_layout.layout, CUBLASLT_MATRIX_LAYOUT_STRIDED_BATCH_OFFSET,
+                                                       &strideC, sizeof(strideC)));
+
+  MatmulDescGuard desc(CUBLAS_COMPUTE_32F, CUDA_R_32F);
+  configure_common_tn_desc(desc.desc, CUBLASLT_EPILOGUE_DEFAULT, nullptr, CUDA_R_32F);
+  PrefGuard pref(kWorkspaceBytes);
+  cublasLtMatmulHeuristicResult_t heur{};
+  int returned = 0;
+  H3CUDA_CUBLAS_CHECK(cublasLtMatmulAlgoGetHeuristic(lt_, desc.desc, a_layout.layout, b_layout.layout, c_layout.layout,
+                                                   c_layout.layout, pref.pref, 1, &heur, &returned));
+  if (returned <= 0 || heur.state != CUBLAS_STATUS_SUCCESS) {
+    throw std::runtime_error("cuBLASLt batched BF16->FP32 TN heuristic failed");
+  }
+  const float beta = 0.0f;
+  H3CUDA_CUBLAS_CHECK(cublasLtMatmul(lt_, desc.desc, &alpha, B, a_layout.layout, A, b_layout.layout, &beta, C,
+                                   c_layout.layout, C, c_layout.layout, &heur.algo, workspace_.data(), kWorkspaceBytes,
+                                   stream));
 }
 
 namespace {

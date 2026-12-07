@@ -4,6 +4,8 @@
 
 namespace h3cuda {
 
+class BlasEngine;
+
 enum class AttnMode : uint8_t {
   Dense = 0,  // 100% Full Dense FP8 attention (exact vLLM-Omni attention parity)
   Spark = 1,  // 2 dense warmup steps + Block-Sparse Spark attention
@@ -26,13 +28,16 @@ void attend_dense_sm120(const __nv_bfloat16* Q, const __nv_bfloat16* K, const __
 
 // Block-Sparse Spark Blackwell sm_120a Attention (D=128, B=1, bidirectional over [0..valid_len)).
 // Computes pooled 64-token K block summaries, selects top-k blocks per Q-tile/head, and runs sparse TMA FP8 attention.
-// Optional cached_mask_buf (if non-null & reuse_mask==true): computes mask on compute_mask=true and reuses on false.
+// Optional cached_mask_buf (if non-null & reuse_mask==true): computes compact uint16_t mask on compute_mask=true and
+// reuses on false. Optional blas accelerates coarse mean_Q @ mean_K^T scoring via batched FP32 cuBLASLt GEMM.
 void attend_spark_sm120(const __nv_bfloat16* Q, const __nv_bfloat16* K, const __nv_bfloat16* V, __nv_bfloat16* O,
-                        int S, int H, int D, int valid_len, const SparkConfig& cfg, uint32_t* cached_mask_buf,
-                        bool compute_mask, Arena& scratch, cudaStream_t stream);
+                        int S, int H, int D, int valid_len, const SparkConfig& cfg, uint16_t* cached_mask_buf,
+                        bool compute_mask, Arena& scratch, cudaStream_t stream, BlasEngine* blas = nullptr);
 
-// Returns required uint32_t count for cached_mask_buf for sequence length S and H heads.
-std::size_t spark_mask_u32_count(int S, int H, int block_size = 64) noexcept;
+// Returns compact per-row uint16_t stride (1 count + max_k_sel block IDs, 8-byte aligned) and total uint16_t count
+// for cached_mask_buf given sequence length S, H heads, and topk_ratio.
+int spark_mask_row_stride(int S, float topk_ratio, int block_size = 64) noexcept;
+std::size_t spark_mask_u16_count(int S, int H, float topk_ratio, int block_size = 64) noexcept;
 
 // Pre-quantized FP8 Q/K/V buffers for zero-round-trip fused DiT attention (B=1).
 struct PreppedQkvFp8 {
@@ -82,10 +87,11 @@ void attend_dense_from_qkv_d64_sm120(
 // Block-Sparse Spark Blackwell sm_120a Attention directly from PreppedQkvFp8 (B=1, D=128, bidirectional).
 // Uses qkv_fp8.mean_Q / mean_K when computing a fresh routing mask (zero extra Q/K global reads).
 // Optional out_scale (device float[1]): if non-null, records exact per-tensor FP8 scale of O.
+// Optional blas accelerates coarse mean_Q @ mean_K^T scoring via batched FP32 cuBLASLt GEMM.
 void attend_spark_fp8_prepped_sm120(const PreppedQkvFp8& qkv_fp8, __nv_bfloat16* O,
-                                    const SparkConfig& cfg, uint32_t* cached_mask_buf,
+                                    const SparkConfig& cfg, uint16_t* cached_mask_buf,
                                     bool compute_mask, float* out_scale,
-                                    Arena& scratch, cudaStream_t stream);
+                                    Arena& scratch, cudaStream_t stream, BlasEngine* blas = nullptr);
 
 // Single-pass BF16 -> FP8 E4M3 quantization using a precomputed device scale_ptr (from attention epilogue).
 void quantize_bf16_to_fp8_prescaled_sm120(const __nv_bfloat16* x, __nv_fp8_e4m3* out,

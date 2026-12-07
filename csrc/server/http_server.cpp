@@ -502,7 +502,7 @@ std::filesystem::path RenderEngine::resolve_audio_vae_path() const {
 }
 
 void RenderEngine::ensure_arena() {
-  constexpr std::size_t kArenaBytes = 2ULL << 30;  // 2 GiB CUDA-graph-safe bump arena
+  constexpr std::size_t kArenaBytes = 3ULL << 30;  // 3 GiB CUDA-graph-safe bump arena (covers VideoVAE without resize)
   if (arena_.capacity() < kArenaBytes) {
     arena_.reserve(kArenaBytes);
   }
@@ -897,7 +897,8 @@ RenderMetrics RenderEngine::render(const RenderJob& job) {
   }
   const auto t_enc1 = Clock::now();
 
-  // 5. Run 33B MiniMax-H3 DiT 8-step Euler flow-matching sampler!
+  // 5. Run 33B MiniMax-H3 DiT 8-step Euler flow-matching sampler (keep video latents GPU-resident into VideoVAE)!
+  req.copy_video_latents_to_host = false;
   SampleResult sample_res = dit_.sample(req, blas_, arena_, stream_);
   tl_last_step_ms = sample_res.step_ms;
 
@@ -931,10 +932,10 @@ RenderMetrics RenderEngine::render(const RenderJob& job) {
 
   AsyncMp4Writer writer;
   writer.start(job.out, req.width, req.height, /*fps=*/24, job.crf, job.pix_fmt, temp_wav, delete_temp_wav);
-  video_vae_.decode_video(sample_res.video_latents, sample_res.latent_t, req.height, req.width, req.frames, blas_,
-                          arena_, stream_, [&](const uint8_t* rgb, int num_frames, int /*h*/, int /*w*/) {
-                            writer.push_frames(rgb, num_frames);
-                          });
+  video_vae_.decode_video_device(sample_res.d_video_latents, sample_res.latent_t, req.height, req.width, req.frames,
+                                 blas_, arena_, stream_, [&](const uint8_t* rgb, int num_frames, int /*h*/, int /*w*/) {
+                                   writer.push_frames(rgb, num_frames);
+                                 });
   writer.finish();
   const auto t_dec1 = Clock::now();
 

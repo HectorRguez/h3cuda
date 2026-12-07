@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 
 namespace h3cuda {
 namespace {
@@ -23,16 +24,13 @@ constexpr float MASK_HALF = -5e37f;
 // Optimizations:
 //   - Hardware 2D TMA (CUtensorMap + mbarrier) double-buffered K/V loads with single __syncthreads()/tile.
 //   - Zero-shuffle P@V via k-permuted V_fp8_T (plain pack_fp8x4, zero __shfl_sync / zero __byte_perm).
-//   - 32,784 bytes (32.02 KB) SMEM for D=128 (smem_K[2] + smem_V[2] + mbar[2]) -> 3 CTAs/SM = 12 warps/SM,
-//     168-reg/thread budget with ZERO register spills!
-//   - Per-64-token-tile K-scale (k_tile_scale[B, H_kv, total_k_tiles]): eliminates smem_kscale, inner LDS,
-//     and 32 (qs*ks) multiplies; folds sc directly into fmaf(s, sc, neg_m_sub) before ex2.approx.
-//   - Optional online skip-softmax (USE_SKIP_SOFTMAX): skips exp2/pack/V-loads/P@V MMAs when a warp's tile max
-//     lies more than skip_softmax_tau log2-units below the running max, while preserving CTA barriers/TMA.
-//   - Interleaved SFU ex2.approx + FP8 packing with Tensor Core P@V QMMAs.
-//   - Direct L1-cached v_scale epilogue read + optional fused per-tensor output amax->scale recording.
+//   - 3 CTAs/SM launch bounds for D=128 (12 warps/SM, 168-reg budget) and 4 CTAs/SM for D=64.
+//   - Double-buffered ldmatrix.x4 in BOTH Q@K^T and P@V + interleaved SFU ex2.approx / FP8 pack with P@V QMMAs.
+//   - Epilogue-only quad reduction for softmax denominator l (removes 4 warp shuffles per K-tile).
+//   - Peeled tail/causal mask loop so interior tiles execute zero mask branches.
+//   - Per-64-token-tile K-scale (k_tile_scale[B, H_kv, total_k_tiles]): eliminates smem_kscale & inner LDS.
 template <int D, bool CAUSAL, bool USE_SKIP_SOFTMAX = false>
-__global__ void __launch_bounds__(NUM_THREADS, 3)
+__global__ void __launch_bounds__(NUM_THREADS, (D == 128 ? 3 : 4))
 flash_attn_dense_fp8_sm120_kernel(
     const uint8_t* __restrict__ Q_fp8,         // [B, H_q,  S_q_pad, D]
     const float* __restrict__ q_scale,         // [B, H_q,  S_q_pad]
@@ -179,7 +177,10 @@ flash_attn_dense_fp8_sm120_kernel(
   float m0 = MASK_VAL, m1 = MASK_VAL;
   float l0 = 0.0f, l1 = 0.0f;
 
-  // 4. Double-buffered FlashAttention main loop.
+  // 4. Double-buffered FlashAttention main loop with peeled mask-free interior path.
+  const int full_k_tiles =
+      CAUSAL ? max(0, min(eff_k, q_tile_start + causal_offset + 1) / BN) : (eff_k / BN);
+
   if (num_k_tiles > 0) {
 #if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 900)
     if (tid == 0) {
@@ -190,7 +191,13 @@ flash_attn_dense_fp8_sm120_kernel(
 #endif
   }
 
-  for (int kt = 0; kt < num_k_tiles; ++kt) {
+  const int k_lane_row = ((lane >> 4) << 3) + (lane & 7);
+  const int k_lane_col = ((lane >> 3) & 1) << 4;
+  const uint32_t k_base_off = static_cast<uint32_t>(swizzle_tile<D>(k_lane_row, k_lane_col));
+  const uint32_t v_base_off = static_cast<uint32_t>(swizzle_64B(k_lane_row, k_lane_col));
+
+  auto run_k_tile = [&](int kt, auto need_mask_c) __attribute__((always_inline)) {
+    constexpr bool NEED_MASK = decltype(need_mask_c)::value;
     const int cur = kt & 1;
     const int nxt = cur ^ 1;
 #if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 900)
@@ -213,7 +220,7 @@ flash_attn_dense_fp8_sm120_kernel(
     const float ks = kscale_head[kt];
     const int k_tile_start = kt * BN;
 
-    // --- 4a. S = Q_fp8 @ K_fp8^T (16 x 64 per warp) ---
+    // --- 4a. S = Q_fp8 @ K_fp8^T (16 x 64 per warp) with double-buffered ldmatrix.x4 ---
     float s[8][4];
     #pragma unroll
     for (int ni = 0; ni < 8; ++ni) {
@@ -224,40 +231,41 @@ flash_attn_dense_fp8_sm120_kernel(
     }
 
     {
-      const int lane_row = ((lane >> 4) << 3) + (lane & 7);
-      const int lane_col = ((lane >> 3) & 1) << 4;
-      const uint32_t k_base_off = static_cast<uint32_t>(swizzle_tile<D>(lane_row, lane_col));
+      constexpr int TOTAL_QK_STEPS = KD_STEPS * 4;
       const uint32_t smem_k_cur = smem_u32(&smem_K[cur][0]);
-      unroll_for<KD_STEPS>([&](auto kd_c) {
-        constexpr int kd = kd_c.value;
-        const uint32_t k_addr = smem_k_cur + (k_base_off ^ (static_cast<uint32_t>(kd) << 5));
-        unroll_for<4>([&](auto ni2_c) {
-          constexpr int ni2 = ni2_c.value;
-          uint32_t b0, b1, b2, b3;
-          ldmatrix_x4_u32<ni2 * (16 * D)>(b0, b1, b2, b3, k_addr);
-          mma_fp8_m16n8k32_f32(
-              s[2 * ni2][0], s[2 * ni2][1], s[2 * ni2][2], s[2 * ni2][3],
-              q_frag[kd][0], q_frag[kd][1], q_frag[kd][2], q_frag[kd][3],
-              b0, b1,
-              s[2 * ni2][0], s[2 * ni2][1], s[2 * ni2][2], s[2 * ni2][3]);
-          mma_fp8_m16n8k32_f32(
-              s[2 * ni2 + 1][0], s[2 * ni2 + 1][1], s[2 * ni2 + 1][2], s[2 * ni2 + 1][3],
-              q_frag[kd][0], q_frag[kd][1], q_frag[kd][2], q_frag[kd][3],
-              b2, b3,
-              s[2 * ni2 + 1][0], s[2 * ni2 + 1][1], s[2 * ni2 + 1][2], s[2 * ni2 + 1][3]);
-        });
+      uint32_t kb[2][4];
+      ldmatrix_x4_u32<0>(kb[0][0], kb[0][1], kb[0][2], kb[0][3], smem_k_cur + k_base_off);
+      unroll_for<TOTAL_QK_STEPS>([&](auto step_c) {
+        constexpr int step = step_c.value;
+        constexpr int kd = step >> 2;
+        constexpr int ni2 = step & 3;
+        constexpr int buf = step & 1;
+        if constexpr (step + 1 < TOTAL_QK_STEPS) {
+          constexpr int nkd = (step + 1) >> 2;
+          constexpr int nni2 = (step + 1) & 3;
+          const uint32_t nk_addr = smem_k_cur + (k_base_off ^ (static_cast<uint32_t>(nkd) << 5));
+          ldmatrix_x4_u32<nni2 * (16 * D)>(kb[buf ^ 1][0], kb[buf ^ 1][1], kb[buf ^ 1][2], kb[buf ^ 1][3], nk_addr);
+        }
+        mma_fp8_m16n8k32_f32(
+            s[2 * ni2][0], s[2 * ni2][1], s[2 * ni2][2], s[2 * ni2][3],
+            q_frag[kd][0], q_frag[kd][1], q_frag[kd][2], q_frag[kd][3],
+            kb[buf][0], kb[buf][1],
+            s[2 * ni2][0], s[2 * ni2][1], s[2 * ni2][2], s[2 * ni2][3]);
+        mma_fp8_m16n8k32_f32(
+            s[2 * ni2 + 1][0], s[2 * ni2 + 1][1], s[2 * ni2 + 1][2], s[2 * ni2 + 1][3],
+            q_frag[kd][0], q_frag[kd][1], q_frag[kd][2], q_frag[kd][3],
+            kb[buf][2], kb[buf][3],
+            s[2 * ni2 + 1][0], s[2 * ni2 + 1][1], s[2 * ni2 + 1][2], s[2 * ni2 + 1][3]);
       });
     }
 
     // --- 4b. Unscaled tile max + boundary/causal mask + single scalar multiply by sc = qs * ks ---
     const float sc0 = qs0 * ks;
     const float sc1 = qs1 * ks;
-    const bool need_mask = (k_tile_start + BN > eff_k) ||
-                           (CAUSAL && (k_tile_start + BN > q_tile_start + causal_offset + 1));
     float raw_m0;
     float raw_m1;
 
-    if (!need_mask) {
+    if constexpr (!NEED_MASK) {
       raw_m0 = fmaxf(s[0][0], s[0][1]);
       raw_m1 = fmaxf(s[0][2], s[0][3]);
       #pragma unroll
@@ -305,12 +313,9 @@ flash_attn_dense_fp8_sm120_kernel(
     raw_m1 = fmaxf(raw_m1, __shfl_xor_sync(0xffffffffu, raw_m1, 1));
     raw_m1 = fmaxf(raw_m1, __shfl_xor_sync(0xffffffffu, raw_m1, 2));
 
-    const float tile_m0 = (raw_m0 <= MASK_HALF) ? MASK_VAL : (raw_m0 * sc0);
-    const float tile_m1 = (raw_m1 <= MASK_HALF) ? MASK_VAL : (raw_m1 * sc1);
+    const float tile_m0 = (!NEED_MASK || raw_m0 > MASK_HALF) ? (raw_m0 * sc0) : MASK_VAL;
+    const float tile_m1 = (!NEED_MASK || raw_m1 > MASK_HALF) ? (raw_m1 * sc1) : MASK_VAL;
 
-    // Optional warp-uniform online skip-softmax: skip exp2, FP8 packing, V SMEM loads, and P@V MMAs
-    // when all 16 Q-rows in this warp fall > skip_softmax_tau log2-units below the running max.
-    // Compiled out completely when USE_SKIP_SOFTMAX == false (zero extra instructions).
     bool skip_tile = false;
     if constexpr (USE_SKIP_SOFTMAX) {
       if (kt > 0) {
@@ -346,102 +351,99 @@ flash_attn_dense_fp8_sm120_kernel(
       m0 = m_new0;
       m1 = m_new1;
 
-      // --- 4d + 4e. Interleaved SFU ex2(fmaf(s, sc, neg_m_sub)) + FP8 packing + Tensor Core P@V QMMAs ---
-      const float sc0_eff = (m_new0 <= MASK_HALF) ? 0.0f : sc0;
-      const float sc1_eff = (m_new1 <= MASK_HALF) ? 0.0f : sc1;
-      const float neg_m0_sub = (m_new0 <= MASK_HALF) ? -1e9f : (LOG2_448 - m_new0);
-      const float neg_m1_sub = (m_new1 <= MASK_HALF) ? -1e9f : (LOG2_448 - m_new1);
-      float tile_l0 = 0.0f;
-      float tile_l1 = 0.0f;
+      // --- 4d + 4e. Interleaved SFU ex2 + FP8 pack + double-buffered ldmatrix.x4 P@V QMMAs ---
+      const float sc0_eff = (!NEED_MASK || m_new0 > MASK_HALF) ? sc0 : 0.0f;
+      const float sc1_eff = (!NEED_MASK || m_new1 > MASK_HALF) ? sc1 : 0.0f;
+      const float neg_m0_sub = (!NEED_MASK || m_new0 > MASK_HALF) ? (LOG2_448 - m_new0) : -1e9f;
+      const float neg_m1_sub = (!NEED_MASK || m_new1 > MASK_HALF) ? (LOG2_448 - m_new1) : -1e9f;
 
-      auto exp_and_pack = [&](int n0, int n1, uint32_t& p_row0, uint32_t& p_row1) {
+      auto exp_and_pack = [&](int n0, int n1, uint32_t& p_row0, uint32_t& p_row1) __attribute__((always_inline)) {
         const float p00 = ex2_approx(fmaf(s[n0][0], sc0_eff, neg_m0_sub));
         const float p01 = ex2_approx(fmaf(s[n0][1], sc0_eff, neg_m0_sub));
         const float p10 = ex2_approx(fmaf(s[n1][0], sc0_eff, neg_m0_sub));
         const float p11 = ex2_approx(fmaf(s[n1][1], sc0_eff, neg_m0_sub));
-        tile_l0 += (p00 + p01) + (p10 + p11);
+        l0 += (p00 + p01) + (p10 + p11);
         p_row0 = pack_fp8x4(p00, p01, p10, p11);
 
         const float p02 = ex2_approx(fmaf(s[n0][2], sc1_eff, neg_m1_sub));
         const float p03 = ex2_approx(fmaf(s[n0][3], sc1_eff, neg_m1_sub));
         const float p12 = ex2_approx(fmaf(s[n1][2], sc1_eff, neg_m1_sub));
         const float p13 = ex2_approx(fmaf(s[n1][3], sc1_eff, neg_m1_sub));
-        tile_l1 += (p02 + p03) + (p12 + p13);
+        l1 += (p02 + p03) + (p12 + p13);
         p_row1 = pack_fp8x4(p02, p03, p12, p13);
       };
+
+      const uint32_t v_addr0 = smem_u32(&smem_V[cur][0]) + v_base_off;
+      const uint32_t v_addr1 = v_addr0 ^ 32u;
+
+      // Prefetch first V_lo tile so SMEM latency overlaps with pa0..pa3 SFU ex2s.
+      uint32_t vb[2][4];
+      ldmatrix_x4_u32<0>(vb[0][0], vb[0][1], vb[0][2], vb[0][3], v_addr0);
 
       // (a) Exp + pack first 32 K-cols -> pa0..pa3
       uint32_t pa0, pa1, pa2, pa3;
       exp_and_pack(0, 1, pa0, pa1);
       exp_and_pack(2, 3, pa2, pa3);
 
-      const int lane_row = ((lane >> 4) << 3) + (lane & 7);
-      const int lane_col = ((lane >> 3) & 1) << 4;
-      const uint32_t v_addr0 = smem_u32(&smem_V[cur][0]) +
-                               static_cast<uint32_t>(swizzle_64B(lane_row, lane_col));
-
-      // (b1) First half of P_lo @ V_lo
-      unroll_for<QUARTER_DN>([&](auto di2_c) {
-        constexpr int di2 = di2_c.value;
-        uint32_t vb0, vb1, vb2, vb3;
-        ldmatrix_x4_u32<di2 * 1024>(vb0, vb1, vb2, vb3, v_addr0);
-        mma_fp8_m16n8k32_f32(
-            o_acc[2 * di2][0], o_acc[2 * di2][1], o_acc[2 * di2][2], o_acc[2 * di2][3],
-            pa0, pa1, pa2, pa3, vb0, vb1,
-            o_acc[2 * di2][0], o_acc[2 * di2][1], o_acc[2 * di2][2], o_acc[2 * di2][3]);
-        mma_fp8_m16n8k32_f32(
-            o_acc[2 * di2 + 1][0], o_acc[2 * di2 + 1][1], o_acc[2 * di2 + 1][2], o_acc[2 * di2 + 1][3],
-            pa0, pa1, pa2, pa3, vb2, vb3,
-            o_acc[2 * di2 + 1][0], o_acc[2 * di2 + 1][1], o_acc[2 * di2 + 1][2], o_acc[2 * di2 + 1][3]);
-      });
-
-      // (b2) Exp + pack K-cols 32..47 -> pb0, pb1 (overlaps with Tensor Core QMMAs!)
+      // (b) Double-buffered P_lo @ V_lo interleaved with pb0..pb3 exp_and_pack!
       uint32_t pb0, pb1, pb2, pb3;
-      exp_and_pack(4, 5, pb0, pb1);
-
-      // (b3) Second half of P_lo @ V_lo
-      unroll_for<DN_TILES / 2 - QUARTER_DN>([&](auto di2_off_c) {
-        constexpr int di2 = QUARTER_DN + di2_off_c.value;
-        uint32_t vb0, vb1, vb2, vb3;
-        ldmatrix_x4_u32<di2 * 1024>(vb0, vb1, vb2, vb3, v_addr0);
+      constexpr int HALF_DN = DN_TILES / 2;
+      unroll_for<HALF_DN>([&](auto di2_c) {
+        constexpr int di2 = di2_c.value;
+        constexpr int buf = di2 & 1;
+        if constexpr (di2 + 1 < HALF_DN) {
+          ldmatrix_x4_u32<(di2 + 1) * 1024>(vb[buf ^ 1][0], vb[buf ^ 1][1], vb[buf ^ 1][2], vb[buf ^ 1][3], v_addr0);
+        } else {
+          // Overlap first V_hi tile prefetch with final P_lo MMAs!
+          ldmatrix_x4_u32<0>(vb[buf ^ 1][0], vb[buf ^ 1][1], vb[buf ^ 1][2], vb[buf ^ 1][3], v_addr1);
+        }
         mma_fp8_m16n8k32_f32(
             o_acc[2 * di2][0], o_acc[2 * di2][1], o_acc[2 * di2][2], o_acc[2 * di2][3],
-            pa0, pa1, pa2, pa3, vb0, vb1,
+            pa0, pa1, pa2, pa3, vb[buf][0], vb[buf][1],
             o_acc[2 * di2][0], o_acc[2 * di2][1], o_acc[2 * di2][2], o_acc[2 * di2][3]);
         mma_fp8_m16n8k32_f32(
             o_acc[2 * di2 + 1][0], o_acc[2 * di2 + 1][1], o_acc[2 * di2 + 1][2], o_acc[2 * di2 + 1][3],
-            pa0, pa1, pa2, pa3, vb2, vb3,
+            pa0, pa1, pa2, pa3, vb[buf][2], vb[buf][3],
             o_acc[2 * di2 + 1][0], o_acc[2 * di2 + 1][1], o_acc[2 * di2 + 1][2], o_acc[2 * di2 + 1][3]);
+        if constexpr (di2 == QUARTER_DN - 1) {
+          exp_and_pack(4, 5, pb0, pb1);
+        } else if constexpr (di2 == HALF_DN - 1) {
+          exp_and_pack(6, 7, pb2, pb3);
+        }
       });
 
-      // (b4) Exp + pack K-cols 48..63 -> pb2, pb3 (overlaps with Tensor Core QMMAs!)
-      exp_and_pack(6, 7, pb2, pb3);
-
-      tile_l0 += __shfl_xor_sync(0xffffffffu, tile_l0, 1);
-      tile_l0 += __shfl_xor_sync(0xffffffffu, tile_l0, 2);
-      tile_l1 += __shfl_xor_sync(0xffffffffu, tile_l1, 1);
-      tile_l1 += __shfl_xor_sync(0xffffffffu, tile_l1, 2);
-      l0 += tile_l0;
-      l1 += tile_l1;
-
-      // (c) Full P_hi @ V_hi (smem_V is alignas(128), so v_addr0 ^ 32u == smem_v_cur + (v_base_off ^ 32u))
-      const uint32_t v_addr1 = v_addr0 ^ 32u;
-      unroll_for<DN_TILES / 2>([&](auto di2_c) {
+      // (c) Double-buffered P_hi @ V_hi (vb[HALF_DN & 1] already holds V_hi[0]!)
+      unroll_for<HALF_DN>([&](auto di2_c) {
         constexpr int di2 = di2_c.value;
-        uint32_t vb0, vb1, vb2, vb3;
-        ldmatrix_x4_u32<di2 * 1024>(vb0, vb1, vb2, vb3, v_addr1);
+        constexpr int buf = (HALF_DN + di2) & 1;
+        if constexpr (di2 + 1 < HALF_DN) {
+          ldmatrix_x4_u32<(di2 + 1) * 1024>(vb[buf ^ 1][0], vb[buf ^ 1][1], vb[buf ^ 1][2], vb[buf ^ 1][3], v_addr1);
+        }
         mma_fp8_m16n8k32_f32(
             o_acc[2 * di2][0], o_acc[2 * di2][1], o_acc[2 * di2][2], o_acc[2 * di2][3],
-            pb0, pb1, pb2, pb3, vb0, vb1,
+            pb0, pb1, pb2, pb3, vb[buf][0], vb[buf][1],
             o_acc[2 * di2][0], o_acc[2 * di2][1], o_acc[2 * di2][2], o_acc[2 * di2][3]);
         mma_fp8_m16n8k32_f32(
             o_acc[2 * di2 + 1][0], o_acc[2 * di2 + 1][1], o_acc[2 * di2 + 1][2], o_acc[2 * di2 + 1][3],
-            pb0, pb1, pb2, pb3, vb2, vb3,
+            pb0, pb1, pb2, pb3, vb[buf][2], vb[buf][3],
             o_acc[2 * di2 + 1][0], o_acc[2 * di2 + 1][1], o_acc[2 * di2 + 1][2], o_acc[2 * di2 + 1][3]);
       });
     }
     __syncthreads();
+  };
+
+  for (int kt = 0; kt < full_k_tiles; ++kt) {
+    run_k_tile(kt, std::false_type{});
   }
+  for (int kt = full_k_tiles; kt < num_k_tiles; ++kt) {
+    run_k_tile(kt, std::true_type{});
+  }
+
+  // Epilogue-only quad reduction of per-lane softmax denominator l (mathematically identical since alpha is quad-uniform).
+  l0 += __shfl_xor_sync(0xffffffffu, l0, 1);
+  l0 += __shfl_xor_sync(0xffffffffu, l0, 2);
+  l1 += __shfl_xor_sync(0xffffffffu, l1, 1);
+  l1 += __shfl_xor_sync(0xffffffffu, l1, 2);
 
   // 5. Epilogue: dequantize by (v_scale / l) [448 already folded into l], store BF16 to O [B, S_q, H_q, D],
   //    and optionally record global output FP8 scale (amax / 448.0f) reusing smem_K[0] (ZERO extra SMEM).

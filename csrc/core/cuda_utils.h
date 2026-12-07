@@ -142,28 +142,42 @@ class DeviceBuffer {
   std::size_t bytes_ = 0;
 };
 
-// Bump allocator over a single pre-allocated VRAM buffer for zero-overhead CUDA Graph safe scratch.
+// Bump allocator over a single pre-allocated VRAM buffer (or non-owning sub-range view)
+// for zero-overhead CUDA Graph safe scratch.
 class Arena {
  public:
+  static Arena make_view(void* ptr, std::size_t bytes) noexcept {
+    Arena a;
+    a.view_ptr_ = static_cast<uint8_t*>(ptr);
+    a.view_bytes_ = bytes;
+    return a;
+  }
+
   void reserve(std::size_t bytes) {
+    view_ptr_ = nullptr;
+    view_bytes_ = 0;
     buf_.alloc(align_up(bytes, 4096));
     offset_ = 0;
   }
   void reset() noexcept { offset_ = 0; }
   std::size_t used() const noexcept { return offset_; }
-  std::size_t capacity() const noexcept { return buf_.bytes(); }
-  std::uintptr_t base_addr() const noexcept { return reinterpret_cast<std::uintptr_t>(buf_.data()); }
+  std::size_t capacity() const noexcept { return view_ptr_ ? view_bytes_ : buf_.bytes(); }
+  std::uintptr_t base_addr() const noexcept {
+    return reinterpret_cast<std::uintptr_t>(view_ptr_ ? view_ptr_ : buf_.data<uint8_t>());
+  }
 
   template <typename T = void>
   T* alloc(std::size_t count, std::size_t align = 256) {
+    uint8_t* base = view_ptr_ ? view_ptr_ : buf_.data<uint8_t>();
+    const std::size_t cap = view_ptr_ ? view_bytes_ : buf_.bytes();
     std::size_t bytes = count * sizeof(std::conditional_t<std::is_void_v<T>, uint8_t, T>);
     std::size_t off = align_up(offset_, align);
-    if (off + bytes > buf_.bytes()) {
+    if (off + bytes > cap) {
       throw std::runtime_error("Arena OOM: requested " + std::to_string(off + bytes) + " > capacity " +
-                               std::to_string(buf_.bytes()));
+                               std::to_string(cap));
     }
     offset_ = off + bytes;
-    return reinterpret_cast<T*>(buf_.data<uint8_t>() + off);
+    return reinterpret_cast<T*>(base + off);
   }
 
   struct Scope {
@@ -175,6 +189,8 @@ class Arena {
 
  private:
   DeviceBuffer buf_;
+  uint8_t* view_ptr_ = nullptr;
+  std::size_t view_bytes_ = 0;
   std::size_t offset_ = 0;
 };
 

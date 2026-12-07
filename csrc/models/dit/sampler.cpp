@@ -33,6 +33,15 @@ class ScopedCudaEvent {
   }
   ScopedCudaEvent(const ScopedCudaEvent&) = delete;
   ScopedCudaEvent& operator=(const ScopedCudaEvent&) = delete;
+  ScopedCudaEvent(ScopedCudaEvent&& o) noexcept : ev_(o.ev_) { o.ev_ = nullptr; }
+  ScopedCudaEvent& operator=(ScopedCudaEvent&& o) noexcept {
+    if (this != &o) {
+      if (ev_) cudaEventDestroy(ev_);
+      ev_ = o.ev_;
+      o.ev_ = nullptr;
+    }
+    return *this;
+  }
   operator cudaEvent_t() const noexcept { return ev_; }
 
  private:
@@ -192,11 +201,10 @@ SampleResult run_euler_flow_sampler(const RenderRequest& req, const PackedSequen
   result.audio_t = packed.grid.audio_t;
   result.step_ms.reserve(static_cast<std::size_t>(sched.steps));
 
-  ScopedCudaEvent ev_step_start;
-  ScopedCudaEvent ev_step_end;
+  std::vector<ScopedCudaEvent> ev_steps(static_cast<std::size_t>(sched.steps) + 1);
+  H3CUDA_CUDA_CHECK(cudaEventRecord(ev_steps[0], stream));
 
   bool first_spark_seen = false;
-  double total_dit_ms = 0.0;
 
   for (int step = 0; step < sched.steps; ++step) {
     const float sigma_v_curr = sched.video_sigmas[static_cast<std::size_t>(step)];
@@ -208,8 +216,6 @@ SampleResult run_euler_flow_sampler(const RenderRequest& req, const PackedSequen
     const float t_audio = std::clamp(1.0f - sigma_a_curr, 0.0f, 1.0f);
 
     const bool skip_this_step = (step > 0) && skip_mask[static_cast<std::size_t>(step)];
-
-    H3CUDA_CUDA_CHECK(cudaEventRecord(ev_step_start, stream));
 
     if (!skip_this_step) {
       const bool use_spark = (req.attn_mode == AttnMode::Spark) && (step >= num_dense_warmup);
@@ -239,34 +245,30 @@ SampleResult run_euler_flow_sampler(const RenderRequest& req, const PackedSequen
                           dit_cfg::kAudioPatchDim, stream);
     }
 
-    H3CUDA_CUDA_CHECK(cudaEventRecord(ev_step_end, stream));
-    H3CUDA_CUDA_CHECK(cudaEventSynchronize(ev_step_end));
-
-    float elapsed_ms = 0.0f;
-    H3CUDA_CUDA_CHECK(cudaEventElapsedTime(&elapsed_ms, ev_step_start, ev_step_end));
-    result.step_ms.push_back(static_cast<double>(elapsed_ms));
-    total_dit_ms += static_cast<double>(elapsed_ms);
+    // Record step boundary without synchronizing; all steps pipeline back-to-back on GPU.
+    H3CUDA_CUDA_CHECK(cudaEventRecord(ev_steps[static_cast<std::size_t>(step) + 1], stream));
   }
 
-  result.dit_ms = total_dit_ms;
-
-  // Extract final target video latents (slicing off leading cond_rows).
+  // Expose GPU-resident target video latents (slicing off leading cond_rows); copy D2H only if requested.
   const std::size_t target_video_floats = static_cast<std::size_t>(packed.grid.video_rows) * dit_cfg::kVideoPatchDim;
-  result.video_latents.resize(target_video_floats);
   if (target_video_floats > 0) {
     const float* d_target_video =
         bufs.d_video_latents + static_cast<std::size_t>(packed.grid.cond_rows) * dit_cfg::kVideoPatchDim;
-    H3CUDA_CUDA_CHECK(cudaMemcpyAsync(result.video_latents.data(), d_target_video, target_video_floats * sizeof(float),
-                                    cudaMemcpyDeviceToHost, stream));
+    result.d_video_latents = d_target_video;
+    if (req.copy_video_latents_to_host) {
+      result.video_latents.resize(target_video_floats);
+      H3CUDA_CUDA_CHECK(cudaMemcpyAsync(result.video_latents.data(), d_target_video,
+                                      target_video_floats * sizeof(float), cudaMemcpyDeviceToHost, stream));
+    }
   }
 
   // Extract final target audio latents (slicing off leading cond_audio_rows).
   const std::size_t target_audio_floats = static_cast<std::size_t>(packed.grid.audio_rows) * dit_cfg::kAudioPatchDim;
-  result.audio_latents.resize(target_audio_floats);
   if (target_audio_floats > 0) {
     if (lock_audio && packed.locked_audio_latents.size() == target_audio_floats) {
       result.audio_latents = packed.locked_audio_latents;
-    } else {
+    } else if (req.copy_video_latents_to_host || req.audio_mode == AudioMode::Generate) {
+      result.audio_latents.resize(target_audio_floats);
       const float* d_target_audio =
           bufs.d_audio_latents + static_cast<std::size_t>(packed.grid.cond_audio_rows) * dit_cfg::kAudioPatchDim;
       H3CUDA_CUDA_CHECK(cudaMemcpyAsync(result.audio_latents.data(), d_target_audio,
@@ -274,7 +276,18 @@ SampleResult run_euler_flow_sampler(const RenderRequest& req, const PackedSequen
     }
   }
 
+  // Single synchronization after the entire denoising loop + optional D2H extraction.
   H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
+
+  double total_dit_ms = 0.0;
+  for (int step = 0; step < sched.steps; ++step) {
+    float elapsed_ms = 0.0f;
+    H3CUDA_CUDA_CHECK(cudaEventElapsedTime(&elapsed_ms, ev_steps[static_cast<std::size_t>(step)],
+                                           ev_steps[static_cast<std::size_t>(step) + 1]));
+    result.step_ms.push_back(static_cast<double>(elapsed_ms));
+    total_dit_ms += static_cast<double>(elapsed_ms);
+  }
+  result.dit_ms = total_dit_ms;
   return result;
 }
 

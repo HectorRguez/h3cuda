@@ -38,6 +38,17 @@ class BlasEngine {
   void gemm_f32_tn(int M, int N, int K, const float* A, const float* B, float* C, const float* bias,
                    cudaStream_t stream, float beta = 0.0f);
 
+  // Strided batched FP32 TN GEMM (exact FP32, no TF32):
+  // For b in [0, batch): C[b, M, N] = alpha * A[b, M, K] @ B[b, N, K]^T.
+  void gemm_f32_tn_batched(int batch, int M, int N, int K, const float* A, int64_t strideA, const float* B,
+                           int64_t strideB, float* C, int64_t strideC, float alpha, cudaStream_t stream);
+
+  // Strided batched BF16 TN GEMM (FP32 accum -> FP32 output):
+  // For b in [0, batch): C[b, M, N] = alpha * A[b, M, K] @ B[b, N, K]^T.
+  void gemm_bf16_f32_tn_batched(int batch, int M, int N, int K, const __nv_bfloat16* A, int64_t strideA,
+                                const __nv_bfloat16* B, int64_t strideB, float* C, int64_t strideC, float alpha,
+                                cudaStream_t stream);
+
  private:
   cublasLtHandle_t lt_ = nullptr;
   DeviceBuffer workspace_;

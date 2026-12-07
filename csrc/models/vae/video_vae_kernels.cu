@@ -1675,10 +1675,117 @@ void im2col_hwc_3x3_reflect_f32(const float* x_hwc, float* col, int H_in, int W_
   H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
+__constant__ float c_video_latents_mean[24] = {
+    0.858090341091156f,   -0.9606591463088989f,  1.0661640167236328f, -0.5090325474739075f,
+    -0.2727581858634949f, -1.3675414323806763f, -0.2553254961967468f, -0.26907554268836975f,
+    -0.5376840829849243f, -0.0464097298681736f,  0.6657370328903198f,  0.19690127670764923f,
+    -0.5460608005523682f, -0.4035342037677765f, -0.23683024942874908f, 0.25928452610969543f,
+    -0.30133944749832153f, 0.211341992020607f,  -1.1206848621368408f,  0.3581933379173279f,
+    -0.04225143790245056f, 0.2604829967021942f,  0.22864092886447906f, 0.7056031823158264f};
+
+__constant__ float c_video_latents_std[24] = {
+    1.2223774194717407f, 1.2767263650894165f, 1.6831774711608887f, 1.7549455165863037f,
+    1.5636216402053833f, 2.194143533706665f,  0.9653137922286987f, 1.0569885969161987f,
+    0.841948926448822f,  0.7729952931404114f, 1.8955937623977661f, 0.946841835975647f,
+    0.7996809482574463f, 0.44988900423049927f, 0.7197399735450745f, 0.6936293244361877f,
+    2.961095094680786f,  2.7694199085235596f, 3.0496184825897217f, 2.1088054180145264f,
+    3.276226282119751f,  3.1627357006073f,    2.2816812992095947f, 2.6127843856811523f};
+
+struct TileOrigins16 {
+  int32_t y0[16];
+  int32_t x0[16];
+};
+
+__global__ void unpatchify_denorm_latents_f32_kernel(
+    const float* __restrict__ patch_latents, float* __restrict__ z_thwc,
+    int latent_t, int T_padded, int H_lat, int W_lat) {
+  const int64_t total = static_cast<int64_t>(T_padded) * H_lat * W_lat * 24;
+  const int64_t stride = static_cast<int64_t>(gridDim.x) * blockDim.x;
+  const int hp = H_lat >> 1;
+  const int wp = W_lat >> 1;
+  for (int64_t idx = static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x; idx < total; idx += stride) {
+    const int c = static_cast<int>(idx % 24);
+    int64_t rem = idx / 24;
+    const int x = static_cast<int>(rem % W_lat);
+    rem /= W_lat;
+    const int y = static_cast<int>(rem % H_lat);
+    const int t = static_cast<int>(rem / H_lat);
+
+    const int t_src = (t < latent_t) ? t : (latent_t - 1);
+    const int hy = y >> 1;
+    const int ph = y & 1;
+    const int wx = x >> 1;
+    const int pw = x & 1;
+    const int64_t src_idx =
+        ((static_cast<int64_t>(t_src) * hp + hy) * wp + wx) * 96LL + (c * 4 + ph * 2 + pw);
+    const float val = __ldg(patch_latents + src_idx);
+    z_thwc[idx] = __fadd_rn(__fmul_rn(val, c_video_latents_std[c]), c_video_latents_mean[c]);
+  }
+}
+
+__global__ void pack_tile_batch_latents_f32_vec4_kernel(
+    const float* __restrict__ z_thwc, float* __restrict__ tile_in, TileOrigins16 origins,
+    int B_batch, int t0, int T_t, int H_t, int W_t, int H_lat, int W_lat) {
+  // 24 floats per latent pixel == 6 float4s.
+  constexpr int kVecPerPix = 6;
+  const int64_t total_v4 = static_cast<int64_t>(B_batch) * T_t * H_t * W_t * kVecPerPix;
+  const int64_t stride = static_cast<int64_t>(gridDim.x) * blockDim.x;
+  const float4* z4 = reinterpret_cast<const float4*>(z_thwc);
+  float4* dst4 = reinterpret_cast<float4*>(tile_in);
+  for (int64_t idx = static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x; idx < total_v4; idx += stride) {
+    const int v = static_cast<int>(idx % kVecPerPix);
+    int64_t rem = idx / kVecPerPix;
+    const int lw = static_cast<int>(rem % W_t);
+    rem /= W_t;
+    const int lh = static_cast<int>(rem % H_t);
+    rem /= H_t;
+    const int lt = static_cast<int>(rem % T_t);
+    const int b = static_cast<int>(rem / T_t);
+
+    const int y = origins.y0[b] + lh;
+    const int x = origins.x0[b] + lw;
+    const int64_t src_pix = (static_cast<int64_t>(t0 + lt) * H_lat + y) * W_lat + x;
+    dst4[idx] = __ldg(z4 + src_pix * kVecPerPix + v);
+  }
+}
+
 void add_f32(float* dst, const float* a, const float* b, int64_t numel, cudaStream_t stream) {
   int threads = 256;
   int blocks = static_cast<int>((numel + threads - 1) / threads);
   add_f32_kernel<<<blocks, threads, 0, stream>>>(dst, a, b, numel);
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
+}
+
+void unpatchify_denorm_latents_f32(const float* patch_latents, float* z_thwc, int latent_t, int T_padded,
+                                   int H_lat, int W_lat, cudaStream_t stream) {
+  const int64_t total = static_cast<int64_t>(T_padded) * H_lat * W_lat * 24;
+  if (total <= 0) return;
+  constexpr int kThreads = 256;
+  int blocks = static_cast<int>((total + kThreads - 1) / kThreads);
+  if (blocks > 4096) blocks = 4096;
+  unpatchify_denorm_latents_f32_kernel<<<blocks, kThreads, 0, stream>>>(
+      patch_latents, z_thwc, latent_t, T_padded, H_lat, W_lat);
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
+}
+
+void pack_tile_batch_latents_f32(const float* z_thwc, float* tile_in, const int* tile_y0, const int* tile_x0,
+                                 int B_batch, int t0, int T_t, int H_t, int W_t, int H_lat, int W_lat,
+                                 cudaStream_t stream) {
+  if (B_batch <= 0 || T_t <= 0 || H_t <= 0 || W_t <= 0) return;
+  if (B_batch > 16) {
+    throw std::runtime_error("pack_tile_batch_latents_f32: B_batch > 16 unsupported");
+  }
+  TileOrigins16 origins{};
+  for (int b = 0; b < B_batch; ++b) {
+    origins.y0[b] = tile_y0[b];
+    origins.x0[b] = tile_x0[b];
+  }
+  const int64_t total_v4 = static_cast<int64_t>(B_batch) * T_t * H_t * W_t * 6;
+  constexpr int kThreads = 256;
+  int blocks = static_cast<int>((total_v4 + kThreads - 1) / kThreads);
+  if (blocks > 4096) blocks = 4096;
+  pack_tile_batch_latents_f32_vec4_kernel<<<blocks, kThreads, 0, stream>>>(
+      z_thwc, tile_in, origins, B_batch, t0, T_t, H_t, W_t, H_lat, W_lat);
   H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 

@@ -1960,6 +1960,181 @@ __global__ void scatter_rows_bf16_kernel(const __nv_bfloat16* __restrict__ src, 
   }
 }
 
+__global__ void cast_f32_to_bf16_scatter_rows_vec8_kernel(const float* __restrict__ src, const int32_t* __restrict__ pos,
+                                                          __nv_bfloat16* __restrict__ dst, int num_rows, int D) {
+  const int vec_D = D >> 3;
+  const float4* src4 = reinterpret_cast<const float4*>(src);
+  uint4* dst8 = reinterpret_cast<uint4*>(dst);
+  for (int64_t i = blockIdx.x; i < num_rows; i += gridDim.x) {
+    const int32_t p = __ldg(pos + i);
+    if (p < 0) continue;
+    const float4* srow = src4 + i * (2LL * vec_D);
+    uint4* drow = dst8 + static_cast<int64_t>(p) * vec_D;
+    for (int v = threadIdx.x; v < vec_D; v += blockDim.x) {
+      const float4 a = __ldg(srow + 2 * v);
+      const float4 b = __ldg(srow + 2 * v + 1);
+      drow[v] = pack_uint4_bf16(a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w);
+    }
+  }
+}
+
+__global__ void cast_f32_to_bf16_scatter_rows_kernel(const float* __restrict__ src, const int32_t* __restrict__ pos,
+                                                     __nv_bfloat16* __restrict__ dst, int D) {
+  const int64_t i = blockIdx.x;
+  const int32_t p = pos[i];
+  if (p < 0) return;
+  const float* srow = src + i * D;
+  __nv_bfloat16* drow = dst + static_cast<int64_t>(p) * D;
+  for (int d = threadIdx.x; d < D; d += blockDim.x) {
+    drow[d] = __float2bfloat16(srow[d]);
+  }
+}
+
+template <int kMaxReg>
+__global__ void rmsnorm_adaln_gather_f32_vec8_kernel(
+    const __nv_bfloat16* __restrict__ x, const __nv_bfloat16* __restrict__ norm_w,
+    const __nv_bfloat16* __restrict__ adaln_chunks, const int32_t* __restrict__ inverse_indices,
+    const int32_t* __restrict__ pos, float* __restrict__ out_f32, int num_rows, int D, float eps) {
+  __shared__ float smem_sum[2][32];
+  const int vec_D = D >> 3;
+  const uint4* x_base = reinterpret_cast<const uint4*>(x);
+  const uint4* adaln_base = reinterpret_cast<const uint4*>(adaln_chunks);
+  const uint4* nw_v = (norm_w != nullptr) ? reinterpret_cast<const uint4*>(norm_w) : nullptr;
+  float4* o_base = reinterpret_cast<float4*>(out_f32);
+
+  const int64_t row_begin = (static_cast<int64_t>(num_rows) * blockIdx.x) / gridDim.x;
+  const int64_t row_end = (static_cast<int64_t>(num_rows) * (blockIdx.x + 1)) / gridDim.x;
+  const bool use_reg = (vec_D <= kMaxReg * static_cast<int>(blockDim.x));
+  const float inv_D = 1.0f / static_cast<float>(D);
+
+  uint4 x_reg[kMaxReg];
+  int iter = 0;
+
+  for (int64_t i = row_begin; i < row_end; ++i, ++iter) {
+    const int32_t src_row = __ldg(pos + i);
+    float4* ov = o_base + i * (2LL * vec_D);
+    if (src_row < 0) {
+      for (int v = threadIdx.x; v < 2 * vec_D; v += blockDim.x) {
+        ov[v] = make_float4(0.0f, 0.0f, 0.0f, 0.0f);
+      }
+      continue;
+    }
+    const uint4* xv = x_base + static_cast<int64_t>(src_row) * vec_D;
+
+    float sq = 0.0f;
+    if (use_reg) {
+      #pragma unroll
+      for (int k = 0; k < kMaxReg; ++k) {
+        const int v = static_cast<int>(threadIdx.x) + k * static_cast<int>(blockDim.x);
+        if (v < vec_D) {
+          const uint4 pack = __ldg(xv + v);
+          x_reg[k] = pack;
+          float2 f0, f1, f2, f3;
+          unpack_uint4_bf16(pack, f0, f1, f2, f3);
+          sq += f0.x * f0.x + f0.y * f0.y + f1.x * f1.x + f1.y * f1.y +
+                f2.x * f2.x + f2.y * f2.y + f3.x * f3.x + f3.y * f3.y;
+        }
+      }
+    } else {
+      for (int v = threadIdx.x; v < vec_D; v += blockDim.x) {
+        float2 f0, f1, f2, f3;
+        unpack_uint4_bf16(__ldg(xv + v), f0, f1, f2, f3);
+        sq += f0.x * f0.x + f0.y * f0.y + f1.x * f1.x + f1.y * f1.y +
+              f2.x * f2.x + f2.y * f2.y + f3.x * f3.x + f3.y * f3.y;
+      }
+    }
+    const float inv_rms = rsqrtf(block_reduce_sum_db(sq, smem_sum, iter & 1) * inv_D + eps);
+
+    const int64_t idx = (inverse_indices != nullptr) ? static_cast<int64_t>(__ldg(inverse_indices + src_row)) : 0;
+    const uint4* shift_v = adaln_base + (idx * 2LL) * vec_D;
+    const uint4* scale_v = shift_v + vec_D;
+
+    auto emit_vec = [&](int v, uint4 pack) {
+      float2 f0, f1, f2, f3;
+      float2 sh0, sh1, sh2, sh3;
+      float2 sc0, sc1, sc2, sc3;
+      unpack_uint4_bf16(pack, f0, f1, f2, f3);
+      unpack_uint4_bf16(__ldg(shift_v + v), sh0, sh1, sh2, sh3);
+      unpack_uint4_bf16(__ldg(scale_v + v), sc0, sc1, sc2, sc3);
+      f0.x *= inv_rms; f0.y *= inv_rms;
+      f1.x *= inv_rms; f1.y *= inv_rms;
+      f2.x *= inv_rms; f2.y *= inv_rms;
+      f3.x *= inv_rms; f3.y *= inv_rms;
+      if (nw_v != nullptr) {
+        float2 w0, w1, w2, w3;
+        unpack_uint4_bf16(__ldg(nw_v + v), w0, w1, w2, w3);
+        f0.x *= w0.x; f0.y *= w0.y;
+        f1.x *= w1.x; f1.y *= w1.y;
+        f2.x *= w2.x; f2.y *= w2.y;
+        f3.x *= w3.x; f3.y *= w3.y;
+      }
+      // Bit-exact BF16 rounding match with PyTorch / baseline rmsnorm_adaln_modulate_bf16 + cast_bf16_to_f32.
+      const uint4 mod_bf16 = pack_uint4_bf16(
+          fmaf(f0.x, 1.0f + sc0.x, sh0.x), fmaf(f0.y, 1.0f + sc0.y, sh0.y),
+          fmaf(f1.x, 1.0f + sc1.x, sh1.x), fmaf(f1.y, 1.0f + sc1.y, sh1.y),
+          fmaf(f2.x, 1.0f + sc2.x, sh2.x), fmaf(f2.y, 1.0f + sc2.y, sh2.y),
+          fmaf(f3.x, 1.0f + sc3.x, sh3.x), fmaf(f3.y, 1.0f + sc3.y, sh3.y));
+      float2 o0, o1, o2, o3;
+      unpack_uint4_bf16(mod_bf16, o0, o1, o2, o3);
+      ov[2 * v] = make_float4(o0.x, o0.y, o1.x, o1.y);
+      ov[2 * v + 1] = make_float4(o2.x, o2.y, o3.x, o3.y);
+    };
+
+    if (use_reg) {
+      #pragma unroll
+      for (int k = 0; k < kMaxReg; ++k) {
+        const int v = static_cast<int>(threadIdx.x) + k * static_cast<int>(blockDim.x);
+        if (v < vec_D) emit_vec(v, x_reg[k]);
+      }
+    } else {
+      for (int v = threadIdx.x; v < vec_D; v += blockDim.x) {
+        emit_vec(v, __ldg(xv + v));
+      }
+    }
+  }
+}
+
+__global__ void rmsnorm_adaln_gather_f32_kernel(
+    const __nv_bfloat16* __restrict__ x, const __nv_bfloat16* __restrict__ norm_w,
+    const __nv_bfloat16* __restrict__ adaln_chunks, const int32_t* __restrict__ inverse_indices,
+    const int32_t* __restrict__ pos, float* __restrict__ out_f32, int D, float eps) {
+  const int64_t i = blockIdx.x;
+  const int32_t src_row = pos[i];
+  float* orow = out_f32 + i * D;
+  if (src_row < 0) {
+    for (int d = threadIdx.x; d < D; d += blockDim.x) orow[d] = 0.0f;
+    return;
+  }
+  const __nv_bfloat16* xr = x + static_cast<int64_t>(src_row) * D;
+  float sq = 0.0f;
+  for (int d = threadIdx.x; d < D; d += blockDim.x) {
+    float v = __bfloat162float(xr[d]);
+    sq += v * v;
+  }
+  const float inv_rms = rsqrtf(block_reduce_sum(sq) / static_cast<float>(D) + eps);
+  const int64_t idx = (inverse_indices != nullptr) ? static_cast<int64_t>(inverse_indices[src_row]) : 0;
+  const __nv_bfloat16* shift = adaln_chunks + (idx * 2LL) * D;
+  const __nv_bfloat16* scale = shift + D;
+  for (int d = threadIdx.x; d < D; d += blockDim.x) {
+    float v = __bfloat162float(xr[d]) * inv_rms;
+    if (norm_w != nullptr) v *= __bfloat162float(norm_w[d]);
+    float mod = v * (1.0f + __bfloat162float(scale[d])) + __bfloat162float(shift[d]);
+    orow[d] = __bfloat162float(__float2bfloat16(mod));
+  }
+}
+
+__global__ void mask_rows_f32_inplace_kernel(float* __restrict__ buf, const uint8_t* __restrict__ mask,
+                                             int num_rows, int D) {
+  const int64_t total = static_cast<int64_t>(num_rows) * D;
+  const int64_t stride = static_cast<int64_t>(gridDim.x) * blockDim.x;
+  for (int64_t idx = static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x; idx < total; idx += stride) {
+    const int64_t row = idx / D;
+    if (__ldg(mask + row) == 0) {
+      buf[idx] = 0.0f;
+    }
+  }
+}
+
 __global__ void gather_rows_masked_f32_kernel(const float* __restrict__ src, const int32_t* __restrict__ pos,
                                               const uint8_t* __restrict__ mask, float* __restrict__ dst, int D) {
   const int64_t i = blockIdx.x;
@@ -2443,6 +2618,54 @@ void scatter_rows_bf16(const __nv_bfloat16* src, const int32_t* pos, __nv_bfloat
   if (num_rows <= 0 || D <= 0) return;
   const int threads = choose_row_threads(D);
   scatter_rows_bf16_kernel<<<num_rows, threads, 0, stream>>>(src, pos, dst, D);
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
+}
+
+void cast_f32_to_bf16_scatter_rows(const float* src, const int32_t* pos, __nv_bfloat16* dst, int num_rows, int D,
+                                   cudaStream_t stream) {
+  if (num_rows <= 0 || D <= 0) return;
+  const bool can_vec8 = ((D & 7) == 0) && is_ptr_aligned(src, 16) && is_ptr_aligned(dst, 16);
+  if (can_vec8) {
+    const int threads = choose_vec8_row_threads(D >> 3);
+    const int blocks = (num_rows < 2048) ? num_rows : 2048;
+    cast_f32_to_bf16_scatter_rows_vec8_kernel<<<blocks, threads, 0, stream>>>(src, pos, dst, num_rows, D);
+  } else {
+    const int threads = choose_row_threads(D);
+    cast_f32_to_bf16_scatter_rows_kernel<<<num_rows, threads, 0, stream>>>(src, pos, dst, D);
+  }
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
+}
+
+void rmsnorm_adaln_gather_f32(const __nv_bfloat16* x, const __nv_bfloat16* norm_w, const __nv_bfloat16* adaln_chunks,
+                              const int32_t* inverse_indices, const int32_t* pos, float* out_f32, int num_rows, int D,
+                              float eps, cudaStream_t stream) {
+  if (num_rows <= 0 || D <= 0) return;
+  const bool can_vec8 = ((D & 7) == 0) && is_ptr_aligned(x, 16) && is_ptr_aligned(norm_w, 16) &&
+                        is_ptr_aligned(adaln_chunks, 16) && is_ptr_aligned(out_f32, 16);
+  if (can_vec8) {
+    const int vec_D = D >> 3;
+    const int threads = choose_vec8_row_threads(vec_D);
+    const int blocks = (num_rows < 2048) ? num_rows : 2048;
+    if (vec_D <= 3 * threads) {
+      rmsnorm_adaln_gather_f32_vec8_kernel<3><<<blocks, threads, 0, stream>>>(
+          x, norm_w, adaln_chunks, inverse_indices, pos, out_f32, num_rows, D, eps);
+    } else {
+      rmsnorm_adaln_gather_f32_vec8_kernel<4><<<blocks, threads, 0, stream>>>(
+          x, norm_w, adaln_chunks, inverse_indices, pos, out_f32, num_rows, D, eps);
+    }
+  } else {
+    const int threads = choose_row_threads(D);
+    rmsnorm_adaln_gather_f32_kernel<<<num_rows, threads, 0, stream>>>(
+        x, norm_w, adaln_chunks, inverse_indices, pos, out_f32, D, eps);
+  }
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
+}
+
+void mask_rows_f32_inplace(float* buf, const uint8_t* mask, int num_rows, int D, cudaStream_t stream) {
+  if (num_rows <= 0 || D <= 0 || mask == nullptr) return;
+  constexpr int kThreads = 256;
+  const int blocks = choose_grid_1d(static_cast<int64_t>(num_rows) * D, kThreads, 4096);
+  mask_rows_f32_inplace_kernel<<<blocks, kThreads, 0, stream>>>(buf, mask, num_rows, D);
   H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 

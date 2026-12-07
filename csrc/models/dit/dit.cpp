@@ -135,8 +135,6 @@ struct GraphKey {
   std::uintptr_t aud_pos_ptr = 0;
   std::uintptr_t upd_mask_ptr = 0;
   std::uintptr_t aud_upd_mask_ptr = 0;
-  std::uintptr_t id_vid_ptr = 0;
-  std::uintptr_t id_aud_ptr = 0;
   std::uintptr_t spark_mask_ptr = 0;
   std::uintptr_t step_adaln_blocks_ptr = 0;
   std::uintptr_t step_adaln_final_ptr = 0;
@@ -157,7 +155,7 @@ struct GraphKey {
            aud_vel_ptr == o.aud_vel_ptr && text_ptr == o.text_ptr && rope_ptr == o.rope_ptr &&
            t_freq_ptr == o.t_freq_ptr && inv_idx_ptr == o.inv_idx_ptr && comb_idx_ptr == o.comb_idx_ptr &&
            img_pos_ptr == o.img_pos_ptr && aud_pos_ptr == o.aud_pos_ptr && upd_mask_ptr == o.upd_mask_ptr &&
-           aud_upd_mask_ptr == o.aud_upd_mask_ptr && id_vid_ptr == o.id_vid_ptr && id_aud_ptr == o.id_aud_ptr &&
+           aud_upd_mask_ptr == o.aud_upd_mask_ptr &&
            spark_mask_ptr == o.spark_mask_ptr && step_adaln_blocks_ptr == o.step_adaln_blocks_ptr &&
            step_adaln_final_ptr == o.step_adaln_final_ptr && delayed_scales_ptr == o.delayed_scales_ptr &&
            delayed_amax_ptr == o.delayed_amax_ptr && attn_cache_fp8_ptr == o.attn_cache_fp8_ptr &&
@@ -478,12 +476,10 @@ struct WorkspaceBufs {
   DeviceBuffer d_audio_pos;        // [num_audio_rows] int32
   DeviceBuffer d_update_mask;      // [num_video_rows] uint8
   DeviceBuffer d_audio_update_mask;  // [num_audio_rows] uint8
-  DeviceBuffer d_identity_vid_pos;   // [num_video_rows] int32 (0..num_video_rows-1)
-  DeviceBuffer d_identity_aud_pos;   // [num_audio_rows] int32 (0..num_audio_rows-1)
   DeviceBuffer d_t_freq;             // [kFixedTimeBatch, 256] FP32
   DeviceBuffer d_inverse_indices;    // [seq_len] int32
   DeviceBuffer d_combined_indices;   // [seq_len] int32
-  DeviceBuffer d_spark_masks;        // Optional [50 * spark_mask_u32_count] uint32 when reuse_mask == true
+  DeviceBuffer d_spark_masks;        // Optional [50 * spark_mask_u16_count] uint16 when reuse_mask == true
   DeviceBuffer d_step_adaln_blocks;  // Optional [50, kMaxCachedStepT, 96768] BF16 for precomputed AdaLN
   DeviceBuffer d_step_adaln_final;   // Optional [kMaxCachedStepT, 10752] BF16 for precomputed AdaLN
   DeviceBuffer d_delayed_scales;     // [50 * 3] FP32 delayed scales (norm1, norm2, swiglu)
@@ -503,8 +499,6 @@ struct WorkspaceBufs {
     d_audio_pos.free();
     d_update_mask.free();
     d_audio_update_mask.free();
-    d_identity_vid_pos.free();
-    d_identity_aud_pos.free();
     d_t_freq.free();
     d_inverse_indices.free();
     d_combined_indices.free();
@@ -540,6 +534,8 @@ struct MiniMaxH3DiT::Impl {
   std::unique_ptr<WeightSet> standby;
   WorkspaceBufs ws;
   StepTimestepPack step_ts;
+  std::vector<int32_t> last_uploaded_inv_idx;
+  std::vector<int32_t> last_uploaded_comb_idx;
   std::filesystem::path empty_path;
 
   void load(const std::filesystem::path& fp8_ckpt_path, cudaStream_t stream) {
@@ -738,28 +734,24 @@ struct MiniMaxH3DiT::Impl {
     if (num_video_rows > 0) {
       Arena::Scope emb_scope(arena);
       auto* vid_f32 = arena.alloc<float>(static_cast<std::size_t>(num_video_rows) * dit_cfg::kDim);
-      auto* vid_bf16 = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(num_video_rows) * dit_cfg::kDim);
       blas.gemm_f32_tn(num_video_rows, dit_cfg::kDim, dit_cfg::kVideoPatchDim, ws.d_video_latents.data<float>(),
                        w.video_patch_proj.weight, vid_f32, w.video_patch_proj.bias, stream);
-      cast_f32_to_bf16(vid_f32, vid_bf16, static_cast<int64_t>(num_video_rows) * dit_cfg::kDim, stream);
-      scatter_rows_bf16(vid_bf16, ws.d_img_pos.data<int32_t>(), d_h, num_video_rows, dit_cfg::kDim, stream);
+      cast_f32_to_bf16_scatter_rows(vid_f32, ws.d_img_pos.data<int32_t>(), d_h, num_video_rows, dit_cfg::kDim, stream);
     }
     if (num_audio_rows > 0) {
       Arena::Scope emb_scope(arena);
       auto* aud_f32 = arena.alloc<float>(static_cast<std::size_t>(num_audio_rows) * dit_cfg::kDim);
-      auto* aud_bf16 = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(num_audio_rows) * dit_cfg::kDim);
       blas.gemm_f32_tn(num_audio_rows, dit_cfg::kDim, dit_cfg::kAudioPatchDim, ws.d_audio_latents.data<float>(),
                        w.audio_patch_proj.weight, aud_f32, w.audio_patch_proj.bias, stream);
-      cast_f32_to_bf16(aud_f32, aud_bf16, static_cast<int64_t>(num_audio_rows) * dit_cfg::kDim, stream);
-      scatter_rows_bf16(aud_bf16, ws.d_audio_pos.data<int32_t>(), d_h, num_audio_rows, dit_cfg::kDim, stream);
+      cast_f32_to_bf16_scatter_rows(aud_f32, ws.d_audio_pos.data<int32_t>(), d_h, num_audio_rows, dit_cfg::kDim, stream);
     }
 
     const int32_t* d_combined_idx = ws.d_combined_indices.data<int32_t>();
     const int32_t* d_inverse_idx = ws.d_inverse_indices.data<int32_t>();
     const __nv_bfloat16* d_rope = ws.d_rope_table.data<__nv_bfloat16>();
-    uint32_t* d_spark_masks =
+    uint16_t* d_spark_masks =
         (use_spark && spark_cfg.reuse_mask && spark_mask_stride > 0 && ws.d_spark_masks)
-            ? ws.d_spark_masks.data<uint32_t>()
+            ? ws.d_spark_masks.data<uint16_t>()
             : nullptr;
 
     // Reusable per-block AdaLN chunk buffer [M_t * 3, 6 * 5376] BF16 (~3.1 MB, unused with precomputed cache) + scale.
@@ -833,7 +825,7 @@ struct MiniMaxH3DiT::Impl {
                                            seq_len, dit_cfg::kDim, stream);
             }
           } else {
-            uint32_t* layer_mask =
+            uint16_t* layer_mask =
                 d_spark_masks ? (d_spark_masks + static_cast<std::size_t>(layer) * spark_mask_stride) : nullptr;
             const bool need_spark_means =
                 use_spark && (compute_spark_mask || (layer_mask == nullptr) || !spark_cfg.reuse_mask);
@@ -890,7 +882,7 @@ struct MiniMaxH3DiT::Impl {
               float* attn_out_scale = blk.out_proj.is_fp8 ? act_scale : nullptr;
               if (use_spark) {
                 attend_spark_fp8_prepped_sm120(prepped, attn_out, spark_cfg, layer_mask, compute_spark_mask,
-                                               attn_out_scale, arena, stream);
+                                               attn_out_scale, arena, stream, &blas);
               } else {
                 attend_dense_fp8_prepped_sm120(prepped, attn_out, attn_out_scale, stream, skip_softmax_tau);
               }
@@ -1038,38 +1030,26 @@ struct MiniMaxH3DiT::Impl {
         final_adaln = final_adaln_buf;
       }
 
-      auto* final_h_f32 = arena.alloc<float>(static_cast<std::size_t>(seq_len) * dit_cfg::kDim);
-      {
-        Arena::Scope cast_scope(arena);
-        auto* final_h_bf16 = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(seq_len) * dit_cfg::kDim);
-        rmsnorm_adaln_modulate_bf16(d_h, w.final_norm_w, final_adaln, d_inverse_idx, /*chunk_offset=*/0,
-                                    /*num_chunks_per_group=*/2, final_h_bf16, seq_len, dit_cfg::kDim, dit_cfg::kNormEps,
-                                    stream);
-        cast_bf16_to_f32(final_h_bf16, final_h_f32, static_cast<int64_t>(seq_len) * dit_cfg::kDim, stream);
-      }
-
       if (num_video_rows > 0) {
         Arena::Scope vid_scope(arena);
         auto* vid_h = arena.alloc<float>(static_cast<std::size_t>(num_video_rows) * dit_cfg::kDim);
-        auto* vid_raw = arena.alloc<float>(static_cast<std::size_t>(num_video_rows) * dit_cfg::kVideoPatchDim);
-        gather_rows_masked_f32(final_h_f32, ws.d_img_pos.data<int32_t>(), /*mask=*/nullptr, vid_h, num_video_rows,
-                               dit_cfg::kDim, stream);
+        rmsnorm_adaln_gather_f32(d_h, w.final_norm_w, final_adaln, d_inverse_idx, ws.d_img_pos.data<int32_t>(),
+                                 vid_h, num_video_rows, dit_cfg::kDim, dit_cfg::kNormEps, stream);
         blas.gemm_f32_tn(num_video_rows, dit_cfg::kVideoPatchDim, dit_cfg::kDim, vid_h, w.final_video_out.weight,
-                         vid_raw, w.final_video_out.bias, stream);
-        gather_rows_masked_f32(vid_raw, ws.d_identity_vid_pos.data<int32_t>(), ws.d_update_mask.data<uint8_t>(),
-                               ws.d_video_vel.data<float>(), num_video_rows, dit_cfg::kVideoPatchDim, stream);
+                         ws.d_video_vel.data<float>(), w.final_video_out.bias, stream);
+        mask_rows_f32_inplace(ws.d_video_vel.data<float>(), ws.d_update_mask.data<uint8_t>(), num_video_rows,
+                              dit_cfg::kVideoPatchDim, stream);
       }
 
       if (num_audio_rows > 0) {
         Arena::Scope aud_scope(arena);
         auto* aud_h = arena.alloc<float>(static_cast<std::size_t>(num_audio_rows) * dit_cfg::kDim);
-        auto* aud_raw = arena.alloc<float>(static_cast<std::size_t>(num_audio_rows) * dit_cfg::kAudioPatchDim);
-        gather_rows_masked_f32(final_h_f32, ws.d_audio_pos.data<int32_t>(), /*mask=*/nullptr, aud_h, num_audio_rows,
-                               dit_cfg::kDim, stream);
+        rmsnorm_adaln_gather_f32(d_h, w.final_norm_w, final_adaln, d_inverse_idx, ws.d_audio_pos.data<int32_t>(),
+                                 aud_h, num_audio_rows, dit_cfg::kDim, dit_cfg::kNormEps, stream);
         blas.gemm_f32_tn(num_audio_rows, dit_cfg::kAudioPatchDim, dit_cfg::kDim, aud_h, w.final_audio_out.weight,
-                         aud_raw, w.final_audio_out.bias, stream);
-        gather_rows_masked_f32(aud_raw, ws.d_identity_aud_pos.data<int32_t>(), ws.d_audio_update_mask.data<uint8_t>(),
-                               ws.d_audio_vel.data<float>(), num_audio_rows, dit_cfg::kAudioPatchDim, stream);
+                         ws.d_audio_vel.data<float>(), w.final_audio_out.bias, stream);
+        mask_rows_f32_inplace(ws.d_audio_vel.data<float>(), ws.d_audio_update_mask.data<uint8_t>(), num_audio_rows,
+                              dit_cfg::kAudioPatchDim, stream);
       }
     }
   }
@@ -1108,8 +1088,6 @@ struct MiniMaxH3DiT::Impl {
     k.aud_pos_ptr = reinterpret_cast<std::uintptr_t>(ws.d_audio_pos.data());
     k.upd_mask_ptr = reinterpret_cast<std::uintptr_t>(ws.d_update_mask.data());
     k.aud_upd_mask_ptr = reinterpret_cast<std::uintptr_t>(ws.d_audio_update_mask.data());
-    k.id_vid_ptr = reinterpret_cast<std::uintptr_t>(ws.d_identity_vid_pos.data());
-    k.id_aud_ptr = reinterpret_cast<std::uintptr_t>(ws.d_identity_aud_pos.data());
     k.spark_mask_ptr =
         (use_spark && spark_cfg.reuse_mask) ? reinterpret_cast<std::uintptr_t>(ws.d_spark_masks.data()) : 0u;
     k.step_adaln_blocks_ptr =
@@ -1157,10 +1135,16 @@ struct MiniMaxH3DiT::Impl {
     } else {
       ws.d_t_freq.copy_from_host(step_ts.t_freq.data(), step_ts.t_freq.size() * sizeof(float), stream);
     }
-    ws.d_inverse_indices.copy_from_host(step_ts.inverse_indices.data(),
-                                        step_ts.inverse_indices.size() * sizeof(int32_t), stream);
-    ws.d_combined_indices.copy_from_host(step_ts.combined_indices.data(),
-                                         step_ts.combined_indices.size() * sizeof(int32_t), stream);
+    if (last_uploaded_inv_idx != step_ts.inverse_indices) {
+      ws.d_inverse_indices.copy_from_host(step_ts.inverse_indices.data(),
+                                          step_ts.inverse_indices.size() * sizeof(int32_t), stream);
+      last_uploaded_inv_idx = step_ts.inverse_indices;
+    }
+    if (last_uploaded_comb_idx != step_ts.combined_indices) {
+      ws.d_combined_indices.copy_from_host(step_ts.combined_indices.data(),
+                                           step_ts.combined_indices.size() * sizeof(int32_t), stream);
+      last_uploaded_comb_idx = step_ts.combined_indices;
+    }
 
     const SparkConfig eff_spark_cfg = [&]() {
       SparkConfig c = req.spark_cfg;
@@ -1232,19 +1216,28 @@ struct MiniMaxH3DiT::Impl {
     const int num_audio_rows = g.cond_audio_rows + g.audio_rows;
 
     // Size scratch Arena BEFORE any capture so base_addr() stays invariant across all steps.
-    const std::size_t spark_mask_u32 =
+    const std::size_t spark_mask_u16 =
         (req.attn_mode == AttnMode::Spark)
-            ? spark_mask_u32_count(g.seq_len, dit_cfg::kNumHeads, req.spark_cfg.block_size)
+            ? spark_mask_u16_count(g.seq_len, dit_cfg::kNumHeads, req.spark_cfg.topk_ratio, req.spark_cfg.block_size)
             : 0;
-    const std::size_t single_mask_bytes = spark_mask_u32 * sizeof(uint32_t);
+    const std::size_t single_mask_bytes = spark_mask_u16 * sizeof(uint16_t);
+    const std::size_t num_k_blocks =
+        static_cast<std::size_t>((g.seq_len + std::max(1, req.spark_cfg.block_size) - 1) /
+                                 std::max(1, req.spark_cfg.block_size));
+    const std::size_t spark_scores_bytes =
+        (req.attn_mode == AttnMode::Spark)
+            ? (static_cast<std::size_t>(dit_cfg::kNumHeads) * num_k_blocks * num_k_blocks * sizeof(float))
+            : 0;
     const std::size_t min_arena_bytes = align_up(
-        std::max<std::size_t>(512ULL << 20, static_cast<std::size_t>(g.seq_len) * 106000ULL + single_mask_bytes +
-                                                (128ULL << 20)),
+        std::max<std::size_t>(512ULL << 20, static_cast<std::size_t>(g.seq_len) * 92000ULL +
+                                                std::max(single_mask_bytes, spark_scores_bytes) + (128ULL << 20)),
         1ULL << 20);
     if (arena.capacity() < min_arena_bytes) {
       arena.reserve(min_arena_bytes);
     }
     arena.reset();
+    last_uploaded_inv_idx.clear();
+    last_uploaded_comb_idx.clear();
 
     // Allocate persistent workspace buffers (monotonic growth keeps addresses stable across warm renders).
     ws.d_h.alloc(static_cast<std::size_t>(g.seq_len) * dit_cfg::kDim * sizeof(__nv_bfloat16));
@@ -1270,20 +1263,20 @@ struct MiniMaxH3DiT::Impl {
                                   sizeof(__nv_bfloat16));
     }
 
-    // Optional per-layer Spark routing mask cache (only if reuse_mask == true AND enough free VRAM).
+    // Optional per-layer compact uint16_t Spark routing mask cache (~1.48 GiB for 50L @ 10s 768p, 9.8x smaller!).
     std::size_t spark_mask_stride = 0;
-    if (req.attn_mode == AttnMode::Spark && req.spark_cfg.reuse_mask && spark_mask_u32 > 0) {
+    if (req.attn_mode == AttnMode::Spark && req.spark_cfg.reuse_mask && spark_mask_u16 > 0) {
       const std::size_t all_masks_bytes =
-          static_cast<std::size_t>(dit_cfg::kNumLayers) * spark_mask_u32 * sizeof(uint32_t);
+          static_cast<std::size_t>(dit_cfg::kNumLayers) * spark_mask_u16 * sizeof(uint16_t);
       if (ws.d_spark_masks.bytes() >= all_masks_bytes) {
-        spark_mask_stride = spark_mask_u32;
+        spark_mask_stride = spark_mask_u16;
       } else {
         std::size_t free_vram = 0;
         std::size_t total_vram = 0;
         H3CUDA_CUDA_CHECK(cudaMemGetInfo(&free_vram, &total_vram));
         if (free_vram >= all_masks_bytes + (2ULL << 30)) {
           ws.d_spark_masks.alloc(all_masks_bytes);
-          spark_mask_stride = spark_mask_u32;
+          spark_mask_stride = spark_mask_u16;
         } else {
           std::fprintf(stderr,
                        "[dit] Spark reuse_mask requires %.2f GiB (only %.2f GiB free); using fresh per-step routing\n",
@@ -1327,17 +1320,13 @@ struct MiniMaxH3DiT::Impl {
       }
     }
 
-    // Upload static per-render arrays and initial latents.
+    // Upload static per-render arrays and initial latents asynchronously (packed stays live across sample()).
     ws.d_rope_table.copy_from_host(packed.rope_table.data(), packed.rope_table.size() * sizeof(__nv_bfloat16), stream);
     if (num_video_rows > 0) {
       ws.d_img_pos.copy_from_host(packed.img_pos.data(), packed.img_pos.size() * sizeof(int32_t), stream);
       ws.d_update_mask.copy_from_host(packed.update_mask.data(), packed.update_mask.size() * sizeof(uint8_t), stream);
       ws.d_video_latents.copy_from_host(packed.init_video_latents.data(),
                                         packed.init_video_latents.size() * sizeof(float), stream);
-      std::vector<int32_t> id_vid(static_cast<std::size_t>(num_video_rows));
-      for (int i = 0; i < num_video_rows; ++i) id_vid[static_cast<std::size_t>(i)] = i;
-      ws.d_identity_vid_pos.copy_from_host(id_vid.data(), id_vid.size() * sizeof(int32_t), stream);
-      H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
     }
     if (num_audio_rows > 0) {
       ws.d_audio_pos.copy_from_host(packed.audio_pos.data(), packed.audio_pos.size() * sizeof(int32_t), stream);
@@ -1345,15 +1334,10 @@ struct MiniMaxH3DiT::Impl {
                                             packed.audio_update_mask.size() * sizeof(uint8_t), stream);
       ws.d_audio_latents.copy_from_host(packed.init_audio_latents.data(),
                                         packed.init_audio_latents.size() * sizeof(float), stream);
-      std::vector<int32_t> id_aud(static_cast<std::size_t>(num_audio_rows));
-      for (int i = 0; i < num_audio_rows; ++i) id_aud[static_cast<std::size_t>(i)] = i;
-      ws.d_identity_aud_pos.copy_from_host(id_aud.data(), id_aud.size() * sizeof(int32_t), stream);
-      H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
     }
 
     // Run condition_proj + 2-layer token_refiner ONCE per render before the denoising loop!
     run_token_refiner(req, blas, arena, stream);
-    H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
 
     // Pre-autotune the 4 unique DiT FP8 GEMM shapes outside CUDA Graph capture so cuBLASLt benchmarks
     // all 16 heuristics and caches the fastest tactic before Step 0 captures a CUDA Graph.

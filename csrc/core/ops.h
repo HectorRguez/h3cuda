@@ -100,6 +100,19 @@ void cast_f32_to_bf16(const float* x, __nv_bfloat16* out, int64_t numel, cudaStr
 void scatter_rows_bf16(const __nv_bfloat16* src, const int32_t* pos, __nv_bfloat16* dst, int num_rows, int D,
                        cudaStream_t stream);
 
+// Fused FP32 -> BF16 cast + row scatter: dst[pos[i], :] = bf16(src[i, :]).
+void cast_f32_to_bf16_scatter_rows(const float* src, const int32_t* pos, __nv_bfloat16* dst, int num_rows, int D,
+                                   cudaStream_t stream);
+
+// Fused final-layer RMSNorm + AdaLN modulate (2 chunks/group, bit-exact BF16 rounding) + gather active rows -> FP32.
+// Operates exclusively on rows indexed by pos[0..num_rows-1], eliminating full-sequence intermediate buffers.
+void rmsnorm_adaln_gather_f32(const __nv_bfloat16* x, const __nv_bfloat16* norm_w, const __nv_bfloat16* adaln_chunks,
+                              const int32_t* inverse_indices, const int32_t* pos, float* out_f32, int num_rows, int D,
+                              float eps, cudaStream_t stream);
+
+// In-place row mask: zeros rows of `buf` [num_rows, D] where mask[row] == 0.
+void mask_rows_f32_inplace(float* buf, const uint8_t* mask, int num_rows, int D, cudaStream_t stream);
+
 // Gather rows with optional float/uint8 mask: dst[i, :] = src[pos[i], :] * (mask ? mask[i] : 1.0f) (FP32).
 void gather_rows_masked_f32(const float* src, const int32_t* pos, const uint8_t* mask, float* dst, int num_rows, int D,
                             cudaStream_t stream);

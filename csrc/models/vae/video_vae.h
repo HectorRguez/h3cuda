@@ -41,6 +41,12 @@ class VideoVAE {
   void decode_video(const std::vector<float>& patch_latents, int latent_t, int H, int W, int target_frames,
                     BlasEngine& blas, Arena& arena, cudaStream_t stream, const FrameChunkCallback& on_frames);
 
+  // Zero-copy GPU-resident path: decodes directly from device `d_patch_latents` [latent_t * (H/32) * (W/32), 96] FP32
+  // (e.g., SampleResult::d_video_latents) with zero D2H->CPU->H2D latent round-trip, aliasing all transient workspace
+  // buffers inside `arena`.
+  void decode_video_device(const float* d_patch_latents, int latent_t, int H, int W, int target_frames,
+                           BlasEngine& blas, Arena& arena, cudaStream_t stream, const FrameChunkCallback& on_frames);
+
   void free_vram() noexcept;
 
  private:

@@ -43,6 +43,7 @@ struct RenderRequest {
   int attn_cache_skips = 1;         // Default 1 = VRAM FP8 interior-layer attention cache (Step 4 -> 6)
   SparkConfig spark_cfg{};
   bool use_cuda_graph = true;
+  bool copy_video_latents_to_host = true;  // Set false to keep target video latents GPU-resident into VideoVAE
 
   // Pre-encoded conditioning (filled by server before calling sampler):
   std::vector<__nv_bfloat16> text_hidden;  // [text_len, 5120]
@@ -73,8 +74,9 @@ struct RenderRequest {
 };
 
 struct SampleResult {
-  std::vector<float> video_latents;  // [latent_t * (H/32) * (W/32), 96] FP32
+  std::vector<float> video_latents;  // [latent_t * (H/32) * (W/32), 96] FP32 (populated if copy_video_latents_to_host)
   std::vector<float> audio_latents;  // [2 * audio_t, 32] FP32
+  const float* d_video_latents = nullptr;  // Non-owning GPU pointer to target video latents (valid until next sample())
   int latent_t = 0;
   int audio_t = 0;
   double dit_ms = 0.0;
