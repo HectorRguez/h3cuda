@@ -103,7 +103,7 @@ Serving MiniMax-H3 through `vLLM-Omni` wraps every stage in PyTorch and Python o
 
 ### 2. Fit the Entire Dual-Model Stack Inside 96 GB
 
-Holding the 32B text encoder, VAEs, and both 33B video models (T2V/I2V and Ref2VA/Lip-Sync) in standard FP8 takes `109 GB`, overflowing a `96 GB` RTX PRO 6000.
+Holding the 32B text encoder, VAEs, and both 33B video models (T2V/I2V and Ref2VA/Lip-Sync) in naive FP8 takes `109 GB`, overflowing a `96 GB` RTX PRO 6000.
 
 `h3cuda` solves this directly from the **official unmodified HuggingFace MiniMax-H3 weights + official Turbo LoRAs**—folding LoRAs in FP32 and keeping the DiTs/Qwen3-VL in native FP8 and the 36-layer Video VAE in BF16 (rather than relying on third-party INT8 or 4-bit community checkpoints):
 
@@ -112,9 +112,9 @@ Holding the 32B text encoder, VAEs, and both 33B video models (T2V/I2V and Ref2V
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/memory-layout-dark.svg?v=9" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/memory-layout-light.svg?v=9" />
-    <img alt="GPU memory layout comparing official vLLM-Omni, tela default INT8, standard FP8 without AdaLN precomputation, and h3cuda fitting both official FP8 models plus Qwen3-VL, BF16 VAEs, and live workspace in 77.5 GB peak VRAM." src="assets/memory-layout-light.svg?v=9" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/memory-layout-dark.svg?v=10" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/memory-layout-light.svg?v=10" />
+    <img alt="GPU memory layout comparing official vLLM-Omni, tela default INT8, naive FP8 without AdaLN precomputation, and h3cuda fitting both official FP8 models plus Qwen3-VL, BF16 VAEs, and live workspace in 77.5 GB peak VRAM." src="assets/memory-layout-light.svg?v=10" width="100%" />
   </picture>
 </p>
 
@@ -126,14 +126,14 @@ In an 8-step diffusion model, not every step needs the same amount of work:
 
 - **Steps 0 and 1 stay 100% dense:** Full attention across every token locks down global composition, small text, and motion paths before any shortcut turns on.
 - **Step 2 builds one sparse routing map:** From Step 2 onward, only the top 20% most relevant token blocks attend to each other. That block map is computed once and reused from GPU memory across Steps 4, 6, and 7.
-- **Steps 3 and 5 are skipped (never two in a row):** Instead of running the 33B model again, `h3cuda` extrapolates the next velocity state directly from previous steps, keeping every evaluated step (Steps 4, 6, and 7) a **full 50-layer live pass**.
+- **Steps 3 and 5 reuse the previous step's velocity (never two skips in a row):** Instead of running the 33B model again on Steps 3 and 5, `h3cuda` integrates forward along Step 2's and Step 4's rectified-flow velocity (`0 ms` DiT, equivalent to merging those Euler intervals), while keeping every evaluated step—including both high-leverage final steps (Steps 6 and 7)—a **full 50-layer live pass**.
 - **The 36-layer Video VAE stays intact:** We never prune or aggressively quantize the video decoder, which keeps subtle skin pores, eyelashes, and thin typography crisp instead of waxy.
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/schedule-timeline-dark.svg?v=5" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/schedule-timeline-light.svg?v=5" />
-    <img alt="Simplified 8-step denoising timeline showing dense warmup on steps 0-1, reusable 20% sparse block map computed once on step 2, skipped steps 3 and 5, and full live passes on steps 4, 6, and 7." src="assets/schedule-timeline-light.svg?v=5" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/schedule-timeline-dark.svg?v=6" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/schedule-timeline-light.svg?v=6" />
+    <img alt="Simplified 8-step denoising timeline showing dense warmup on steps 0-1, reusable 20% sparse block map computed once on step 2, velocity-reuse skips on steps 3 and 5, and full live passes on steps 4, 6, and 7." src="assets/schedule-timeline-light.svg?v=6" width="100%" />
   </picture>
 </p>
 
@@ -146,7 +146,7 @@ Want the uncached 8-of-8 pass instead? Pass `--step-skips 0`.
 
 - **Native Blackwell FP8 (`sm_120a`) kernels:** Custom 3-stage 2D TMA (`CUtensorMap` + `mbarrier`) FP8 FlashAttention for both dense and 20% Spark block-sparse passes (zero-atomic radix top-k, compact `uint16_t` mask reuse), fused TMA FP8 DualSwiGLU, fused FP8 GEMM + AdaLN residual epilogue, and L2-hot split QKV with dead-slab aliasing.
 - **Fast boot, conditioning &amp; decoding:** Multi-threaded `O_DIRECT`/cached `pread` pinned-DMA single-slab weight loading, disk-persisted `cuBLASLt` autotune cache, Tensor Core BF16 Qwen3-VL ViT + 50-layer vision-prefix KV cache (`6.5×` faster re-prompting on the same reference image) + host-streamed `embed_tokens`, batched `D=64` TMA BF16-residual Video VAE (`6.6 s` for 10 s 768p) with GPU BT.601 YUV420p output and overlapped Audio VAE decode, and byte-exact CUDA Graph determinism (`PSNR = ∞`, `SSIM = 1.0000` across repeated runs).
-- **Validation fidelity:** Across all five `1344×768` 24 fps README scenes, the default 6/8 Taylor schedule measures **`28.9–37.1 dB PSNR` / `0.872–0.985 SSIM`** against the uncached `8/8` pass (`78.0 s` T2V / `81.6 s` lip-sync).
+- **Validation fidelity:** Across all five `1344×768` 24 fps README scenes, the default 6/8 velocity-reuse schedule measures **`28.9–37.1 dB PSNR` / `0.872–0.985 SSIM`** against the uncached `8/8` pass (`78.0 s` T2V / `81.6 s` lip-sync).
 
 </details>
 
