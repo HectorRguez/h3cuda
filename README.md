@@ -91,7 +91,7 @@ Serving MiniMax-H3 through `vLLM-Omni` wraps every stage in PyTorch and Python o
   </picture>
 </p>
 
-### 2. Fit Both 33B Video Models Inside 96 GB
+### 2. Fit as much as possible on the 96 GB
 
 Holding the 32B text encoder, VAEs, and both 33B video models (T2V/I2V and Lip-Sync) in standard FP8 takes `109 GB`, overflowing a `96 GB` RTX PRO 6000.
 
