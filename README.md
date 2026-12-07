@@ -110,9 +110,9 @@ Inside every one of its 50 transformer blocks sits a huge conditioning matrix (`
 With this standard approximation, we fit **Qwen3-VL (`32 GB`) + T2V/I2V (`21.2 GB`) + Lip-Sync (`21.2 GB`) + full BF16 VAEs (`12 GB`) = `86.4 GB`** simultaneously on one card with `9.6 GB` free. This means zero PCIe weight streaming, instant task switching, `~19 s` cold boot, and only `4 GB` of host RAM.
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/memory-layout-dark.svg?v=7" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/memory-layout-light.svg?v=7" />
-    <img alt="GPU memory layout comparing official vLLM-Omni, standard FP8, tela default INT8, and h3cuda with precomputed lookup tables fitting both official FP8 models inside 96 GB VRAM." src="assets/memory-layout-light.svg?v=7" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/memory-layout-dark.svg?v=8" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/memory-layout-light.svg?v=8" />
+    <img alt="GPU memory layout comparing official vLLM-Omni, standard FP8, tela default INT8, and h3cuda with precomputed lookup tables fitting both official FP8 models inside 96 GB VRAM." src="assets/memory-layout-light.svg?v=8" width="100%" />
   </picture>
 </p>
 
