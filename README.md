@@ -44,7 +44,7 @@ Hosted `fal.ai` H3 Turbo and `h3cuda` keep the orbital diagram geometry and `"v 
 
 ![3-way comparison of studio pop-filter wire mesh lip-sync across fal.ai H3 Turbo, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/popfilter_5s_3way_preview.webp?v=4)
 
-Hosted `fal.ai` H3 Turbo and `h3cuda` both preserve the exact studio framing of the input reference and keep a clean single steel pop-filter ring with natural lip sync behind the woven mesh. `tela` zooms in tightly and hallucinates a second inner pop-filter hoop across her face, though her eyes and lips remain clean.
+Hosted `fal.ai` H3 Turbo and `h3cuda` both keep a clean single steel pop-filter ring with natural lip sync behind the woven mesh. `h3cuda` matches the input reference framing nearly 1:1 (headroom, acoustic booth, and microphone), `fal.ai` zooms in moderately to a tighter portrait crop, and `tela` zooms in aggressively and hallucinates a second inner pop-filter hoop across her face, though her eyes and lips remain clean.
 
 ### Reference Lip-Sync: Master Horologist
 
