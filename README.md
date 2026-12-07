@@ -6,9 +6,9 @@ Serving MiniMax-H3 with the official `vLLM-Omni` stack requires an expensive B20
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=21" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=21" />
-    <img alt="10-second 768p MiniMax-H3 generation time comparing L40S tela, RTX PRO 6000 tela, B200 vLLM-Omni, and h3cuda on RTX PRO 6000." src="assets/gpu-benchmarks-light.svg?v=21" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=22" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=22" />
+    <img alt="10-second 768p MiniMax-H3 generation time comparing L40S tela, RTX PRO 6000 tela, B200 vLLM-Omni, and h3cuda on RTX PRO 6000." src="assets/gpu-benchmarks-light.svg?v=22" width="100%" />
   </picture>
 </p>
 
