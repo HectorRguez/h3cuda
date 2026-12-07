@@ -1,6 +1,6 @@
 # h3cuda
 
-**The cheapest way to self-host 8-step MiniMax-H3 at near-full parity with `fal.ai` H3 Turbo: a standalone, MIT-licensed C++/CUDA engine built for a single NVIDIA RTX PRO 6000 Blackwell GPU.**
+**The cheapest way to self-host 8-step MiniMax-H3 at near-full parity with H3 Turbo: a standalone, MIT-licensed C++/CUDA engine built for a single NVIDIA RTX PRO 6000 Blackwell GPU.**
 
 Serving MiniMax-H3 with `vLLM-Omni` requires an expensive B200 GPU and over two minutes to boot, while consumer INT8 engines like `tela` use custom quantizations, trade away fine detail and lose reference framing on audio-driven portraits. Additionally, since `tela` is optimized for low memory usage, it does not reach the maximum throughput for a given GPU.
 
