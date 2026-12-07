@@ -14,13 +14,13 @@ Serving MiniMax-H3 with `vLLM-Omni` requires an expensive B200 GPU and over two 
 
 ## Cost Comparison
 
-| Setup (`1344×768`, 10 s lip-sync clip, default) | 10 s Time | $/sec of video | $/10 s clip |
-|---|---:|---:|---:|
-| **RTX PRO 6000 · `h3cuda`** | 67.4 s | **$0.0066** | **$0.066** |
-| RTX PRO 6000 · `tela` | 96.1 s | $0.0097 | $0.097 |
-| L40S · `tela` | 174.8 s | $0.0108 | $0.108 |
-| B200 · `vLLM-Omni` | 68.8 s | $0.0160 | $0.160 |
-| Hosted MiniMax H3 Turbo (`fal.ai`) | — | $0.0400 | $0.400 |
+| Setup (`1344×768`, 10 s lip-sync clip, default) | 10 s Time | ¢/sec of video |
+|---|---:|---:|
+| **RTX PRO 6000 · `h3cuda`** | 67.4 s | **0.66¢** |
+| RTX PRO 6000 · `tela` | 96.1 s | 0.97¢ |
+| L40S · `tela` | 174.8 s | 1.08¢ |
+| B200 · `vLLM-Omni` | 68.8 s | 1.60¢ |
+| Hosted MiniMax H3 Turbo (`fal.ai`) | — | 4.00¢ |
 
 <sub>Measured out of the box with default settings and the full 36-layer Video VAE (latest <code>tela v0.5.1</code>), priced at on-demand Modal rates ($3.52/hr RTX PRO 6000 for <code>h3cuda</code>, $3.64/hr RTX PRO 6000 for <code>tela</code>, $2.23/hr L40S, $8.38/hr B200) vs the cheapest published 768p hosted API baseline (H3 Turbo on <code>fal.ai</code>).</sub>
 
