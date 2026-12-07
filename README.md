@@ -34,6 +34,12 @@ All three render this baseline scene cleanly at matched scale: `h3cuda` tracks h
 
 Hosted `fal.ai` H3 Turbo and `h3cuda` keep the orbital diagram geometry and `"v = 6.84 km/s · e = 0.965"` readable through the final frame (`fal.ai` keeps `"VEHICLE"` slightly cleaner than `h3cuda`). `tela` shoots a thin cyan streak upward from the spacecraft and the trailing `"0.965"` drifts in the final second where the streak crosses it.
 
+### Reference-to-Video: Watchmaker Bench (No Lip-Sync)
+
+![3-way comparison of dynamic Ref2VA without driving audio across fal.ai H3 Turbo, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/watchmaker_ref2va_5s_3way_preview.webp?v=1)
+
+With only a single reference image and no driving audio (`mode="ref2va"`, `audio="generate"`), both `fal.ai` H3 Turbo and `h3cuda` place the watchmaker into a smooth push-in dolly shot while preserving his identity, brass spectacles, tweed vest, and bright antique workshop shelves from `<Picture 1>` (with `fal.ai` pushing closer onto the pocket watch gears). `tela` drops the workshop background into dark brown tones, softens facial identity, and produces a smeared orange reflection blob across the workbench.
+
 ### Reference-to-video with audio
 
 ![3-way comparison of studio pop-filter wire mesh lip-sync across fal.ai H3 Turbo, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/popfilter_5s_3way_preview.webp?v=4)
@@ -195,4 +201,4 @@ cd ComfyUI/custom_nodes
 git clone https://github.com/HectorRguez/h3cuda.git
 ```
 
-This adds three nodes under **MiniMax-H3 Blackwell** (**T2V**, **I2V / FL2VA**, and **Ref2VA Lip-Sync**). Point each node's `server_url` (default `http://127.0.0.1:8765`) at your running `h3cuda` server.
+This adds three nodes under **MiniMax-H3 Blackwell** (**T2V**, **I2V / FL2VA**, and **Ref2VA / Lip-Sync**). Point each node's `server_url` (default `http://127.0.0.1:8765`) at your running `h3cuda` server.
