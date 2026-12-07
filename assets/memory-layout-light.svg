@@ -1,99 +1,101 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 336" width="896" height="336" role="img" aria-label="Comparison of GPU memory usage across official vLLM-Omni on B200, standard FP8, tela default INT8 (21 GB single model plus 2.5 GB ring/VAE in VRAM with 25.6 GB text encoder in host RAM), and h3cuda fitting both official FP8 models plus Qwen3-VL and BF16 VAEs in 86.4 GB VRAM.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 296" width="896" height="296" role="img" aria-label="Comparison of GPU memory usage across official vLLM-Omni on B200, standard FP8, tela default INT8 (21 GB single model plus 2.5 GB ring/VAE in VRAM with 25.6 GB text encoder in host RAM), and h3cuda fitting both official FP8 models plus Qwen3-VL and BF16 VAEs in 86.4 GB VRAM.">
   <title>Memory layout: how h3cuda fits both 33B MiniMax-H3 models inside 96 GB VRAM compared to vLLM-Omni and tela</title>
   <style>text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; }</style>
-  <text x="0" y="20" font-size="14.5" font-weight="700" fill="#1f2328">How Both 33B Video Models Fit Inside a Single 96 GB GPU</text>
-  <text x="0" y="38" font-size="11.5" fill="#6e7781">Precomputing the fixed 8-step lookup table shrinks each official FP8 model from 34 GB to 21.2 GB with zero approximation.</text>
-  <line x1="246.0" y1="60" x2="246.0" y2="304" stroke="#eaeef2" stroke-width="1" />
-  <text x="246.0" y="322" font-size="11" fill="#6e7781" text-anchor="middle">0 GB</text>
-  <line x1="398.0" y1="60" x2="398.0" y2="304" stroke="#eaeef2" stroke-width="1" />
-  <text x="398.0" y="322" font-size="11" fill="#6e7781" text-anchor="middle">32 GB</text>
-  <line x1="550.0" y1="60" x2="550.0" y2="304" stroke="#eaeef2" stroke-width="1" />
-  <text x="550.0" y="322" font-size="11" fill="#6e7781" text-anchor="middle">64 GB</text>
-  <line x1="702.0" y1="60" x2="702.0" y2="304" stroke="#cf222e" stroke-width="1.5" stroke-dasharray="5,4" />
-  <rect x="640.0" y="48" width="124" height="20" rx="4" fill="#ffebe9" stroke="#cf222e" stroke-width="1" />
-  <text x="702.0" y="62" font-size="10.5" font-weight="700" fill="#cf222e" text-anchor="middle">96 GB RTX PRO 6000</text>
-  <text x="702.0" y="322" font-size="11" font-weight="600" fill="#cf222e" text-anchor="middle">96 GB</text>
-  <rect x="0" y="81.0" width="28" height="28" rx="7" fill="#ffffff" stroke="#d0d7de" stroke-width="1.1" />
-  <polygon points="5.2,90.2 12.1,90.2 12.1,103.6" fill="#fdb515" />
-  <polygon points="15.8,89.6 22.8,86.0 18.0,103.6 12.1,103.6" fill="#30a2ff" />
-  <text x="38" y="93" font-size="13" font-weight="700" fill="#57606a">Official vLLM-Omni</text>
-  <text x="38" y="109" font-size="10.5" fill="#6e7781">PyTorch · Needs B200</text>
-  <rect x="246.0" y="80" width="625.0" height="32" rx="6" fill="#0969da" />
-  <text x="558.5" y="100" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">PyTorch + BF16/FP8 Weights + Buffers (~150 GB)</text>
-  <text x="38" y="149" font-size="13" font-weight="700" fill="#57606a">Standard FP8</text>
-  <text x="38" y="165" font-size="10.5" fill="#6e7781">Without lookup table</text>
-  <rect x="246.0" y="136" width="150.0" height="32" rx="6" fill="#2c66b8" />
-  <text x="321.0" y="156" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">Text 32</text>
-  <rect x="398.0" y="136" width="159.5" height="32" rx="6" fill="#d16322" />
-  <text x="477.8" y="156" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">T2V/I2V 34</text>
-  <rect x="559.5" y="136" width="159.5" height="32" rx="6" fill="#7a49d1" />
-  <text x="639.2" y="156" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">Lip-Sync 34</text>
-  <rect x="721.0" y="136" width="40.8" height="32" rx="6" fill="#0d7d74" />
-  <text x="741.4" y="156" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">VAE</text>
-  <text x="771.8" y="149" font-size="11.5" font-weight="700" fill="#cf222e">109 GB</text>
-  <text x="771.8" y="164" font-size="10" fill="#cf222e">Overflows 96 GB</text>
-  <rect x="0" y="193.0" width="28" height="28" rx="7" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1.1" />
-  <rect x="10.0" y="199.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="14.0" y="199.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="18.0" y="199.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="20.0" y="199.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="6.0" y="201.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="10.0" y="201.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="14.0" y="201.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="16.0" y="201.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="18.0" y="201.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="20.0" y="201.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="10.0" y="203.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="14.0" y="203.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="18.0" y="203.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="20.0" y="203.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="6.0" y="205.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="10.0" y="205.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="14.0" y="205.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="16.0" y="205.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="18.0" y="205.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="20.0" y="205.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="10.0" y="207.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="14.0" y="207.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="18.0" y="207.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="20.0" y="207.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="6.0" y="209.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="10.0" y="209.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="14.0" y="209.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="16.0" y="209.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="18.0" y="209.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="20.0" y="209.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="10.0" y="211.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="14.0" y="211.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="18.0" y="211.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="20.0" y="211.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="6.0" y="213.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="10.0" y="213.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="14.0" y="213.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="16.0" y="213.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="18.0" y="213.0" width="2.0" height="2.0" fill="#1f2328" />
-  <rect x="20.0" y="213.0" width="2.0" height="2.0" fill="#1f2328" />
-  <text x="38" y="205" font-size="13" font-weight="700" fill="#57606a">tela (Default INT8)</text>
-  <text x="38" y="221" font-size="10.5" fill="#6e7781">1 model in VRAM · Host-RAM text</text>
-  <defs><clipPath id="clip-mem-light-tela"><rect x="246.0" y="192" width="111.6" height="32" rx="6" /></clipPath></defs>
+  <line x1="246.0" y1="24" x2="246.0" y2="268" stroke="#eaeef2" stroke-width="1" />
+  <text x="246.0" y="286" font-size="11" fill="#6e7781" text-anchor="middle">0 GB</text>
+  <line x1="398.0" y1="24" x2="398.0" y2="268" stroke="#eaeef2" stroke-width="1" />
+  <text x="398.0" y="286" font-size="11" fill="#6e7781" text-anchor="middle">32 GB</text>
+  <line x1="550.0" y1="24" x2="550.0" y2="268" stroke="#eaeef2" stroke-width="1" />
+  <text x="550.0" y="286" font-size="11" fill="#6e7781" text-anchor="middle">64 GB</text>
+  <line x1="702.0" y1="24" x2="702.0" y2="268" stroke="#cf222e" stroke-width="1.5" stroke-dasharray="5,4" />
+  <rect x="640.0" y="2" width="124" height="20" rx="4" fill="#ffebe9" stroke="#cf222e" stroke-width="1" />
+  <text x="702.0" y="16" font-size="10.5" font-weight="700" fill="#cf222e" text-anchor="middle">96 GB RTX PRO 6000</text>
+  <text x="702.0" y="286" font-size="11" font-weight="600" fill="#cf222e" text-anchor="middle">96 GB</text>
+  <rect x="0" y="35.0" width="28" height="28" rx="7" fill="#ffffff" stroke="#d0d7de" stroke-width="1.1" />
+  <polygon points="5.2,44.2 12.1,44.2 12.1,57.6" fill="#fdb515" />
+  <polygon points="15.8,43.6 22.8,40.0 18.0,57.6 12.1,57.6" fill="#30a2ff" />
+  <text x="38" y="47" font-size="13" font-weight="700" fill="#57606a">Official vLLM-Omni</text>
+  <text x="38" y="63" font-size="10.5" fill="#6e7781">PyTorch · Needs B200</text>
+  <rect x="246.0" y="34" width="625.0" height="32" rx="6" fill="#0969da" />
+  <text x="558.5" y="54" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">PyTorch + BF16/FP8 Weights + Buffers (~150 GB)</text>
+  <rect x="0" y="96.0" width="28" height="28" rx="7" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1.1" />
+  <rect x="10.0" y="102.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="14.0" y="102.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="18.0" y="102.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="20.0" y="102.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="6.0" y="104.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="10.0" y="104.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="14.0" y="104.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="16.0" y="104.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="18.0" y="104.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="20.0" y="104.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="10.0" y="106.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="14.0" y="106.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="18.0" y="106.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="20.0" y="106.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="6.0" y="108.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="10.0" y="108.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="14.0" y="108.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="16.0" y="108.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="18.0" y="108.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="20.0" y="108.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="10.0" y="110.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="14.0" y="110.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="18.0" y="110.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="20.0" y="110.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="6.0" y="112.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="10.0" y="112.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="14.0" y="112.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="16.0" y="112.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="18.0" y="112.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="20.0" y="112.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="10.0" y="114.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="14.0" y="114.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="18.0" y="114.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="20.0" y="114.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="6.0" y="116.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="10.0" y="116.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="14.0" y="116.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="16.0" y="116.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="18.0" y="116.0" width="2.0" height="2.0" fill="#1f2328" />
+  <rect x="20.0" y="116.0" width="2.0" height="2.0" fill="#1f2328" />
+  <text x="38" y="107" font-size="13" font-weight="700" fill="#57606a">tela (Default INT8)</text>
+  <text x="38" y="123" font-size="10.5" fill="#6e7781">1 model · Reloads to switch</text>
+  <defs><clipPath id="clip-mem-light-tela"><rect x="246.0" y="86" width="111.6" height="22" rx="5" /></clipPath></defs>
   <g clip-path="url(#clip-mem-light-tela)">
-    <rect x="246.0" y="192" width="99.8" height="32" fill="#d16322" />
-    <text x="295.9" y="212" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">1 Model · 21 GB</text>
-    <rect x="345.8" y="192" width="11.9" height="32" fill="#0d7d74" />
-    <line x1="345.8" y1="192" x2="345.8" y2="224" stroke="#ffffff" stroke-width="1.5" />
+    <rect x="246.0" y="86" width="100.2" height="22" fill="#d16322" />
+    <text x="295.9" y="100.8" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle">1 DiT · 21 GB</text>
+    <rect x="345.8" y="86" width="12.4" height="22" fill="#0d7d74" />
+    <line x1="345.8" y1="86" x2="345.8" y2="108" stroke="#ffffff" stroke-width="1.5" />
   </g>
-  <text x="367.6" y="205" font-size="11.5" font-weight="700" fill="#d16322">23.5 GB VRAM</text>
-  <text x="367.6" y="220" font-size="10.5" fill="#6e7781">21 GB T2V or Lip-Sync + 2.5 GB ring/VAE · 25.6 GB text in RAM</text>
-  <text x="38" y="261" font-size="13" font-weight="700" fill="#1f2328">RTX PRO 6000 · h3cuda</text>
-  <text x="38" y="277" font-size="10.5" fill="#6e7781">Exact lookup table · Official FP8</text>
-  <rect x="246.0" y="248" width="150.0" height="32" rx="6" fill="#2c66b8" />
-  <text x="321.0" y="268" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">Text 32 GB</text>
-  <rect x="398.0" y="248" width="98.7" height="32" rx="6" fill="#239a3b" />
-  <text x="447.4" y="268" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">T2V/I2V 21.2</text>
-  <rect x="498.7" y="248" width="98.7" height="32" rx="6" fill="#239a3b" />
-  <text x="548.0" y="268" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">Lip-Sync 21.2</text>
-  <rect x="599.4" y="248" width="55.0" height="32" rx="6" fill="#0d7d74" />
-  <text x="626.9" y="268" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">VAE 12</text>
-  <text x="712.0" y="261" font-size="11.5" font-weight="700" fill="#1f2328">86.4 GB used</text>
-  <text x="712.0" y="276" font-size="10.5" fill="#6e7781">Both models · &lt;1 ms swap</text>
+  <text x="367.6" y="100.8" font-size="11" font-weight="700" fill="#d16322">23.5 GB VRAM</text>
+  <text x="453.6" y="100.8" font-size="10.5" fill="#6e7781">(DiT + VAE)</text>
+  <rect x="246.0" y="113" width="121.6" height="22" rx="5" fill="#ddf4ff" stroke="#2c66b8" stroke-width="1.3" stroke-dasharray="4,2.5" />
+  <text x="306.8" y="127.8" font-size="10" font-weight="700" fill="#0969da" text-anchor="middle">Text · 25.6 GB</text>
+  <text x="377.6" y="127.8" font-size="11" font-weight="600" fill="#57606a">25.6 GB Host RAM</text>
+  <text x="481.6" y="127.8" font-size="10.5" fill="#6e7781">(PCIe)</text>
+  <text x="38" y="171" font-size="13" font-weight="700" fill="#57606a">Standard FP8</text>
+  <text x="38" y="187" font-size="10.5" fill="#6e7781">Without lookup table</text>
+  <rect x="246.0" y="158" width="150.0" height="32" rx="6" fill="#2c66b8" />
+  <text x="321.0" y="178" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">Text 32</text>
+  <rect x="398.0" y="158" width="159.5" height="32" rx="6" fill="#d16322" />
+  <text x="477.8" y="178" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">T2V/I2V 34</text>
+  <rect x="559.5" y="158" width="159.5" height="32" rx="6" fill="#7a49d1" />
+  <text x="639.2" y="178" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">Lip-Sync 34</text>
+  <rect x="721.0" y="158" width="40.8" height="32" rx="6" fill="#0d7d74" />
+  <text x="741.4" y="178" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">VAE</text>
+  <text x="771.8" y="171" font-size="11.5" font-weight="700" fill="#cf222e">109 GB</text>
+  <text x="771.8" y="186" font-size="10" fill="#cf222e">Overflows 96 GB</text>
+  <text x="38" y="227" font-size="13" font-weight="700" fill="#1f2328">RTX PRO 6000 · h3cuda</text>
+  <text x="38" y="243" font-size="10.5" fill="#6e7781">Exact lookup table · Official FP8</text>
+  <rect x="246.0" y="214" width="150.0" height="32" rx="6" fill="#2c66b8" />
+  <text x="321.0" y="234" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">Text 32 GB</text>
+  <rect x="398.0" y="214" width="98.7" height="32" rx="6" fill="#239a3b" />
+  <text x="447.4" y="234" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">T2V/I2V 21.2</text>
+  <rect x="498.7" y="214" width="98.7" height="32" rx="6" fill="#239a3b" />
+  <text x="548.0" y="234" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">Lip-Sync 21.2</text>
+  <rect x="599.4" y="214" width="55.0" height="32" rx="6" fill="#0d7d74" />
+  <text x="626.9" y="234" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">VAE 12</text>
+  <text x="712.0" y="227" font-size="11.5" font-weight="700" fill="#1f2328">86.4 GB used</text>
+  <text x="712.0" y="242" font-size="10.5" fill="#6e7781">Both models · &lt;1 ms swap</text>
 </svg>

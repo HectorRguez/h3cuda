@@ -10,11 +10,13 @@ Compared to `tela`, it runs 30% faster on the same RTX PRO 6000, avoids INT8 fin
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=25" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=25" />
-    <img alt="10-second 768p MiniMax-H3 generation time comparing B200 vLLM-Omni, L40S tela, RTX PRO 6000 tela, and h3cuda on RTX PRO 6000." src="assets/gpu-benchmarks-light.svg?v=25" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=26" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=26" />
+    <img alt="10-second 768p MiniMax-H3 generation time comparing B200 vLLM-Omni, L40S tela, RTX PRO 6000 tela, and h3cuda on RTX PRO 6000." src="assets/gpu-benchmarks-light.svg?v=26" width="100%" />
   </picture>
 </p>
+
+<sub>10-second 768p audio-video generation time (warm render and boot + render) comparing B200 <code>vLLM-Omni</code>, L40S <code>tela</code>, RTX PRO 6000 <code>tela</code>, and RTX PRO 6000 <code>h3cuda</code>.</sub>
 
 ## Samples
 
@@ -77,19 +79,23 @@ Serving MiniMax-H3 through `vLLM-Omni` wraps every stage in PyTorch and Python o
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.svg?v=14" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/architecture-light.svg?v=14" />
-    <img alt="Five-stage pipeline diagram showing inputs, Qwen3-VL text encoding, 33B FP8 video-audio generation, 36-layer video VAE and 32 kHz audio decoding, and streaming MP4 output on a single RTX PRO 6000." src="assets/architecture-light.svg?v=14" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.svg?v=15" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/architecture-light.svg?v=15" />
+    <img alt="Five-stage pipeline diagram showing inputs, Qwen3-VL text encoding, 33B FP8 video-audio generation, 36-layer video VAE and 32 kHz audio decoding, and streaming MP4 output on a single RTX PRO 6000." src="assets/architecture-light.svg?v=15" width="100%" />
   </picture>
 </p>
 
+<sub>End-to-end pipeline on a single RTX PRO 6000 with zero PyTorch: one standalone 8 MB C++/CUDA binary runs every stage on GPU and streams finished frames straight to FFmpeg.</sub>
+
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/flamegraph-compare-dark.svg?v=20" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/flamegraph-compare-light.svg?v=20" />
-    <img alt="Stage-by-stage latency breakdown comparing B200 vLLM-Omni, tela, and h3cuda for a 10-second lip-sync clip." src="assets/flamegraph-compare-light.svg?v=20" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/flamegraph-compare-dark.svg?v=21" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/flamegraph-compare-light.svg?v=21" />
+    <img alt="Stage-by-stage latency breakdown comparing B200 vLLM-Omni, tela, and h3cuda for a 10-second lip-sync clip." src="assets/flamegraph-compare-light.svg?v=21" width="100%" />
   </picture>
 </p>
+
+<sub>Where the time goes for a 10-second 768p lip-sync clip across B200 <code>vLLM-Omni</code>, RTX PRO 6000 <code>tela</code>, and RTX PRO 6000 <code>h3cuda</code>.</sub>
 
 ### 2. Fit as much as possible on the 96 GB
 
@@ -105,11 +111,13 @@ Because an 8-step turbo model always runs the **exact same 8 step numbers** on e
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/memory-layout-dark.svg?v=6" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/memory-layout-light.svg?v=6" />
-    <img alt="GPU memory layout comparing official vLLM-Omni, standard FP8, tela default INT8, and h3cuda with precomputed lookup tables fitting both official FP8 models inside 96 GB VRAM." src="assets/memory-layout-light.svg?v=6" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/memory-layout-dark.svg?v=7" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/memory-layout-light.svg?v=7" />
+    <img alt="GPU memory layout comparing official vLLM-Omni, standard FP8, tela default INT8, and h3cuda with precomputed lookup tables fitting both official FP8 models inside 96 GB VRAM." src="assets/memory-layout-light.svg?v=7" width="100%" />
   </picture>
 </p>
+
+<sub>How both 33B video models fit inside a single 96 GB GPU: precomputing the fixed 8-step lookup table shrinks each official FP8 model from 34 GB to 21.2 GB with zero approximation.</sub>
 
 ### 3. Cut Denoising Time Without Blurring Fine Detail
 
@@ -123,11 +131,13 @@ In an 8-step diffusion model, not every step needs the same amount of work:
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/schedule-timeline-dark.svg?v=3" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/schedule-timeline-light.svg?v=3" />
-    <img alt="8-step denoising timeline showing dense warmup on steps 0-1, reusable 20% sparse map from step 2, skipped steps 3 and 5, middle-layer attention reuse from step 4 to step 6, and final live polish on step 7." src="assets/schedule-timeline-light.svg?v=3" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/schedule-timeline-dark.svg?v=4" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/schedule-timeline-light.svg?v=4" />
+    <img alt="8-step denoising timeline showing dense warmup on steps 0-1, reusable 20% sparse map from step 2, skipped steps 3 and 5, middle-layer attention reuse from step 4 to step 6, and final live polish on step 7." src="assets/schedule-timeline-light.svg?v=4" width="100%" />
   </picture>
 </p>
+
+<sub>How the 8-step schedule cuts denoising time without losing sharpness: only 6 steps run the 33B model (never two skips in a row), early layout stays 100% dense, and the full 36-layer Video VAE stays untouched.</sub>
 
 Want the uncached 8-of-8 pass instead? Pass `--step-skips 0 --attn-cache-skips 0`.
 

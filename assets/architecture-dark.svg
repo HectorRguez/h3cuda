@@ -1,34 +1,32 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 142" width="896" height="142" role="img" aria-label="Five-stage pipeline diagram showing inputs, Qwen3-VL text encoding, 33B joint video+audio FP8 generation, full 36-layer video VAE and 32 kHz audio decoding, and streaming MP4 output on a 2-CPU 4-GB RAM host.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 86" width="896" height="86" role="img" aria-label="Five-stage pipeline diagram showing inputs, Qwen3-VL text encoding, 33B joint video+audio FP8 generation, full 36-layer video VAE and 32 kHz audio decoding, and streaming MP4 output on a 2-CPU 4-GB RAM host.">
   <title>h3cuda end-to-end single-GPU pipeline overview</title>
   <style>text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; }</style>
-  <text x="0" y="18" font-size="14" font-weight="700" fill="#e6edf3">End-to-End Pipeline on a Single RTX PRO 6000 (Zero PyTorch)</text>
-  <text x="0" y="36" font-size="11.5" fill="#8b949e">One standalone 8 MB C++/CUDA binary runs every stage directly on GPU and streams finished frames straight to FFmpeg.</text>
-  <rect x="0" y="54" width="146" height="82" rx="9" fill="#12263f" stroke="#58a6ff" stroke-width="1.5" />
-  <text x="73.0" y="79" font-size="12.5" font-weight="700" fill="#58a6ff" text-anchor="middle">1. Inputs</text>
-  <text x="73.0" y="102" font-size="11" fill="#e6edf3" text-anchor="middle">Prompt + optional</text>
-  <text x="73.0" y="118" font-size="11" fill="#e6edf3" text-anchor="middle">image &amp; audio</text>
-  <line x1="150" y1="95.0" x2="164" y2="95.0" stroke="#8b949e" stroke-width="1.8" />
-  <polygon points="169,95.0 162,90.5 162,99.5" fill="#8b949e" />
-  <rect x="174" y="54" width="152" height="82" rx="9" fill="#0e2d2b" stroke="#39c5bb" stroke-width="1.5" />
-  <text x="250.0" y="79" font-size="12.5" font-weight="700" fill="#39c5bb" text-anchor="middle">2. Understand</text>
-  <text x="250.0" y="102" font-size="11" fill="#e6edf3" text-anchor="middle">Qwen3-VL 32B</text>
-  <text x="250.0" y="118" font-size="11" fill="#e6edf3" text-anchor="middle">(native FP8)</text>
-  <line x1="330" y1="95.0" x2="344" y2="95.0" stroke="#8b949e" stroke-width="1.8" />
-  <polygon points="349,95.0 342,90.5 342,99.5" fill="#8b949e" />
-  <rect x="354" y="54" width="186" height="82" rx="9" fill="#102d18" stroke="#3fb950" stroke-width="1.5" />
-  <text x="447.0" y="79" font-size="12.5" font-weight="700" fill="#3fb950" text-anchor="middle">3. Generate</text>
-  <text x="447.0" y="102" font-size="11" fill="#e6edf3" text-anchor="middle">33B Joint Video+Audio</text>
-  <text x="447.0" y="118" font-size="11" fill="#e6edf3" text-anchor="middle">8-step Blackwell FP8</text>
-  <line x1="544" y1="95.0" x2="558" y2="95.0" stroke="#8b949e" stroke-width="1.8" />
-  <polygon points="563,95.0 556,90.5 556,99.5" fill="#8b949e" />
-  <rect x="568" y="54" width="174" height="82" rx="9" fill="#271b3d" stroke="#bc8cff" stroke-width="1.5" />
-  <text x="655.0" y="79" font-size="12.5" font-weight="700" fill="#bc8cff" text-anchor="middle">4. Decode</text>
-  <text x="655.0" y="102" font-size="11" fill="#e6edf3" text-anchor="middle">Full 36-layer Video VAE</text>
-  <text x="655.0" y="118" font-size="11" fill="#e6edf3" text-anchor="middle">+ 32 kHz Audio</text>
-  <line x1="746" y1="95.0" x2="760" y2="95.0" stroke="#8b949e" stroke-width="1.8" />
-  <polygon points="765,95.0 758,90.5 758,99.5" fill="#8b949e" />
-  <rect x="770" y="54" width="126" height="82" rx="9" fill="#33270d" stroke="#e3b341" stroke-width="1.5" />
-  <text x="833.0" y="79" font-size="12.5" font-weight="700" fill="#e3b341" text-anchor="middle">5. Output</text>
-  <text x="833.0" y="102" font-size="11" fill="#e6edf3" text-anchor="middle">Streaming MP4</text>
-  <text x="833.0" y="118" font-size="11" fill="#e6edf3" text-anchor="middle">(24 fps · 768p)</text>
+  <rect x="0" y="2" width="146" height="82" rx="9" fill="#12263f" stroke="#58a6ff" stroke-width="1.5" />
+  <text x="73.0" y="27" font-size="12.5" font-weight="700" fill="#58a6ff" text-anchor="middle">1. Inputs</text>
+  <text x="73.0" y="50" font-size="11" fill="#e6edf3" text-anchor="middle">Prompt + optional</text>
+  <text x="73.0" y="66" font-size="11" fill="#e6edf3" text-anchor="middle">image &amp; audio</text>
+  <line x1="150" y1="43.0" x2="164" y2="43.0" stroke="#8b949e" stroke-width="1.8" />
+  <polygon points="169,43.0 162,38.5 162,47.5" fill="#8b949e" />
+  <rect x="174" y="2" width="152" height="82" rx="9" fill="#0e2d2b" stroke="#39c5bb" stroke-width="1.5" />
+  <text x="250.0" y="27" font-size="12.5" font-weight="700" fill="#39c5bb" text-anchor="middle">2. Understand</text>
+  <text x="250.0" y="50" font-size="11" fill="#e6edf3" text-anchor="middle">Qwen3-VL 32B</text>
+  <text x="250.0" y="66" font-size="11" fill="#e6edf3" text-anchor="middle">(native FP8)</text>
+  <line x1="330" y1="43.0" x2="344" y2="43.0" stroke="#8b949e" stroke-width="1.8" />
+  <polygon points="349,43.0 342,38.5 342,47.5" fill="#8b949e" />
+  <rect x="354" y="2" width="186" height="82" rx="9" fill="#102d18" stroke="#3fb950" stroke-width="1.5" />
+  <text x="447.0" y="27" font-size="12.5" font-weight="700" fill="#3fb950" text-anchor="middle">3. Generate</text>
+  <text x="447.0" y="50" font-size="11" fill="#e6edf3" text-anchor="middle">33B Joint Video+Audio</text>
+  <text x="447.0" y="66" font-size="11" fill="#e6edf3" text-anchor="middle">8-step Blackwell FP8</text>
+  <line x1="544" y1="43.0" x2="558" y2="43.0" stroke="#8b949e" stroke-width="1.8" />
+  <polygon points="563,43.0 556,38.5 556,47.5" fill="#8b949e" />
+  <rect x="568" y="2" width="174" height="82" rx="9" fill="#271b3d" stroke="#bc8cff" stroke-width="1.5" />
+  <text x="655.0" y="27" font-size="12.5" font-weight="700" fill="#bc8cff" text-anchor="middle">4. Decode</text>
+  <text x="655.0" y="50" font-size="11" fill="#e6edf3" text-anchor="middle">Full 36-layer Video VAE</text>
+  <text x="655.0" y="66" font-size="11" fill="#e6edf3" text-anchor="middle">+ 32 kHz Audio</text>
+  <line x1="746" y1="43.0" x2="760" y2="43.0" stroke="#8b949e" stroke-width="1.8" />
+  <polygon points="765,43.0 758,38.5 758,47.5" fill="#8b949e" />
+  <rect x="770" y="2" width="126" height="82" rx="9" fill="#33270d" stroke="#e3b341" stroke-width="1.5" />
+  <text x="833.0" y="27" font-size="12.5" font-weight="700" fill="#e3b341" text-anchor="middle">5. Output</text>
+  <text x="833.0" y="50" font-size="11" fill="#e6edf3" text-anchor="middle">Streaming MP4</text>
+  <text x="833.0" y="66" font-size="11" fill="#e6edf3" text-anchor="middle">(24 fps · 768p)</text>
 </svg>
