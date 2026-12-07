@@ -129,17 +129,6 @@ In an 8-step diffusion model, not every step needs the same amount of work:
 
 <sub>How the simplified 8-step schedule cuts denoising time without losing sharpness: only 6 steps run the 33B model (never two skips in a row), early layout stays 100% dense, every evaluated step runs all 50 layers live, and the full 36-layer Video VAE stays untouched.</sub>
 
-Want the uncached 8-of-8 pass instead? Pass `--step-skips 0`.
-
-<details>
-<summary>Under the hood: Blackwell kernels &amp; validation numbers</summary>
-
-- **Native Blackwell FP8 (`sm_120a`) kernels:** Custom 3-stage 2D TMA (`CUtensorMap` + `mbarrier`) FP8 FlashAttention for both dense and 20% Spark block-sparse passes (zero-atomic radix top-k, compact `uint16_t` mask reuse), fused TMA FP8 DualSwiGLU, fused FP8 GEMM + AdaLN residual epilogue, and L2-hot split QKV with dead-slab aliasing.
-- **Fast boot, conditioning &amp; decoding:** Multi-threaded `O_DIRECT`/cached `pread` pinned-DMA single-slab weight loading, disk-persisted `cuBLASLt` autotune cache, Tensor Core BF16 Qwen3-VL ViT + 50-layer vision-prefix KV cache (`6.5×` faster re-prompting on the same reference image) + host-streamed `embed_tokens`, batched `D=64` TMA BF16-residual Video VAE (`6.6 s` for 10 s 768p) with GPU BT.601 YUV420p output and overlapped Audio VAE decode, and byte-exact CUDA Graph determinism (`PSNR = ∞`, `SSIM = 1.0000` across repeated runs).
-- **Validation fidelity:** Across all five `1344×768` 24 fps README scenes, the default 6/8 velocity-reuse schedule measures **`28.9–37.1 dB PSNR` / `0.872–0.985 SSIM`** against the uncached `8/8` pass (`78.0 s` T2V / `81.6 s` lip-sync).
-
-</details>
-
 ## Quickstart
 
 Pull the prebuilt Blackwell Docker image from GHCR and mount a persistent `/models` volume:
