@@ -6,20 +6,25 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cerrno>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <fstream>
 #include <limits>
 #include <map>
+#include <mutex>
 #include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <variant>
@@ -515,10 +520,13 @@ void write_all_fd(int fd, const void* data, std::size_t nbytes, const std::files
   }
 }
 
-// Per-thread double-buffered write-combined pinned staging buffer for full-speed parallel H2D DMA.
-// Thread-local storage guarantees lock-free thread safety across concurrent SafeTensorsReader loaders.
+// Per-thread double-buffered 4 KiB-aligned pinned staging buffer for O_DIRECT / pread + async H2D DMA.
+// Uses cudaHostAllocDefault (4 KiB page-aligned, cacheable & O_DIRECT DMA-safe on Linux).
+// Thread-local storage guarantees lock-free safety across concurrent loaders and auto-frees when boot worker threads exit.
 struct PinnedStageBuf {
-  static constexpr std::size_t kChunkBytes = 8ULL << 20;  // 8 MiB per slot (16 MiB total per loader thread)
+  static constexpr std::size_t kSlotBytes = 32ULL << 20;   // 32 MiB payload per slot
+  static constexpr std::size_t kDirectAlign = 4096ULL;
+  static constexpr std::size_t kAllocBytes = kSlotBytes + 2ULL * kDirectAlign;
   static constexpr int kSlots = 2;
 
   int device = -1;
@@ -530,12 +538,18 @@ struct PinnedStageBuf {
 
   ~PinnedStageBuf() { release(); }
 
-  void release() noexcept {
+  void drain() noexcept {
     for (int i = 0; i < kSlots; ++i) {
       if (busy[i] && ev[i]) {
         (void)cudaEventSynchronize(ev[i]);
       }
       busy[i] = false;
+    }
+  }
+
+  void release() noexcept {
+    drain();
+    for (int i = 0; i < kSlots; ++i) {
       if (ev[i]) {
         (void)cudaEventDestroy(ev[i]);
         ev[i] = nullptr;
@@ -562,7 +576,7 @@ struct PinnedStageBuf {
     init_attempted = true;
     device = cur_dev;
     for (int i = 0; i < kSlots; ++i) {
-      if (cudaHostAlloc(&buf[i], kChunkBytes, cudaHostAllocWriteCombined) != cudaSuccess) {
+      if (cudaHostAlloc(&buf[i], kAllocBytes, cudaHostAllocDefault) != cudaSuccess) {
         release();
         init_attempted = true;
         device = cur_dev;
@@ -581,11 +595,153 @@ struct PinnedStageBuf {
 
 thread_local PinnedStageBuf tl_pinned_stage;
 
+std::size_t host_page_size() noexcept {
+  static const std::size_t pg = []() noexcept -> std::size_t {
+    long v = ::sysconf(_SC_PAGESIZE);
+    return (v > 0) ? static_cast<std::size_t>(v) : 4096ULL;
+  }();
+  return pg;
+}
+
+void pread_exact(int fd, void* dst, std::size_t nbytes, std::size_t offset, const std::filesystem::path& path) {
+  auto* out = static_cast<uint8_t*>(dst);
+  std::size_t done = 0;
+  while (done < nbytes) {
+    const std::size_t want = std::min<std::size_t>(nbytes - done, 0x7ffff000ULL);
+    const ssize_t got = ::pread(fd, out + done, want, static_cast<off_t>(offset + done));
+    if (got < 0) {
+      if (errno == EINTR) continue;
+      throw std::runtime_error("pread() failed on " + path.string() + ": " + std::strerror(errno));
+    }
+    if (got == 0) {
+      throw std::runtime_error("pread() unexpected EOF on " + path.string());
+    }
+    done += static_cast<std::size_t>(got);
+  }
+}
+
+// Lightweight scoped thread pool for parallel pread / O_DIRECT reads within a batch upload.
+class ParallelIoPool {
+ public:
+  explicit ParallelIoPool(int num_threads) : nthreads_(std::max(1, num_threads)) {
+    if (nthreads_ > 1) {
+      workers_.reserve(static_cast<std::size_t>(nthreads_ - 1));
+      for (int t = 1; t < nthreads_; ++t) {
+        workers_.emplace_back([this, t]() { worker_loop(t); });
+      }
+    }
+  }
+
+  ~ParallelIoPool() noexcept {
+    if (!workers_.empty()) {
+      {
+        std::lock_guard<std::mutex> lk(mu_);
+        stop_ = true;
+      }
+      cv_.notify_all();
+      for (auto& w : workers_) {
+        if (w.joinable()) w.join();
+      }
+    }
+  }
+
+  ParallelIoPool(const ParallelIoPool&) = delete;
+  ParallelIoPool& operator=(const ParallelIoPool&) = delete;
+
+  template <typename Fn>
+  void run(Fn&& fn) {
+    if (workers_.empty()) {
+      fn(0, 1);
+      return;
+    }
+    auto task_fn = [&](int tid, int nt) { fn(tid, nt); };
+    {
+      std::lock_guard<std::mutex> lk(mu_);
+      cur_fn_ = &task_fn;
+      invoke_ = [](void* p, int tid, int nt) { (*static_cast<decltype(task_fn)*>(p))(tid, nt); };
+      err_ = nullptr;
+      pending_ = nthreads_ - 1;
+      ++gen_;
+    }
+    cv_.notify_all();
+    std::exception_ptr main_err;
+    try {
+      task_fn(0, nthreads_);
+    } catch (...) {
+      main_err = std::current_exception();
+    }
+    std::exception_ptr worker_err;
+    {
+      std::unique_lock<std::mutex> lk(mu_);
+      done_cv_.wait(lk, [&]() { return pending_ == 0; });
+      cur_fn_ = nullptr;
+      invoke_ = nullptr;
+      worker_err = std::exchange(err_, nullptr);
+    }
+    if (main_err) std::rethrow_exception(main_err);
+    if (worker_err) std::rethrow_exception(worker_err);
+  }
+
+ private:
+  void worker_loop(int tid) {
+    uint64_t seen = 0;
+    for (;;) {
+      void* fn_ptr = nullptr;
+      void (*inv)(void*, int, int) = nullptr;
+      {
+        std::unique_lock<std::mutex> lk(mu_);
+        cv_.wait(lk, [&]() { return stop_ || gen_ != seen; });
+        if (stop_) return;
+        seen = gen_;
+        fn_ptr = cur_fn_;
+        inv = invoke_;
+      }
+      std::exception_ptr e;
+      try {
+        inv(fn_ptr, tid, nthreads_);
+      } catch (...) {
+        e = std::current_exception();
+      }
+      std::lock_guard<std::mutex> lk(mu_);
+      if (e && !err_) err_ = e;
+      if (--pending_ == 0) done_cv_.notify_one();
+    }
+  }
+
+  int nthreads_ = 1;
+  std::vector<std::thread> workers_;
+  std::mutex mu_;
+  std::condition_variable cv_;
+  std::condition_variable done_cv_;
+  void* cur_fn_ = nullptr;
+  void (*invoke_)(void*, int, int) = nullptr;
+  std::exception_ptr err_;
+  uint64_t gen_ = 0;
+  int pending_ = 0;
+  bool stop_ = false;
+};
+
 }  // namespace
+
+struct SafeTensorsReader::DirectState {
+  std::once_flag open_once;
+  int direct_fd = -1;
+  std::atomic<bool> direct_ok{false};
+
+  ~DirectState() noexcept {
+    if (direct_fd >= 0) ::close(direct_fd);
+  }
+};
 
 // ---------------------------------------------------------------------------
 // SafeTensorsReader
 // ---------------------------------------------------------------------------
+SafeTensorsReader::Shard::Shard() = default;
+SafeTensorsReader::Shard::~Shard() = default;
+SafeTensorsReader::Shard::Shard(Shard&&) noexcept = default;
+SafeTensorsReader::Shard& SafeTensorsReader::Shard::operator=(Shard&&) noexcept = default;
+
+SafeTensorsReader::SafeTensorsReader() = default;
 SafeTensorsReader::~SafeTensorsReader() { close(); }
 
 SafeTensorsReader::SafeTensorsReader(SafeTensorsReader&& o) noexcept
@@ -679,7 +835,7 @@ void SafeTensorsReader::open(const std::filesystem::path& path) {
 }
 
 void SafeTensorsReader::open_shard(const std::filesystem::path& file_path) {
-  int fd = ::open(file_path.c_str(), O_RDONLY);
+  int fd = ::open(file_path.c_str(), O_RDONLY | O_CLOEXEC);
   if (fd < 0) {
     throw std::runtime_error("Failed to open safetensors shard " + file_path.string() + ": " + std::strerror(errno));
   }
@@ -711,7 +867,14 @@ void SafeTensorsReader::open_shard(const std::filesystem::path& file_path) {
   const std::size_t header_end = 8 + static_cast<std::size_t>(header_len);
 
   const int shard_idx = static_cast<int>(shards_.size());
-  shards_.push_back(Shard{fd, map_ptr, map_size, header_end});
+  Shard sh{};
+  sh.fd = fd;
+  sh.map_ptr = map_ptr;
+  sh.map_size = map_size;
+  sh.header_end = header_end;
+  sh.path = file_path;
+  sh.direct = std::make_unique<DirectState>();
+  shards_.push_back(std::move(sh));
 
   std::string_view header_sv(reinterpret_cast<const char*>(map_ptr) + 8, static_cast<std::size_t>(header_len));
   JsonValue root = JsonParser(header_sv).parse();
@@ -799,45 +962,282 @@ std::string SafeTensorsReader::metadata(const std::string& key) const {
   return (it == meta_kv_.end()) ? std::string{} : it->second;
 }
 
-void SafeTensorsReader::load_to_device(const std::string& name, void* dst, cudaStream_t stream) const {
-  const TensorMeta& m = meta(name);
-  if (m.nbytes == 0) return;
-  const uint8_t* src = static_cast<const uint8_t*>(raw_ptr(name));
+namespace {
 
-  // Small tensors (<= 64 KiB) use CUDA's fast inline pageable H2D path without touching staging slots.
-  constexpr std::size_t kInlineCopyThreshold = 64ULL << 10;
-  if (m.nbytes <= kInlineCopyThreshold) {
-    H3CUDA_CUDA_CHECK(cudaMemcpyAsync(dst, src, m.nbytes, cudaMemcpyHostToDevice, stream));
-    return;
+bool shard_range_is_cached(const void* map_ptr, std::size_t map_size, std::size_t offset_bytes,
+                           std::size_t bytes) noexcept {
+#if defined(__linux__)
+  if (!map_ptr || map_size == 0 || offset_bytes >= map_size) return true;
+  const std::size_t len = (bytes == 0 || bytes > map_size - offset_bytes) ? (map_size - offset_bytes) : bytes;
+  const std::size_t pg = host_page_size();
+  const std::size_t first_pg = offset_bytes / pg;
+  const std::size_t last_pg = (offset_bytes + len - 1) / pg;
+  const std::size_t total_pgs = last_pg - first_pg + 1;
+  constexpr std::size_t kSamples = 16;
+  const auto* base = static_cast<const uint8_t*>(map_ptr);
+  if (total_pgs <= kSamples) {
+    unsigned char vec[kSamples] = {};
+    if (::mincore(const_cast<uint8_t*>(base) + first_pg * pg, total_pgs * pg, vec) != 0) return true;
+    std::size_t resident = 0;
+    for (std::size_t i = 0; i < total_pgs; ++i) resident += (vec[i] & 1u);
+    return resident * 2 >= total_pgs;
   }
+  std::size_t resident = 0;
+  for (std::size_t i = 0; i < kSamples; ++i) {
+    const std::size_t p = first_pg + (i * (total_pgs - 1)) / (kSamples - 1);
+    unsigned char v = 0;
+    if (::mincore(const_cast<uint8_t*>(base) + p * pg, pg, &v) != 0) return true;
+    resident += (v & 1u);
+  }
+  return resident * 2 >= kSamples;
+#else
+  (void)map_ptr;
+  (void)map_size;
+  (void)offset_bytes;
+  (void)bytes;
+  return true;
+#endif
+}
+
+}  // namespace
+
+void SafeTensorsReader::read_slice_to_host(const std::string& name, std::size_t byte_offset, void* dst,
+                                           std::size_t nbytes) const {
+  if (nbytes == 0) return;
+  const TensorMeta& m = meta(name);
+  if (byte_offset > m.nbytes || nbytes > m.nbytes - byte_offset) {
+    throw std::out_of_range("SafeTensorsReader::read_slice_to_host out of range for tensor '" + name + "'");
+  }
+  const Shard& s = shards_.at(static_cast<std::size_t>(m.shard_idx));
+  pread_exact(s.fd, dst, nbytes, m.data_offset + byte_offset, s.path);
+}
+
+void SafeTensorsReader::load_batch_to_device(const std::vector<DeviceCopyItem>& items, cudaStream_t stream,
+                                             int io_threads) const {
+  if (items.empty()) return;
+
+  struct ResolvedCopy {
+    int shard_idx = 0;
+    std::size_t offset = 0;
+    std::size_t nbytes = 0;
+    uint8_t* dst = nullptr;
+  };
+  std::vector<ResolvedCopy> copies;
+  copies.reserve(items.size());
+  std::size_t total_bytes = 0;
+  for (const auto& it : items) {
+    const TensorMeta& m = meta(it.name);
+    if (m.nbytes == 0) continue;
+    copies.push_back(ResolvedCopy{m.shard_idx, m.data_offset, m.nbytes, static_cast<uint8_t*>(it.dst)});
+    total_bytes += m.nbytes;
+  }
+  if (copies.empty()) return;
+
+  // Sort by (shard_idx, file_offset) for sequential NVMe I/O & span coalescing.
+  std::stable_sort(copies.begin(), copies.end(), [](const ResolvedCopy& a, const ResolvedCopy& b) {
+    if (a.shard_idx != b.shard_idx) return a.shard_idx < b.shard_idx;
+    return a.offset < b.offset;
+  });
 
   cudaStreamCaptureStatus cap_status = cudaStreamCaptureStatusNone;
   const bool capturing =
       (cudaStreamIsCapturing(stream, &cap_status) == cudaSuccess) && (cap_status != cudaStreamCaptureStatusNone);
 
   if (capturing || !tl_pinned_stage.ensure_ready()) {
-    H3CUDA_CUDA_CHECK(cudaMemcpyAsync(dst, src, m.nbytes, cudaMemcpyHostToDevice, stream));
+    for (const auto& c : copies) {
+      const Shard& s = shards_.at(static_cast<std::size_t>(c.shard_idx));
+      const uint8_t* src = static_cast<const uint8_t*>(s.map_ptr) + c.offset;
+      H3CUDA_CUDA_CHECK(cudaMemcpyAsync(c.dst, src, c.nbytes, cudaMemcpyHostToDevice, stream));
+    }
     return;
   }
 
-  uint8_t* dst_u8 = static_cast<uint8_t*>(dst);
-  std::size_t offset = 0;
-  while (offset < m.nbytes) {
-    const std::size_t chunk = std::min(m.nbytes - offset, PinnedStageBuf::kChunkBytes);
-    const int slot = tl_pinned_stage.next_slot;
-    tl_pinned_stage.next_slot = slot ^ 1;
+  constexpr std::size_t kSlotBytes = PinnedStageBuf::kSlotBytes;
+  constexpr std::size_t kDirectAlign = PinnedStageBuf::kDirectAlign;
+  constexpr std::size_t kCoalesceGap = 256ULL << 10;      // 256 KiB gap threshold for span coalescing
+  constexpr std::size_t kParallelMinBytes = 1ULL << 20;   // 1 MiB threshold to fan out pread across worker threads
 
+  const int eff_threads = (total_bytes >= kParallelMinBytes) ? std::max(1, io_threads) : 1;
+  ParallelIoPool pool(eff_threads);
+
+  auto ensure_direct_fd = [](const Shard& s) noexcept -> int {
+    if (!s.direct || s.path.empty()) return -1;
+#if defined(O_DIRECT)
+    std::call_once(s.direct->open_once, [&]() {
+      const int dfd = ::open(s.path.c_str(), O_RDONLY | O_CLOEXEC | O_DIRECT);
+      if (dfd >= 0) {
+        s.direct->direct_fd = dfd;
+        s.direct->direct_ok.store(true, std::memory_order_release);
+      }
+    });
+    return s.direct->direct_ok.load(std::memory_order_acquire) ? s.direct->direct_fd : -1;
+#else
+    (void)s;
+    return -1;
+#endif
+  };
+
+  // Fills `slot_buf` with `[span_start, span_start + span_bytes)` from `shard`.
+  // Returns `base_off <= span_start` corresponding to `slot_buf[0]`.
+  auto fill_span = [&](uint8_t* slot_buf, const Shard& s, std::size_t span_start, std::size_t span_bytes) -> std::size_t {
+    const int dfd = ensure_direct_fd(s);
+    const bool use_direct = (dfd >= 0) && ((reinterpret_cast<std::uintptr_t>(slot_buf) & (kDirectAlign - 1)) == 0) &&
+                            (span_bytes >= (256ULL << 10)) &&
+                            !shard_range_is_cached(s.map_ptr, s.map_size, span_start, span_bytes);
+    if (use_direct) {
+      const std::size_t aligned_off = span_start & ~(kDirectAlign - 1);
+      const std::size_t read_len =
+          ((span_start - aligned_off) + span_bytes + kDirectAlign - 1) & ~(kDirectAlign - 1);
+      const std::size_t expected = std::min(read_len, s.map_size - aligned_off);
+
+      auto read_direct_slice = [&](int tid, int nt) {
+        const std::size_t units = read_len / kDirectAlign;
+        const std::size_t b = ((units * static_cast<std::size_t>(tid)) / static_cast<std::size_t>(nt)) * kDirectAlign;
+        const std::size_t e =
+            (tid + 1 == nt) ? read_len
+                            : ((units * static_cast<std::size_t>(tid + 1)) / static_cast<std::size_t>(nt)) * kDirectAlign;
+        if (b >= expected || e <= b) return;
+        const std::size_t slice_exp = std::min(e, expected) - b;
+        const std::size_t slice_req = e - b;
+        std::size_t done = 0;
+        while (done < slice_exp) {
+          const std::size_t req = std::min<std::size_t>(slice_req - done, 0x7ffff000ULL & ~(kDirectAlign - 1));
+          const ssize_t n = ::pread(dfd, slot_buf + b + done, req, static_cast<off_t>(aligned_off + b + done));
+          if (n > 0) {
+            done += static_cast<std::size_t>(n);
+            if (done < slice_exp && (done & (kDirectAlign - 1)) != 0) {
+              pread_exact(s.fd, slot_buf + b + done, slice_exp - done, aligned_off + b + done, s.path);
+              return;
+            }
+            continue;
+          }
+          if (n == 0) {
+            throw std::runtime_error("O_DIRECT pread() unexpected EOF on " + s.path.string());
+          }
+          if (errno == EINTR) continue;
+          if (errno == EINVAL) {
+            s.direct->direct_ok.store(false, std::memory_order_release);
+            pread_exact(s.fd, slot_buf + b + done, slice_exp - done, aligned_off + b + done, s.path);
+            return;
+          }
+          throw std::runtime_error("O_DIRECT pread() failed on " + s.path.string() + ": " + std::strerror(errno));
+        }
+      };
+
+      if (read_len >= kParallelMinBytes && eff_threads > 1) {
+        pool.run(read_direct_slice);
+      } else {
+        read_direct_slice(0, 1);
+      }
+      return aligned_off;
+    }
+
+    // Cached multi-threaded pread() avoids Linux mmap_lock page-fault contention across concurrent loaders!
+    auto read_cached_slice = [&](int tid, int nt) {
+      constexpr std::size_t kLine = 4096ULL;
+      const std::size_t units = (span_bytes + kLine - 1) / kLine;
+      const std::size_t b =
+          std::min(span_bytes, ((units * static_cast<std::size_t>(tid)) / static_cast<std::size_t>(nt)) * kLine);
+      const std::size_t e =
+          (tid + 1 == nt)
+              ? span_bytes
+              : std::min(span_bytes,
+                         ((units * static_cast<std::size_t>(tid + 1)) / static_cast<std::size_t>(nt)) * kLine);
+      if (e > b) {
+        pread_exact(s.fd, slot_buf + b, e - b, span_start + b, s.path);
+      }
+    };
+    if (span_bytes >= kParallelMinBytes && eff_threads > 1) {
+      pool.run(read_cached_slice);
+    } else {
+      read_cached_slice(0, 1);
+    }
+    return span_start;
+  };
+
+  auto acquire_slot = [&]() -> int {
+    const int slot = tl_pinned_stage.next_slot;
     if (tl_pinned_stage.busy[slot]) {
       H3CUDA_CUDA_CHECK(cudaEventSynchronize(tl_pinned_stage.ev[slot]));
       tl_pinned_stage.busy[slot] = false;
     }
-    std::memcpy(tl_pinned_stage.buf[slot], src + offset, chunk);
-    H3CUDA_CUDA_CHECK(
-        cudaMemcpyAsync(dst_u8 + offset, tl_pinned_stage.buf[slot], chunk, cudaMemcpyHostToDevice, stream));
+    return slot;
+  };
+
+  auto submit_slot = [&](int slot) {
     H3CUDA_CUDA_CHECK(cudaEventRecord(tl_pinned_stage.ev[slot], stream));
     tl_pinned_stage.busy[slot] = true;
-    offset += chunk;
+    tl_pinned_stage.next_slot = slot ^ 1;
+  };
+
+  for (std::size_t i = 0; i < copies.size();) {
+    const ResolvedCopy& first = copies[i];
+    const Shard& s = shards_.at(static_cast<std::size_t>(first.shard_idx));
+
+    if (first.nbytes > kSlotBytes) {
+      for (std::size_t off = 0; off < first.nbytes;) {
+        const std::size_t chunk = std::min(kSlotBytes, first.nbytes - off);
+        const int slot = acquire_slot();
+        auto* slot_buf = static_cast<uint8_t*>(tl_pinned_stage.buf[slot]);
+        const std::size_t file_off = first.offset + off;
+        const std::size_t base_off = fill_span(slot_buf, s, file_off, chunk);
+        H3CUDA_CUDA_CHECK(
+            cudaMemcpyAsync(first.dst + off, slot_buf + (file_off - base_off), chunk, cudaMemcpyHostToDevice, stream));
+        submit_slot(slot);
+        off += chunk;
+      }
+      ++i;
+      continue;
+    }
+
+    // Coalesce consecutive items from the same shard into one <= 32 MiB span.
+    const std::size_t span_start = first.offset;
+    std::size_t span_end = first.offset + first.nbytes;
+    std::size_t j = i + 1;
+    while (j < copies.size()) {
+      const ResolvedCopy& next = copies[j];
+      if (next.shard_idx != first.shard_idx) break;
+      if (next.offset > span_end + kCoalesceGap) break;
+      const std::size_t cand_end = std::max(span_end, next.offset + next.nbytes);
+      if (cand_end - span_start > kSlotBytes) break;
+      span_end = cand_end;
+      ++j;
+    }
+
+    const int slot = acquire_slot();
+    auto* slot_buf = static_cast<uint8_t*>(tl_pinned_stage.buf[slot]);
+    const std::size_t base_off = fill_span(slot_buf, s, span_start, span_end - span_start);
+
+    // Enqueue H2D copies, merging strictly contiguous (file_off & dst) pairs into single DMA ops.
+    for (std::size_t k = i; k < j;) {
+      uint8_t* run_dst = copies[k].dst;
+      const std::size_t run_off = copies[k].offset;
+      std::size_t run_len = copies[k].nbytes;
+      ++k;
+      while (k < j && copies[k].offset == run_off + run_len && copies[k].dst == run_dst + run_len) {
+        run_len += copies[k].nbytes;
+        ++k;
+      }
+      H3CUDA_CUDA_CHECK(
+          cudaMemcpyAsync(run_dst, slot_buf + (run_off - base_off), run_len, cudaMemcpyHostToDevice, stream));
+    }
+    submit_slot(slot);
+    i = j;
   }
+
+  // Drain staging events so all H2D copies finish before returning (safe even if caller closes reader immediately).
+  tl_pinned_stage.drain();
+}
+
+void SafeTensorsReader::load_to_device(const std::string& name, void* dst, cudaStream_t stream) const {
+  const TensorMeta& m = meta(name);
+  if (m.nbytes == 0) return;
+  constexpr std::size_t kInlineCopyThreshold = 64ULL << 10;
+  if (m.nbytes <= kInlineCopyThreshold) {
+    H3CUDA_CUDA_CHECK(cudaMemcpyAsync(dst, raw_ptr(name), m.nbytes, cudaMemcpyHostToDevice, stream));
+    return;
+  }
+  load_batch_to_device({DeviceCopyItem{name, dst}}, stream, /*io_threads=*/2);
 }
 
 std::vector<float> SafeTensorsReader::load_f32(const std::string& name) const {

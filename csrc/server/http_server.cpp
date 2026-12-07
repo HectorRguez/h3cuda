@@ -22,6 +22,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 #include <variant>
 
 namespace h3cuda {
@@ -401,7 +402,10 @@ std::string render_metrics_to_json(const RenderMetrics& m) {
 }
 
 RenderEngine::RenderEngine() = default;
-RenderEngine::~RenderEngine() = default;
+RenderEngine::~RenderEngine() {
+  join_bg_video_vae(/*rethrow=*/false);
+  join_bg_audio_vae(/*rethrow=*/false);
+}
 
 std::filesystem::path RenderEngine::resolve_dit_checkpoint(const std::string& partition,
                                                            const std::string& explicit_override) const {
@@ -501,6 +505,26 @@ std::filesystem::path RenderEngine::resolve_audio_vae_path() const {
   return found;
 }
 
+void RenderEngine::join_bg_video_vae(bool rethrow) {
+  if (bg_video_vae_thread_.joinable()) {
+    bg_video_vae_thread_.join();
+  }
+  if (bg_video_vae_err_) {
+    std::exception_ptr err = std::exchange(bg_video_vae_err_, nullptr);
+    if (rethrow) std::rethrow_exception(err);
+  }
+}
+
+void RenderEngine::join_bg_audio_vae(bool rethrow) {
+  if (bg_audio_vae_thread_.joinable()) {
+    bg_audio_vae_thread_.join();
+  }
+  if (bg_audio_vae_err_) {
+    std::exception_ptr err = std::exchange(bg_audio_vae_err_, nullptr);
+    if (rethrow) std::rethrow_exception(err);
+  }
+}
+
 void RenderEngine::ensure_arena() {
   constexpr std::size_t kArenaBytes = 3ULL << 30;  // 3 GiB CUDA-graph-safe bump arena (covers VideoVAE without resize)
   if (arena_.capacity() < kArenaBytes) {
@@ -515,19 +539,40 @@ void RenderEngine::ensure_text_encoder() {
 }
 
 void RenderEngine::ensure_video_vae() {
+  join_bg_video_vae(/*rethrow=*/true);
   if (!video_vae_.is_loaded()) {
     video_vae_.load(resolve_video_vae_path(), stream_);
   }
 }
 
 void RenderEngine::ensure_audio_vae() {
+  join_bg_audio_vae(/*rethrow=*/true);
   if (!audio_vae_.is_loaded()) {
     audio_vae_.load(resolve_audio_vae_path(), stream_);
   }
 }
 
+const ImageRGB& RenderEngine::get_image_rgb_cached(const std::string& path) {
+  const std::string key = file_fingerprint(path);
+  auto it = image_map_.find(key);
+  if (it != image_map_.end()) {
+    image_lru_.splice(image_lru_.begin(), image_lru_, it->second);
+    return it->second->image;
+  }
+  ImageRGB img = load_image_rgb(path);
+  if (image_lru_.size() >= kImageCacheCapacity) {
+    image_map_.erase(image_lru_.back().key);
+    image_lru_.pop_back();
+  }
+  image_lru_.push_front(ImageCacheEntry{key, std::move(img)});
+  image_map_[key] = image_lru_.begin();
+  return image_lru_.front().image;
+}
+
 void RenderEngine::init(const ServerOptions& opts) {
   std::lock_guard<std::mutex> lk(mu_);
+  join_bg_video_vae(/*rethrow=*/false);
+  join_bg_audio_vae(/*rethrow=*/false);
   const auto t_init0 = Clock::now();
   opts_ = opts;
   {
@@ -537,6 +582,7 @@ void RenderEngine::init(const ServerOptions& opts) {
 
   int dev = 0;
   H3CUDA_CUDA_CHECK(cudaGetDevice(&dev));
+  device_id_ = dev;
   cudaDeviceProp prop{};
   H3CUDA_CUDA_CHECK(cudaGetDeviceProperties(&prop, dev));
   {
@@ -559,55 +605,83 @@ void RenderEngine::init(const ServerOptions& opts) {
                                                                     "audio_vae",
                                                                 });
 
-  std::cerr << "[h3cuda] Parallel cold-boot loading (DiT=" << dit_ckpt.filename().string()
+  std::cerr << "[h3cuda] Parallel priority-staged cold-boot loading (DiT=" << dit_ckpt.filename().string()
             << ", Qwen3-VL=" << text_weights_path.filename().string()
             << ", VideoVAE=" << video_vae_path.filename().string()
             << (audio_path.empty() ? "" : (", AudioVAE=" + audio_path.filename().string())) << ")...\n";
 
-  std::array<std::exception_ptr, 4> errs{};
-  std::array<double, 4> load_ms{0.0, 0.0, 0.0, 0.0};
-  std::vector<std::thread> workers;
-  workers.reserve(4);
+  // Critical-path loaders (DiT + Qwen3-VL): joined before /health reports ready.
+  std::array<std::exception_ptr, 2> crit_errs{};
+  std::array<double, 2> crit_ms{0.0, 0.0};
+  std::thread t_dit([&]() {
+    try {
+      const auto t0 = Clock::now();
+      H3CUDA_CUDA_CHECK(cudaSetDevice(dev));
+      CudaStream local_stream;
+      dit_.load(dit_ckpt, local_stream);
+      local_stream.sync();
+      crit_ms[0] = elapsed_ms(t0, Clock::now());
+    } catch (...) {
+      crit_errs[0] = std::current_exception();
+    }
+  });
+  std::thread t_qwen([&]() {
+    try {
+      const auto t0 = Clock::now();
+      H3CUDA_CUDA_CHECK(cudaSetDevice(dev));
+      CudaStream local_stream;
+      if (!text_encoder_.is_loaded()) {
+        text_encoder_.load(text_weights_path, tokenizer_path, local_stream);
+      }
+      local_stream.sync();
+      crit_ms[1] = elapsed_ms(t0, Clock::now());
+    } catch (...) {
+      crit_errs[1] = std::current_exception();
+    }
+  });
 
-  auto launch_loader = [&](std::size_t idx, auto&& fn) {
-    workers.emplace_back([&, idx, f = std::forward<decltype(fn)>(fn)]() mutable {
+  // Background loaders (VideoVAE + AudioVAE): stream concurrently and join transparently in ensure_*_vae().
+  bg_video_vae_err_ = nullptr;
+  bg_video_vae_ms_ = 0.0;
+  if (!video_vae_.is_loaded()) {
+    bg_video_vae_thread_ = std::thread([this, dev, video_vae_path]() {
       try {
         const auto t0 = Clock::now();
         H3CUDA_CUDA_CHECK(cudaSetDevice(dev));
         CudaStream local_stream;
-        f(local_stream);
+        video_vae_.load(video_vae_path, local_stream);
         local_stream.sync();
-        load_ms[idx] = elapsed_ms(t0, Clock::now());
+        bg_video_vae_ms_ = elapsed_ms(t0, Clock::now());
       } catch (...) {
-        errs[idx] = std::current_exception();
-      }
-    });
-  };
-
-  launch_loader(0, [&](CudaStream& s) { dit_.load(dit_ckpt, s); });
-  launch_loader(1, [&](CudaStream& s) {
-    if (!text_encoder_.is_loaded()) {
-      text_encoder_.load(text_weights_path, tokenizer_path, s);
-    }
-  });
-  launch_loader(2, [&](CudaStream& s) {
-    if (!video_vae_.is_loaded()) {
-      video_vae_.load(video_vae_path, s);
-    }
-  });
-  if (!audio_path.empty()) {
-    launch_loader(3, [&](CudaStream& s) {
-      if (!audio_vae_.is_loaded()) {
-        audio_vae_.load(audio_path, s);
+        bg_video_vae_err_ = std::current_exception();
       }
     });
   }
 
-  for (auto& w : workers) {
-    if (w.joinable()) w.join();
+  bg_audio_vae_err_ = nullptr;
+  bg_audio_vae_ms_ = 0.0;
+  if (!audio_path.empty() && !audio_vae_.is_loaded()) {
+    bg_audio_vae_thread_ = std::thread([this, dev, audio_path]() {
+      try {
+        const auto t0 = Clock::now();
+        H3CUDA_CUDA_CHECK(cudaSetDevice(dev));
+        CudaStream local_stream;
+        audio_vae_.load(audio_path, local_stream);
+        local_stream.sync();
+        bg_audio_vae_ms_ = elapsed_ms(t0, Clock::now());
+      } catch (...) {
+        bg_audio_vae_err_ = std::current_exception();
+      }
+    });
   }
-  for (auto& e : errs) {
-    if (e) std::rethrow_exception(e);
+
+  t_dit.join();
+  t_qwen.join();
+  if (crit_errs[0] || crit_errs[1]) {
+    join_bg_video_vae(/*rethrow=*/false);
+    join_bg_audio_vae(/*rethrow=*/false);
+    if (crit_errs[0]) std::rethrow_exception(crit_errs[0]);
+    std::rethrow_exception(crit_errs[1]);
   }
 
   stream_.sync();
@@ -615,19 +689,28 @@ void RenderEngine::init(const ServerOptions& opts) {
   std::ostringstream ready_ss;
   ready_ss << std::fixed << std::setprecision(2) << "[h3cuda] Engine ready on " << gpu_name_
            << " (partition=" << active_partition_ << ") in " << (total_ms / 1000.0) << " s"
-           << std::setprecision(1) << " [dit=" << load_ms[0] << "ms, qwen3vl=" << load_ms[1]
-           << "ms, video_vae=" << load_ms[2] << "ms, audio_vae=" << load_ms[3] << "ms]\n";
+           << std::setprecision(1) << " [dit=" << crit_ms[0] << "ms, qwen3vl=" << crit_ms[1]
+           << "ms; video_vae=" << (video_vae_.is_loaded() ? "ready" : "async")
+           << ", audio_vae=" << (audio_vae_.is_loaded() ? "ready" : (audio_path.empty() ? "none" : "async")) << "]\n";
   std::cerr << ready_ss.str();
 }
 
 void RenderEngine::free_standby_vram() {
   std::lock_guard<std::mutex> lk(mu_);
+  join_bg_video_vae(/*rethrow=*/false);
+  join_bg_audio_vae(/*rethrow=*/false);
   stream_.sync();
+  if (audio_stream_) audio_stream_->sync();
   prompt_lru_.clear();
   prompt_map_.clear();
+  image_lru_.clear();
+  image_map_.clear();
   text_encoder_.free_vram();
   video_vae_.free_vram();
   audio_vae_.free_vram();
+  audio_arena_.reserve(0);
+  audio_blas_.reset();
+  audio_stream_.reset();
   arena_.reserve(0);
 }
 
@@ -826,8 +909,8 @@ RenderMetrics RenderEngine::render(const RenderJob& job) {
     std::vector<RefImageRGB> qwen_imgs;
     qwen_imgs.reserve(qwen_img_paths.size());
     for (const auto& p : qwen_img_paths) {
-      auto img = load_image_rgb(p);
-      qwen_imgs.push_back(RefImageRGB{std::move(img.rgb), img.width, img.height});
+      const auto& img = get_image_rgb_cached(p);
+      qwen_imgs.push_back(RefImageRGB{img.rgb, img.width, img.height});
     }
     text_res = text_encoder_.encode(job.prompt, mode_str, qwen_imgs, num_standalone_ref_audios, blas_, arena_, stream_);
 
@@ -848,13 +931,13 @@ RenderMetrics RenderEngine::render(const RenderJob& job) {
   if (req.mode == TaskMode::FL2VA) {
     ensure_video_vae();
     if (!job.first_frame.empty()) {
-      auto img = load_image_rgb(job.first_frame);
+      const auto& img = get_image_rgb_cached(job.first_frame);
       auto resized = resize_lanczos_rgb(img.rgb.data(), img.width, img.height, req.width, req.height);
       auto lat = video_vae_.encode_image(resized.data(), req.height, req.width, req.seed, blas_, arena_, stream_);
       req.visual_conds.push_back(RenderRequest::VisualCond{std::move(lat), 1, req.height / 16, req.width / 16, 0});
     }
     if (!job.last_frame.empty()) {
-      auto img = load_image_rgb(job.last_frame);
+      const auto& img = get_image_rgb_cached(job.last_frame);
       auto resized = resize_lanczos_rgb(img.rgb.data(), img.width, img.height, req.width, req.height);
       auto lat = video_vae_.encode_image(resized.data(), req.height, req.width, req.seed + 1, blas_, arena_, stream_);
       req.visual_conds.push_back(RenderRequest::VisualCond{std::move(lat), 1, req.height / 16, req.width / 16, -1});
@@ -863,7 +946,7 @@ RenderMetrics RenderEngine::render(const RenderJob& job) {
     ensure_video_vae();
     int idx = 0;
     for (const auto& rp : ref_image_paths) {
-      auto img = load_image_rgb(rp);
+      const auto& img = get_image_rgb_cached(rp);
       auto [rw, rh] = fit_ref_dimensions_32(img.width, img.height, req.width, req.height);
       auto resized = resize_lanczos_rgb(img.rgb.data(), img.width, img.height, rw, rh);
       auto lat = video_vae_.encode_image(resized.data(), rh, rw, req.seed + idx, blas_, arena_, stream_);
@@ -902,21 +985,65 @@ RenderMetrics RenderEngine::render(const RenderJob& job) {
   SampleResult sample_res = dit_.sample(req, blas_, arena_, stream_);
   tl_last_step_ms = sample_res.step_ms;
 
-  // 6. Decode Audio (if requested) + Stream Video VAE chunks directly into AsyncMp4Writer!
+  // 6. Decode Audio (overlapped with Video VAE Chunk 0 on AudioMode::Generate) + Stream Video VAE -> AsyncMp4Writer!
   const auto t_dec0 = Clock::now();
   ensure_video_vae();
 
   std::filesystem::path temp_wav;
   bool delete_temp_wav = false;
   const uint64_t seq = job_seq_.fetch_add(1, std::memory_order_relaxed);
+  std::thread audio_thread;
+  std::exception_ptr audio_err;
+  struct AudioThreadGuard {
+    std::thread& t;
+    ~AudioThreadGuard() {
+      if (t.joinable()) t.join();
+    }
+  } audio_guard{audio_thread};
+
   if (req.audio_mode == AudioMode::Generate) {
     ensure_audio_vae();
-    auto decoded_pcm = audio_vae_.decode_stereo(sample_res.audio_latents, sample_res.audio_t, blas_, arena_, stream_);
-    const int num_samples = static_cast<int>(decoded_pcm.size() / 2);
     temp_wav = std::filesystem::temp_directory_path() /
                ("h3cuda_gen_" + std::to_string(::getpid()) + "_" + std::to_string(seq) + ".wav");
-    write_wav_stereo_32k_f32(temp_wav, decoded_pcm.data(), num_samples);
     delete_temp_wav = true;
+
+    const std::size_t out_samples = static_cast<std::size_t>(std::max(1, sample_res.audio_t)) * AudioVAE::kHopLength;
+    const std::size_t max_act_elems = std::max<std::size_t>(static_cast<std::size_t>(sample_res.audio_t) * 2048,
+                                                            out_samples * 8);
+    const std::size_t audio_arena_need = (8ULL * max_act_elems + (24ULL << 20)) * sizeof(float) + 16ULL * 256ULL;
+
+    bool can_overlap = false;
+    if (sample_res.audio_t > 0) {
+      std::size_t free_b = 0, total_b = 0;
+      const std::size_t extra_need = (audio_blas_ ? 0ULL : (24ULL << 20)) +
+                                     (audio_arena_.capacity() < audio_arena_need ? audio_arena_need : 0ULL);
+      if (cudaMemGetInfo(&free_b, &total_b) == cudaSuccess && free_b > extra_need + (256ULL << 20)) {
+        if (!audio_stream_) audio_stream_ = std::make_unique<CudaStream>();
+        if (!audio_blas_) audio_blas_ = std::make_unique<BlasEngine>(16ULL << 20);
+        if (audio_arena_.capacity() < audio_arena_need) audio_arena_.reserve(audio_arena_need);
+        can_overlap = true;
+      }
+    }
+
+    if (can_overlap) {
+      // Launch AudioVAE decode + WAV write concurrently with VideoVAE Chunk 0 (~0.35s completely hidden in ~1.0s)!
+      audio_thread = std::thread([this, &sample_res, temp_wav, &audio_err]() {
+        try {
+          H3CUDA_CUDA_CHECK(cudaSetDevice(device_id_));
+          auto decoded_pcm = audio_vae_.decode_stereo(sample_res.audio_latents, sample_res.audio_t, *audio_blas_,
+                                                      audio_arena_, *audio_stream_);
+          const int num_samples = static_cast<int>(decoded_pcm.size() / 2);
+          write_wav_stereo_32k_f32(temp_wav, decoded_pcm.data(), num_samples);
+        } catch (...) {
+          audio_err = std::current_exception();
+        }
+      });
+    } else {
+      auto decoded_pcm =
+          audio_vae_.decode_stereo(sample_res.audio_latents, sample_res.audio_t, blas_, arena_, stream_);
+      const int num_samples = static_cast<int>(decoded_pcm.size() / 2);
+      write_wav_stereo_32k_f32(temp_wav, decoded_pcm.data(), num_samples);
+    }
   } else if (req.audio_mode == AudioMode::LockSource && driving_audio.num_samples > 0) {
     const int target_samples =
         std::min(driving_audio.num_samples, static_cast<int>(std::llround(double(req.frames) / 24.0 * 32000.0)));
@@ -932,15 +1059,36 @@ RenderMetrics RenderEngine::render(const RenderJob& job) {
 
   const bool direct_yuv420p = (job.pix_fmt == "yuv420p") && ((req.width & 1) == 0) && ((req.height & 1) == 0);
   AsyncMp4Writer writer;
-  writer.start(job.out, req.width, req.height, /*fps=*/24, job.crf, job.pix_fmt, temp_wav, delete_temp_wav,
-               direct_yuv420p ? "yuv420p" : "rgb24");
-  video_vae_.decode_video_device(sample_res.d_video_latents, sample_res.latent_t, req.height, req.width, req.frames,
-                                 blas_, arena_, stream_,
-                                 [&](const uint8_t* frame_bytes, int num_frames, int /*h*/, int /*w*/) {
-                                   writer.push_frames(frame_bytes, num_frames);
-                                 },
-                                 direct_yuv420p);
-  writer.finish();
+  bool writer_started = false;
+  auto start_writer_once = [&]() {
+    if (writer_started) return;
+    if (audio_thread.joinable()) audio_thread.join();
+    if (audio_err) std::rethrow_exception(audio_err);
+    writer.start(job.out, req.width, req.height, /*fps=*/24, job.crf, job.pix_fmt, temp_wav, delete_temp_wav,
+                 direct_yuv420p ? "yuv420p" : "rgb24");
+    writer_started = true;
+  };
+  if (!audio_thread.joinable()) {
+    start_writer_once();
+  }
+  try {
+    video_vae_.decode_video_device(sample_res.d_video_latents, sample_res.latent_t, req.height, req.width, req.frames,
+                                   blas_, arena_, stream_,
+                                   [&](const uint8_t* frame_bytes, int num_frames, int /*h*/, int /*w*/) {
+                                     start_writer_once();
+                                     writer.push_frames(frame_bytes, num_frames);
+                                   },
+                                   direct_yuv420p);
+    start_writer_once();
+    writer.finish();
+  } catch (...) {
+    if (audio_thread.joinable()) audio_thread.join();
+    if (!writer_started && delete_temp_wav && !temp_wav.empty()) {
+      std::error_code ec;
+      std::filesystem::remove(temp_wav, ec);
+    }
+    throw;
+  }
   const auto t_dec1 = Clock::now();
 
   RenderMetrics m;

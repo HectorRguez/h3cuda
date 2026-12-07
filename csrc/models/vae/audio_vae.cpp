@@ -76,8 +76,8 @@ constexpr int kEncResDils[3] = {1, 3, 9};
 constexpr float kLayerNormEps = 1e-5f;
 
 struct Conv1dW {
-  DeviceBuffer weight;  // [out_c, in_c * K] FP32
-  DeviceBuffer bias;    // [out_c] FP32 (optional)
+  const float* weight = nullptr;  // [out_c, in_c * K] FP32
+  const float* bias = nullptr;    // [out_c] FP32 (optional)
   bool has_bias = false;
   int in_c = 0;
   int out_c = 0;
@@ -85,18 +85,18 @@ struct Conv1dW {
 };
 
 struct ConvTranspose1dW {
-  DeviceBuffer weight_t;  // [out_c * K, in_c] FP32 (transposed from [in_c, out_c, K])
-  DeviceBuffer bias;      // [out_c] FP32
+  const float* weight_t = nullptr;  // [out_c * K, in_c] FP32 (transposed from [in_c, out_c, K])
+  const float* bias = nullptr;      // [out_c] FP32
   int in_c = 0;
   int out_c = 0;
   int K = 1;
 };
 
 struct AliasFreeActW {
-  DeviceBuffer up_filter;          // [12] FP32
-  DeviceBuffer down_filter;        // [12] FP32
-  DeviceBuffer alpha_exp;          // [C] FP32 = exp(alpha)
-  DeviceBuffer inv_beta_exp_eps;   // [C] FP32 = 1 / (exp(beta) + 1e-9)
+  const float* up_filter = nullptr;         // [12] FP32
+  const float* down_filter = nullptr;       // [12] FP32
+  const float* alpha_exp = nullptr;         // [C] FP32 = exp(alpha)
+  const float* inv_beta_exp_eps = nullptr;  // [C] FP32 = 1 / (exp(beta) + 1e-9)
   int C = 0;
 };
 
@@ -109,29 +109,59 @@ struct AMPBlock1W {
 };
 
 struct LinearW {
-  DeviceBuffer weight;  // [N, K] FP32
-  DeviceBuffer bias;    // [N] FP32
+  const float* weight = nullptr;  // [N, K] FP32
+  const float* bias = nullptr;    // [N] FP32
   int N = 0;
   int K = 0;
 };
 
 struct LayerNormW {
-  DeviceBuffer weight;
-  DeviceBuffer bias;
+  const float* weight = nullptr;
+  const float* bias = nullptr;
   int D = 0;
 };
 
 struct EncResUnitW {
-  DeviceBuffer alpha0;
+  const float* alpha0 = nullptr;
   Conv1dW conv1;  // k=7, dil={1,3,9}
-  DeviceBuffer alpha2;
+  const float* alpha2 = nullptr;
   Conv1dW conv3;  // k=1
 };
 
 struct EncBlockW {
   EncResUnitW units[3];
-  DeviceBuffer alpha3;
+  const float* alpha3 = nullptr;
   Conv1dW down_conv;  // k=2*rate, stride=rate, pad=(rate+1)/2
+};
+
+// Packs all AudioVAE FP32 weights into one contiguous 256-byte-aligned GPU slab (1 cudaMalloc + 1 H2D DMA).
+struct HostSlabBuilder {
+  std::vector<uint8_t> bytes;
+  std::vector<std::pair<const float**, std::size_t>> fixups;
+
+  HostSlabBuilder() { bytes.reserve(256ULL << 20); }
+
+  void push(const float* src, std::size_t count, const float** dst_ptr) {
+    if (count == 0) {
+      *dst_ptr = nullptr;
+      return;
+    }
+    const std::size_t off = align_up(bytes.size(), 256);
+    const std::size_t nb = count * sizeof(float);
+    bytes.resize(off + nb);
+    std::memcpy(bytes.data() + off, src, nb);
+    fixups.emplace_back(dst_ptr, off);
+  }
+
+  void commit(DeviceBuffer& slab, cudaStream_t stream) {
+    if (bytes.empty()) return;
+    slab.alloc(bytes.size());
+    H3CUDA_CUDA_CHECK(cudaMemcpyAsync(slab.data(), bytes.data(), bytes.size(), cudaMemcpyHostToDevice, stream));
+    auto* base = slab.data<uint8_t>();
+    for (const auto& [ptr_slot, off] : fixups) {
+      *ptr_slot = reinterpret_cast<const float*>(base + off);
+    }
+  }
 };
 
 // Reconstructs PyTorch weight_norm(dim=0): w[d0, :] = g[d0] * v[d0, :] / ||v[d0, :]||_2.
@@ -180,7 +210,7 @@ std::vector<float> load_reconstructed_wn_weight(const SafeTensorsReader& r, cons
   return w;
 }
 
-void load_conv1d(const SafeTensorsReader& r, const std::string& prefix, Conv1dW& out, cudaStream_t stream,
+void load_conv1d(const SafeTensorsReader& r, const std::string& prefix, Conv1dW& out, HostSlabBuilder& sb,
                  bool expect_bias = true) {
   std::vector<int64_t> shape;
   auto w = load_reconstructed_wn_weight(r, prefix, shape);
@@ -190,22 +220,23 @@ void load_conv1d(const SafeTensorsReader& r, const std::string& prefix, Conv1dW&
   out.out_c = static_cast<int>(shape[0]);
   out.in_c = static_cast<int>(shape[1]);
   out.K = static_cast<int>(shape[2]);
-  out.weight.copy_from_host(w.data(), w.size() * sizeof(float), stream);
+  sb.push(w.data(), w.size(), &out.weight);
 
   const std::string bkey = prefix + ".bias";
   if (r.has(bkey)) {
     auto b = r.load_f32(bkey);
-    out.bias.copy_from_host(b.data(), b.size() * sizeof(float), stream);
+    sb.push(b.data(), b.size(), &out.bias);
     out.has_bias = true;
   } else if (expect_bias) {
     throw std::runtime_error("AudioVAE: missing bias for " + prefix);
   } else {
+    out.bias = nullptr;
     out.has_bias = false;
   }
 }
 
 void load_conv_transpose1d(const SafeTensorsReader& r, const std::string& prefix, ConvTranspose1dW& out,
-                           cudaStream_t stream) {
+                           HostSlabBuilder& sb) {
   std::vector<int64_t> shape;
   auto w = load_reconstructed_wn_weight(r, prefix, shape);
   if (shape.size() != 3) {
@@ -229,14 +260,14 @@ void load_conv_transpose1d(const SafeTensorsReader& r, const std::string& prefix
   out.in_c = in_c;
   out.out_c = out_c;
   out.K = K;
-  out.weight_t.copy_from_host(wt.data(), wt.size() * sizeof(float), stream);
+  sb.push(wt.data(), wt.size(), &out.weight_t);
 
   auto b = r.load_f32(prefix + ".bias");
-  out.bias.copy_from_host(b.data(), b.size() * sizeof(float), stream);
+  sb.push(b.data(), b.size(), &out.bias);
 }
 
 void load_alias_free_act(const SafeTensorsReader& r, const std::string& prefix, AliasFreeActW& out,
-                         cudaStream_t stream) {
+                         HostSlabBuilder& sb) {
   auto alpha = r.load_f32(prefix + ".act.alpha");
   auto beta = r.load_f32(prefix + ".act.beta");
   auto up_f = r.load_f32(prefix + ".upsample.filter");
@@ -251,38 +282,40 @@ void load_alias_free_act(const SafeTensorsReader& r, const std::string& prefix, 
     a_exp[c] = std::exp(alpha[c]);
     inv_b[c] = static_cast<float>(1.0 / (std::exp(static_cast<double>(beta[c])) + 1e-9));
   }
-  out.alpha_exp.copy_from_host(a_exp.data(), a_exp.size() * sizeof(float), stream);
-  out.inv_beta_exp_eps.copy_from_host(inv_b.data(), inv_b.size() * sizeof(float), stream);
-  out.up_filter.copy_from_host(up_f.data(), up_f.size() * sizeof(float), stream);
-  out.down_filter.copy_from_host(down_f.data(), down_f.size() * sizeof(float), stream);
+  sb.push(a_exp.data(), a_exp.size(), &out.alpha_exp);
+  sb.push(inv_b.data(), inv_b.size(), &out.inv_beta_exp_eps);
+  sb.push(up_f.data(), up_f.size(), &out.up_filter);
+  sb.push(down_f.data(), down_f.size(), &out.down_filter);
 }
 
-void load_linear(const SafeTensorsReader& r, const std::string& prefix, LinearW& out, cudaStream_t stream) {
+void load_linear(const SafeTensorsReader& r, const std::string& prefix, LinearW& out, HostSlabBuilder& sb) {
   const TensorMeta& wm = r.meta(prefix + ".weight");
   out.N = static_cast<int>(wm.shape[0]);
   out.K = static_cast<int>(wm.shape[1]);
   auto w = r.load_f32(prefix + ".weight");
   auto b = r.load_f32(prefix + ".bias");
-  out.weight.copy_from_host(w.data(), w.size() * sizeof(float), stream);
-  out.bias.copy_from_host(b.data(), b.size() * sizeof(float), stream);
+  sb.push(w.data(), w.size(), &out.weight);
+  sb.push(b.data(), b.size(), &out.bias);
 }
 
-void load_layernorm(const SafeTensorsReader& r, const std::string& prefix, LayerNormW& out, cudaStream_t stream) {
+void load_layernorm(const SafeTensorsReader& r, const std::string& prefix, LayerNormW& out, HostSlabBuilder& sb) {
   auto w = r.load_f32(prefix + ".weight");
   auto b = r.load_f32(prefix + ".bias");
   out.D = static_cast<int>(w.size());
-  out.weight.copy_from_host(w.data(), w.size() * sizeof(float), stream);
-  out.bias.copy_from_host(b.data(), b.size() * sizeof(float), stream);
+  sb.push(w.data(), w.size(), &out.weight);
+  sb.push(b.data(), b.size(), &out.bias);
 }
 
-void upload_f32_vec(const SafeTensorsReader& r, const std::string& key, DeviceBuffer& dst, cudaStream_t stream) {
+void upload_f32_vec(const SafeTensorsReader& r, const std::string& key, const float*& dst, HostSlabBuilder& sb) {
   auto v = r.load_f32(key);
-  dst.copy_from_host(v.data(), v.size() * sizeof(float), stream);
+  sb.push(v.data(), v.size(), &dst);
 }
 
 }  // namespace
 
 struct AudioVAE::Impl {
+  DeviceBuffer weight_slab;
+
   // Decoder (BigVGAN 32 kHz)
   Conv1dW dec_in_proj;
   Conv1dW conv_pre;
@@ -295,15 +328,15 @@ struct AudioVAE::Impl {
   bool has_encoder = false;
   Conv1dW enc_in;
   EncBlockW enc_blocks[kNumEncStages];
-  DeviceBuffer enc_final_alpha;
+  const float* enc_final_alpha = nullptr;
   Conv1dW enc_final_conv;
 
   LayerNormW pre_norm1;
   LayerNormW pre_norm2;
   LayerNormW pre_norm3;
   LinearW pre_proj;
-  DeviceBuffer attn_qkv_w;     // [6144, 2048]
-  DeviceBuffer attn_qkv_bias;  // [6144] = cat(q_bias, zero_k_bias, v_bias)
+  const float* attn_qkv_w = nullptr;     // [6144, 2048]
+  const float* attn_qkv_bias = nullptr;  // [6144] = cat(q_bias, zero_k_bias, v_bias)
   LinearW attn_proj;
   LayerNormW mlp_norm;
   LinearW mlp_w0;
@@ -323,12 +356,12 @@ struct AudioVAE::Impl {
     std::size_t max_t_out = std::max<std::size_t>(1, tmp_lc_cap_floats / std::max(1, conv.out_c));
     int chunk_t = static_cast<int>(std::min<std::size_t>({static_cast<std::size_t>(L_out), max_t_col, max_t_out}));
 
-    const float* bias_ptr = conv.has_bias ? conv.bias.data<float>() : nullptr;
+    const float* bias_ptr = conv.has_bias ? conv.bias : nullptr;
     for (int t0 = 0; t0 < L_out; t0 += chunk_t) {
       int tc = std::min(chunk_t, L_out - t0);
       audio_vae_kernels::im2col_1d_cl_f32(x_cl, col_buf, conv.in_c, L_in, t0, tc, conv.K, stride, pad, dilation,
                                           stream);
-      blas.gemm_f32_tn(tc, conv.out_c, col_w, col_buf, conv.weight.data<float>(), tmp_lc_buf, bias_ptr, stream);
+      blas.gemm_f32_tn(tc, conv.out_c, col_w, col_buf, conv.weight, tmp_lc_buf, bias_ptr, stream);
       audio_vae_kernels::transpose_lc_to_cl_slice_f32(tmp_lc_buf, out_cl, t0, tc, L_out, conv.out_c, stream);
     }
   }
@@ -357,17 +390,17 @@ struct AudioVAE::Impl {
       int t_in_cnt = t_in_max - t_in_min + 1;
 
       const float* x_slice = x_lc_buf + static_cast<std::size_t>(t_in_min) * up.in_c;
-      blas.gemm_f32_tn(t_in_cnt, col_w, up.in_c, x_slice, up.weight_t.data<float>(), col_buf, nullptr, stream);
-      audio_vae_kernels::col2im_1d_cl_slice_f32(col_buf, up.bias.data<float>(), out_cl, up.out_c, t_in_min, t_in_cnt,
-                                                L_in, t_out0, t_out_cnt, L_out, up.K, stride, pad, stream);
+      blas.gemm_f32_tn(t_in_cnt, col_w, up.in_c, x_slice, up.weight_t, col_buf, nullptr, stream);
+      audio_vae_kernels::col2im_1d_cl_slice_f32(col_buf, up.bias, out_cl, up.out_c, t_in_min, t_in_cnt, L_in, t_out0,
+                                                t_out_cnt, L_out, up.K, stride, pad, stream);
     }
   }
 
   void run_alias_free_act(const AliasFreeActW& act, const float* x_cl, float* up_buf, float* out_cl, int L,
                           cudaStream_t stream) {
-    audio_vae_kernels::upsample1d_snakebeta_f32(x_cl, act.up_filter.data<float>(), act.alpha_exp.data<float>(),
-                                                act.inv_beta_exp_eps.data<float>(), up_buf, act.C, L, stream);
-    audio_vae_kernels::downsample1d_2x_f32(up_buf, act.down_filter.data<float>(), out_cl, act.C, L, stream);
+    audio_vae_kernels::upsample1d_snakebeta_f32(x_cl, act.up_filter, act.alpha_exp, act.inv_beta_exp_eps, up_buf, act.C,
+                                                L, stream);
+    audio_vae_kernels::downsample1d_2x_f32(up_buf, act.down_filter, out_cl, act.C, L, stream);
   }
 };
 
@@ -394,13 +427,14 @@ void AudioVAE::load(const std::filesystem::path& safetensors_path, cudaStream_t 
   }
 
   auto impl = std::make_unique<Impl>();
+  HostSlabBuilder sb;
 
   // Decoder weights
-  load_conv1d(reader, pfx + "dec_in_proj", impl->dec_in_proj, stream, true);
-  load_conv1d(reader, pfx + "decoder.conv_pre", impl->conv_pre, stream, true);
+  load_conv1d(reader, pfx + "dec_in_proj", impl->dec_in_proj, sb, true);
+  load_conv1d(reader, pfx + "decoder.conv_pre", impl->conv_pre, sb, true);
 
   for (int i = 0; i < kNumUpsamples; ++i) {
-    load_conv_transpose1d(reader, pfx + "decoder.ups." + std::to_string(i) + ".0", impl->ups[i], stream);
+    load_conv_transpose1d(reader, pfx + "decoder.ups." + std::to_string(i) + ".0", impl->ups[i], sb);
   }
 
   for (int i = 0; i < kNumUpsamples; ++i) {
@@ -412,47 +446,47 @@ void AudioVAE::load(const std::filesystem::path& safetensors_path, cudaStream_t 
       rb.C = ch;
       rb.K = kResKernels[j];
       for (int a = 0; a < 6; ++a) {
-        load_alias_free_act(reader, rp + "activations." + std::to_string(a), rb.acts[a], stream);
+        load_alias_free_act(reader, rp + "activations." + std::to_string(a), rb.acts[a], sb);
       }
       for (int m = 0; m < 3; ++m) {
-        load_conv1d(reader, rp + "convs1." + std::to_string(m), rb.convs1[m], stream, true);
-        load_conv1d(reader, rp + "convs2." + std::to_string(m), rb.convs2[m], stream, true);
+        load_conv1d(reader, rp + "convs1." + std::to_string(m), rb.convs1[m], sb, true);
+        load_conv1d(reader, rp + "convs2." + std::to_string(m), rb.convs2[m], sb, true);
       }
     }
   }
 
-  load_alias_free_act(reader, pfx + "decoder.activation_post", impl->activation_post, stream);
-  load_conv1d(reader, pfx + "decoder.conv_post", impl->conv_post, stream, /*expect_bias=*/false);
+  load_alias_free_act(reader, pfx + "decoder.activation_post", impl->activation_post, sb);
+  load_conv1d(reader, pfx + "decoder.conv_post", impl->conv_post, sb, /*expect_bias=*/false);
 
   // Encoder weights
   if (reader.has(pfx + "encoder.block.0.weight_v") || reader.has(pfx + "encoder.block.0.weight") ||
       reader.has(pfx + "encoder.block.0.parametrizations.weight.original1")) {
     impl->has_encoder = true;
-    load_conv1d(reader, pfx + "encoder.block.0", impl->enc_in, stream, true);
+    load_conv1d(reader, pfx + "encoder.block.0", impl->enc_in, sb, true);
     for (int s = 0; s < kNumEncStages; ++s) {
       const std::string sp = pfx + "encoder.block." + std::to_string(s + 1) + ".block.";
       auto& eb = impl->enc_blocks[s];
       for (int r = 0; r < 3; ++r) {
         const std::string rp = sp + std::to_string(r) + ".block.";
-        upload_f32_vec(reader, rp + "0.alpha", eb.units[r].alpha0, stream);
-        load_conv1d(reader, rp + "1", eb.units[r].conv1, stream, true);
-        upload_f32_vec(reader, rp + "2.alpha", eb.units[r].alpha2, stream);
-        load_conv1d(reader, rp + "3", eb.units[r].conv3, stream, true);
+        upload_f32_vec(reader, rp + "0.alpha", eb.units[r].alpha0, sb);
+        load_conv1d(reader, rp + "1", eb.units[r].conv1, sb, true);
+        upload_f32_vec(reader, rp + "2.alpha", eb.units[r].alpha2, sb);
+        load_conv1d(reader, rp + "3", eb.units[r].conv3, sb, true);
       }
-      upload_f32_vec(reader, sp + "3.alpha", eb.alpha3, stream);
-      load_conv1d(reader, sp + "4", eb.down_conv, stream, true);
+      upload_f32_vec(reader, sp + "3.alpha", eb.alpha3, sb);
+      load_conv1d(reader, sp + "4", eb.down_conv, sb, true);
     }
-    upload_f32_vec(reader, pfx + "encoder.block.6.alpha", impl->enc_final_alpha, stream);
-    load_conv1d(reader, pfx + "encoder.block.7", impl->enc_final_conv, stream, true);
+    upload_f32_vec(reader, pfx + "encoder.block.6.alpha", impl->enc_final_alpha, sb);
+    load_conv1d(reader, pfx + "encoder.block.7", impl->enc_final_conv, sb, true);
 
     // pre_block (AttnProjection)
     const std::string pp = pfx + "pre_block.";
-    load_layernorm(reader, pp + "norm1", impl->pre_norm1, stream);
-    load_layernorm(reader, pp + "norm2", impl->pre_norm2, stream);
-    load_layernorm(reader, pp + "norm3", impl->pre_norm3, stream);
-    load_linear(reader, pp + "proj", impl->pre_proj, stream);
+    load_layernorm(reader, pp + "norm1", impl->pre_norm1, sb);
+    load_layernorm(reader, pp + "norm2", impl->pre_norm2, sb);
+    load_layernorm(reader, pp + "norm3", impl->pre_norm3, sb);
+    load_linear(reader, pp + "proj", impl->pre_proj, sb);
 
-    upload_f32_vec(reader, pp + "attn.qkv.weight", impl->attn_qkv_w, stream);
+    upload_f32_vec(reader, pp + "attn.qkv.weight", impl->attn_qkv_w, sb);
     auto q_bias = reader.load_f32(pp + "attn.q_bias");
     auto v_bias = reader.load_f32(pp + "attn.v_bias");
     std::vector<float> k_bias(q_bias.size(), 0.0f);
@@ -464,17 +498,18 @@ void AudioVAE::load(const std::filesystem::path& safetensors_path, cudaStream_t 
     qkv_bias.insert(qkv_bias.end(), q_bias.begin(), q_bias.end());
     qkv_bias.insert(qkv_bias.end(), k_bias.begin(), k_bias.end());
     qkv_bias.insert(qkv_bias.end(), v_bias.begin(), v_bias.end());
-    impl->attn_qkv_bias.copy_from_host(qkv_bias.data(), qkv_bias.size() * sizeof(float), stream);
+    sb.push(qkv_bias.data(), qkv_bias.size(), &impl->attn_qkv_bias);
 
-    load_linear(reader, pp + "attn.proj", impl->attn_proj, stream);
-    load_layernorm(reader, pp + "mlp.norm", impl->mlp_norm, stream);
-    load_linear(reader, pp + "mlp.w0", impl->mlp_w0, stream);
-    load_linear(reader, pp + "mlp.w1", impl->mlp_w1, stream);
-    load_linear(reader, pp + "mlp.w2", impl->mlp_w2, stream);
+    load_linear(reader, pp + "attn.proj", impl->attn_proj, sb);
+    load_layernorm(reader, pp + "mlp.norm", impl->mlp_norm, sb);
+    load_linear(reader, pp + "mlp.w0", impl->mlp_w0, sb);
+    load_linear(reader, pp + "mlp.w1", impl->mlp_w1, sb);
+    load_linear(reader, pp + "mlp.w2", impl->mlp_w2, sb);
 
-    load_conv1d(reader, pfx + "mean_proj", impl->mean_proj, stream, true);
+    load_conv1d(reader, pfx + "mean_proj", impl->mean_proj, sb, true);
   }
 
+  sb.commit(impl->weight_slab, stream);
   H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
   impl_ = std::move(impl);
   loaded_ = true;
@@ -483,7 +518,6 @@ void AudioVAE::load(const std::filesystem::path& safetensors_path, cudaStream_t 
 std::vector<float> AudioVAE::decode_stereo(const std::vector<float>& latents_2t_32, int audio_t, BlasEngine& blas,
                                            Arena& arena, cudaStream_t stream) {
   if (!loaded_ || !impl_) throw std::runtime_error("AudioVAE::decode_stereo called before load()");
-  (void)arena;
   if (audio_t <= 0) return {};
   const std::size_t expected_in = static_cast<std::size_t>(kChannels) * audio_t * kLatentChannels;
   if (latents_2t_32.size() < expected_in) {
@@ -500,15 +534,24 @@ std::vector<float> AudioVAE::decode_stereo(const std::vector<float>& latents_2t_
   const std::size_t col_cap_floats = 16ULL << 20;     // 64 MiB chunked im2col / col2im buffer
   const std::size_t tmp_lc_cap_floats = 8ULL << 20;   // 32 MiB chunked GEMM output buffer
 
-  DeviceBuffer d_x(max_act_elems * sizeof(float));
-  DeviceBuffer d_y(max_act_elems * sizeof(float));
-  DeviceBuffer d_xr(max_act_elems * sizeof(float));
-  DeviceBuffer d_xt(max_act_elems * sizeof(float));
-  DeviceBuffer d_xt2(max_act_elems * sizeof(float));
-  DeviceBuffer d_xsum(max_act_elems * sizeof(float));
-  DeviceBuffer d_up2x(max_act_elems * 2 * sizeof(float));
-  DeviceBuffer d_col(col_cap_floats * sizeof(float));
-  DeviceBuffer d_tmp_lc(tmp_lc_cap_floats * sizeof(float));
+  const std::size_t need_bytes =
+      (8ULL * max_act_elems + col_cap_floats + tmp_lc_cap_floats) * sizeof(float) + 16ULL * 256ULL;
+  Arena fallback_arena;
+  Arena* use_arena = &arena;
+  if (arena.capacity() < arena.used() + need_bytes) {
+    fallback_arena.reserve(need_bytes);
+    use_arena = &fallback_arena;
+  }
+  Arena::Scope sc(*use_arena);
+  float* d_x = use_arena->alloc<float>(max_act_elems);
+  float* d_y = use_arena->alloc<float>(max_act_elems);
+  float* d_xr = use_arena->alloc<float>(max_act_elems);
+  float* d_xt = use_arena->alloc<float>(max_act_elems);
+  float* d_xt2 = use_arena->alloc<float>(max_act_elems);
+  float* d_xsum = use_arena->alloc<float>(max_act_elems);
+  float* d_up2x = use_arena->alloc<float>(max_act_elems * 2);
+  float* d_col = use_arena->alloc<float>(col_cap_floats);
+  float* d_tmp_lc = use_arena->alloc<float>(tmp_lc_cap_floats);
 
   std::vector<float> h_z_cl(static_cast<std::size_t>(kLatentChannels) * audio_t);
 
@@ -521,16 +564,16 @@ std::vector<float> AudioVAE::decode_stereo(const std::vector<float>& latents_2t_
             ch_src[static_cast<std::size_t>(t) * kLatentChannels + c] * kAudioLatentsStd[c] + kAudioLatentsMean[c];
       }
     }
-    H3CUDA_CUDA_CHECK(cudaMemcpyAsync(d_y.data<float>(), h_z_cl.data(), h_z_cl.size() * sizeof(float),
+    H3CUDA_CUDA_CHECK(cudaMemcpyAsync(d_y, h_z_cl.data(), h_z_cl.size() * sizeof(float),
                                     cudaMemcpyHostToDevice, stream));
 
     // 2. dec_in_proj (32 -> 2048, k=1)
-    impl_->run_conv1d_cl(impl_->dec_in_proj, d_y.data<float>(), d_x.data<float>(), audio_t, 1, 0, 1,
-                         d_col.data<float>(), col_cap_floats, d_tmp_lc.data<float>(), tmp_lc_cap_floats, blas, stream);
+    impl_->run_conv1d_cl(impl_->dec_in_proj, d_y, d_x, audio_t, 1, 0, 1, d_col, col_cap_floats, d_tmp_lc,
+                         tmp_lc_cap_floats, blas, stream);
 
     // 3. conv_pre (2048 -> 1024, k=7, pad=3)
-    impl_->run_conv1d_cl(impl_->conv_pre, d_x.data<float>(), d_y.data<float>(), audio_t, 1, 3, 1,
-                         d_col.data<float>(), col_cap_floats, d_tmp_lc.data<float>(), tmp_lc_cap_floats, blas, stream);
+    impl_->run_conv1d_cl(impl_->conv_pre, d_x, d_y, audio_t, 1, 3, 1, d_col, col_cap_floats, d_tmp_lc,
+                         tmp_lc_cap_floats, blas, stream);
     std::swap(d_x, d_y);
 
     int cur_L = audio_t;
@@ -542,8 +585,8 @@ std::vector<float> AudioVAE::decode_stereo(const std::vector<float>& latents_2t_
       const int next_L = cur_L * u;
       const int out_c = impl_->ups[i].out_c;
 
-      impl_->run_conv_transpose1d_cl(impl_->ups[i], d_x.data<float>(), d_y.data<float>(), cur_L, u, up_pad,
-                                     d_tmp_lc.data<float>(), d_col.data<float>(), col_cap_floats, blas, stream);
+      impl_->run_conv_transpose1d_cl(impl_->ups[i], d_x, d_y, cur_L, u, up_pad, d_tmp_lc, d_col, col_cap_floats, blas,
+                                     stream);
       std::swap(d_x, d_y);
       cur_L = next_L;
 
@@ -551,49 +594,43 @@ std::vector<float> AudioVAE::decode_stereo(const std::vector<float>& latents_2t_
 
       for (int j = 0; j < kNumResKernels; ++j) {
         const auto& rb = impl_->resblocks[i * kNumResKernels + j];
-        H3CUDA_CUDA_CHECK(cudaMemcpyAsync(d_xr.data<float>(), d_x.data<float>(), stage_elems * sizeof(float),
-                                        cudaMemcpyDeviceToDevice, stream));
+        H3CUDA_CUDA_CHECK(cudaMemcpyAsync(d_xr, d_x, stage_elems * sizeof(float), cudaMemcpyDeviceToDevice, stream));
 
         for (int m = 0; m < 3; ++m) {
           const int dil = kResDilations[m];
           const int pad1 = ((rb.K - 1) * dil) / 2;
           const int pad2 = (rb.K - 1) / 2;
 
-          impl_->run_alias_free_act(rb.acts[2 * m], d_xr.data<float>(), d_up2x.data<float>(), d_xt.data<float>(), cur_L,
-                                    stream);
-          impl_->run_conv1d_cl(rb.convs1[m], d_xt.data<float>(), d_xt2.data<float>(), cur_L, 1, pad1, dil,
-                               d_col.data<float>(), col_cap_floats, d_tmp_lc.data<float>(), tmp_lc_cap_floats, blas,
-                               stream);
+          impl_->run_alias_free_act(rb.acts[2 * m], d_xr, d_up2x, d_xt, cur_L, stream);
+          impl_->run_conv1d_cl(rb.convs1[m], d_xt, d_xt2, cur_L, 1, pad1, dil, d_col, col_cap_floats, d_tmp_lc,
+                               tmp_lc_cap_floats, blas, stream);
 
-          impl_->run_alias_free_act(rb.acts[2 * m + 1], d_xt2.data<float>(), d_up2x.data<float>(), d_xt.data<float>(),
-                                    cur_L, stream);
-          impl_->run_conv1d_cl(rb.convs2[m], d_xt.data<float>(), d_xt2.data<float>(), cur_L, 1, pad2, 1,
-                               d_col.data<float>(), col_cap_floats, d_tmp_lc.data<float>(), tmp_lc_cap_floats, blas,
-                               stream);
+          impl_->run_alias_free_act(rb.acts[2 * m + 1], d_xt2, d_up2x, d_xt, cur_L, stream);
+          impl_->run_conv1d_cl(rb.convs2[m], d_xt, d_xt2, cur_L, 1, pad2, 1, d_col, col_cap_floats, d_tmp_lc,
+                               tmp_lc_cap_floats, blas, stream);
 
-          audio_vae_kernels::add_inplace_f32(d_xr.data<float>(), d_xt2.data<float>(), stage_elems, stream);
+          audio_vae_kernels::add_inplace_f32(d_xr, d_xt2, stage_elems, stream);
         }
 
         if (j == 0) {
-          H3CUDA_CUDA_CHECK(cudaMemcpyAsync(d_xsum.data<float>(), d_xr.data<float>(), stage_elems * sizeof(float),
-                                          cudaMemcpyDeviceToDevice, stream));
+          H3CUDA_CUDA_CHECK(cudaMemcpyAsync(d_xsum, d_xr, stage_elems * sizeof(float), cudaMemcpyDeviceToDevice,
+                                          stream));
         } else {
-          audio_vae_kernels::add_inplace_f32(d_xsum.data<float>(), d_xr.data<float>(), stage_elems, stream);
+          audio_vae_kernels::add_inplace_f32(d_xsum, d_xr, stage_elems, stream);
         }
       }
 
-      audio_vae_kernels::scale_f32(d_xsum.data<float>(), 1.0f / static_cast<float>(kNumResKernels), stage_elems, stream);
+      audio_vae_kernels::scale_f32(d_xsum, 1.0f / static_cast<float>(kNumResKernels), stage_elems, stream);
       std::swap(d_x, d_xsum);
     }
 
     // 5. activation_post -> conv_post (8 -> 1, k=7, pad=3, no bias) -> clamp [-1, 1]
-    impl_->run_alias_free_act(impl_->activation_post, d_x.data<float>(), d_up2x.data<float>(), d_y.data<float>(), cur_L,
-                              stream);
-    impl_->run_conv1d_cl(impl_->conv_post, d_y.data<float>(), d_x.data<float>(), cur_L, 1, 3, 1,
-                         d_col.data<float>(), col_cap_floats, d_tmp_lc.data<float>(), tmp_lc_cap_floats, blas, stream);
-    audio_vae_kernels::clamp_f32(d_x.data<float>(), -1.0f, 1.0f, out_samples, stream);
+    impl_->run_alias_free_act(impl_->activation_post, d_x, d_up2x, d_y, cur_L, stream);
+    impl_->run_conv1d_cl(impl_->conv_post, d_y, d_x, cur_L, 1, 3, 1, d_col, col_cap_floats, d_tmp_lc,
+                         tmp_lc_cap_floats, blas, stream);
+    audio_vae_kernels::clamp_f32(d_x, -1.0f, 1.0f, out_samples, stream);
 
-    H3CUDA_CUDA_CHECK(cudaMemcpyAsync(pcm_out.data() + static_cast<std::size_t>(ch) * out_samples, d_x.data<float>(),
+    H3CUDA_CUDA_CHECK(cudaMemcpyAsync(pcm_out.data() + static_cast<std::size_t>(ch) * out_samples, d_x,
                                     static_cast<std::size_t>(out_samples) * sizeof(float), cudaMemcpyDeviceToHost,
                                     stream));
   }
@@ -606,7 +643,6 @@ std::vector<float> AudioVAE::encode_stereo(const std::vector<float>& pcm_stereo_
                                            BlasEngine& blas, Arena& arena, cudaStream_t stream) {
   if (!loaded_ || !impl_) throw std::runtime_error("AudioVAE::encode_stereo called before load()");
   if (!impl_->has_encoder) throw std::runtime_error("AudioVAE::encode_stereo: checkpoint has no encoder weights");
-  (void)arena;
 
   if (num_samples <= 0) {
     out_t_enc = 0;
@@ -628,23 +664,35 @@ std::vector<float> AudioVAE::encode_stereo(const std::vector<float>& pcm_stereo_
   const std::size_t col_cap_floats = 16ULL << 20;     // 64 MiB
   const std::size_t tmp_lc_cap_floats = 8ULL << 20;   // 32 MiB
 
-  DeviceBuffer d_x(max_act_elems * sizeof(float));
-  DeviceBuffer d_y(max_act_elems * sizeof(float));
-  DeviceBuffer d_tmp(max_act_elems * sizeof(float));
-  DeviceBuffer d_col(col_cap_floats * sizeof(float));
-  DeviceBuffer d_tmp_lc(tmp_lc_cap_floats * sizeof(float));
+  const std::size_t need_bytes =
+      (3ULL * max_act_elems + col_cap_floats + tmp_lc_cap_floats + static_cast<std::size_t>(T_enc) * 12544ULL) *
+          sizeof(float) +
+      32ULL * 256ULL;
+  Arena fallback_arena;
+  Arena* use_arena = &arena;
+  if (arena.capacity() < arena.used() + need_bytes) {
+    fallback_arena.reserve(need_bytes);
+    use_arena = &fallback_arena;
+  }
+  Arena::Scope sc(*use_arena);
+
+  float* d_x = use_arena->alloc<float>(max_act_elems);
+  float* d_y = use_arena->alloc<float>(max_act_elems);
+  float* d_tmp = use_arena->alloc<float>(max_act_elems);
+  float* d_col = use_arena->alloc<float>(col_cap_floats);
+  float* d_tmp_lc = use_arena->alloc<float>(tmp_lc_cap_floats);
 
   // AttnProjection buffers (tiny: T_enc ~ 400 for 10s audio)
-  DeviceBuffer d_enc_lc(static_cast<std::size_t>(T_enc) * 2048 * sizeof(float));
-  DeviceBuffer d_norm(static_cast<std::size_t>(T_enc) * 2048 * sizeof(float));
-  DeviceBuffer d_qkv(static_cast<std::size_t>(T_enc) * 6144 * sizeof(float));
-  DeviceBuffer d_attn_out(static_cast<std::size_t>(T_enc) * 2048 * sizeof(float));
-  DeviceBuffer d_pooled(static_cast<std::size_t>(T_enc) * 32 * sizeof(float));
-  DeviceBuffer d_skip(static_cast<std::size_t>(T_enc) * 32 * sizeof(float));
-  DeviceBuffer d_proj_out(static_cast<std::size_t>(T_enc) * 32 * sizeof(float));
-  DeviceBuffer d_mlp_n(static_cast<std::size_t>(T_enc) * 32 * sizeof(float));
-  DeviceBuffer d_mlp_g(static_cast<std::size_t>(T_enc) * 64 * sizeof(float));
-  DeviceBuffer d_mlp_u(static_cast<std::size_t>(T_enc) * 64 * sizeof(float));
+  float* d_enc_lc = use_arena->alloc<float>(static_cast<std::size_t>(T_enc) * 2048);
+  float* d_norm = use_arena->alloc<float>(static_cast<std::size_t>(T_enc) * 2048);
+  float* d_qkv = use_arena->alloc<float>(static_cast<std::size_t>(T_enc) * 6144);
+  float* d_attn_out = use_arena->alloc<float>(static_cast<std::size_t>(T_enc) * 2048);
+  float* d_pooled = use_arena->alloc<float>(static_cast<std::size_t>(T_enc) * 32);
+  float* d_skip = use_arena->alloc<float>(static_cast<std::size_t>(T_enc) * 32);
+  float* d_proj_out = use_arena->alloc<float>(static_cast<std::size_t>(T_enc) * 32);
+  float* d_mlp_n = use_arena->alloc<float>(static_cast<std::size_t>(T_enc) * 32);
+  float* d_mlp_g = use_arena->alloc<float>(static_cast<std::size_t>(T_enc) * 64);
+  float* d_mlp_u = use_arena->alloc<float>(static_cast<std::size_t>(T_enc) * 64);
 
   std::vector<float> h_padded(L_pad, 0.0f);
   std::vector<float> h_ch_lat(static_cast<std::size_t>(T_enc) * kLatentChannels);
@@ -653,12 +701,12 @@ std::vector<float> AudioVAE::encode_stereo(const std::vector<float>& pcm_stereo_
     std::fill(h_padded.begin(), h_padded.end(), 0.0f);
     std::memcpy(h_padded.data(), pcm_stereo_32k.data() + static_cast<std::size_t>(ch) * num_samples,
                 static_cast<std::size_t>(num_samples) * sizeof(float));
-    H3CUDA_CUDA_CHECK(cudaMemcpyAsync(d_y.data<float>(), h_padded.data(), static_cast<std::size_t>(L_pad) * sizeof(float),
+    H3CUDA_CUDA_CHECK(cudaMemcpyAsync(d_y, h_padded.data(), static_cast<std::size_t>(L_pad) * sizeof(float),
                                     cudaMemcpyHostToDevice, stream));
 
     // encoder.block.0: 1 -> 64, k=7, pad=3
-    impl_->run_conv1d_cl(impl_->enc_in, d_y.data<float>(), d_x.data<float>(), L_pad, 1, 3, 1,
-                         d_col.data<float>(), col_cap_floats, d_tmp_lc.data<float>(), tmp_lc_cap_floats, blas, stream);
+    impl_->run_conv1d_cl(impl_->enc_in, d_y, d_x, L_pad, 1, 3, 1, d_col, col_cap_floats, d_tmp_lc, tmp_lc_cap_floats,
+                         blas, stream);
 
     int cur_L = L_pad;
     int cur_C = 64;
@@ -674,81 +722,59 @@ std::vector<float> AudioVAE::encode_stereo(const std::vector<float>& pcm_stereo_
         const int dil = kEncResDils[r];
         const int pad = 3 * dil;
 
-        audio_vae_kernels::snake1d_f32(d_x.data<float>(), ru.alpha0.data<float>(), d_y.data<float>(), cur_C, cur_L,
-                                       stream);
-        impl_->run_conv1d_cl(ru.conv1, d_y.data<float>(), d_tmp.data<float>(), cur_L, 1, pad, dil,
-                             d_col.data<float>(), col_cap_floats, d_tmp_lc.data<float>(), tmp_lc_cap_floats, blas,
-                             stream);
-        audio_vae_kernels::snake1d_f32(d_tmp.data<float>(), ru.alpha2.data<float>(), d_y.data<float>(), cur_C, cur_L,
-                                       stream);
-        impl_->run_conv1d_cl(ru.conv3, d_y.data<float>(), d_tmp.data<float>(), cur_L, 1, 0, 1,
-                             d_col.data<float>(), col_cap_floats, d_tmp_lc.data<float>(), tmp_lc_cap_floats, blas,
-                             stream);
-        audio_vae_kernels::add_inplace_f32(d_x.data<float>(), d_tmp.data<float>(), stage_elems, stream);
+        audio_vae_kernels::snake1d_f32(d_x, ru.alpha0, d_y, cur_C, cur_L, stream);
+        impl_->run_conv1d_cl(ru.conv1, d_y, d_tmp, cur_L, 1, pad, dil, d_col, col_cap_floats, d_tmp_lc,
+                             tmp_lc_cap_floats, blas, stream);
+        audio_vae_kernels::snake1d_f32(d_tmp, ru.alpha2, d_y, cur_C, cur_L, stream);
+        impl_->run_conv1d_cl(ru.conv3, d_y, d_tmp, cur_L, 1, 0, 1, d_col, col_cap_floats, d_tmp_lc, tmp_lc_cap_floats,
+                             blas, stream);
+        audio_vae_kernels::add_inplace_f32(d_x, d_tmp, stage_elems, stream);
       }
 
-      audio_vae_kernels::snake1d_f32(d_x.data<float>(), eb.alpha3.data<float>(), d_y.data<float>(), cur_C, cur_L,
-                                     stream);
+      audio_vae_kernels::snake1d_f32(d_x, eb.alpha3, d_y, cur_C, cur_L, stream);
       const int down_pad = (rate + 1) / 2;  // math.ceil(rate / 2)
-      impl_->run_conv1d_cl(eb.down_conv, d_y.data<float>(), d_x.data<float>(), cur_L, rate, down_pad, 1,
-                           d_col.data<float>(), col_cap_floats, d_tmp_lc.data<float>(), tmp_lc_cap_floats, blas,
-                           stream);
+      impl_->run_conv1d_cl(eb.down_conv, d_y, d_x, cur_L, rate, down_pad, 1, d_col, col_cap_floats, d_tmp_lc,
+                           tmp_lc_cap_floats, blas, stream);
       cur_L /= rate;
       cur_C *= 2;
     }
 
     // encoder.block.6 (Snake1d(2048)) + encoder.block.7 (2048 -> 2048, k=3, pad=1)
-    audio_vae_kernels::snake1d_f32(d_x.data<float>(), impl_->enc_final_alpha.data<float>(), d_y.data<float>(), cur_C,
-                                   cur_L, stream);
-    impl_->run_conv1d_cl(impl_->enc_final_conv, d_y.data<float>(), d_x.data<float>(), cur_L, 1, 1, 1,
-                         d_col.data<float>(), col_cap_floats, d_tmp_lc.data<float>(), tmp_lc_cap_floats, blas, stream);
+    audio_vae_kernels::snake1d_f32(d_x, impl_->enc_final_alpha, d_y, cur_C, cur_L, stream);
+    impl_->run_conv1d_cl(impl_->enc_final_conv, d_y, d_x, cur_L, 1, 1, 1, d_col, col_cap_floats, d_tmp_lc,
+                         tmp_lc_cap_floats, blas, stream);
 
     // Transpose [2048, T_enc] -> [T_enc, 2048] for AttnProjection
-    audio_vae_kernels::transpose_cl_to_lc_f32(d_x.data<float>(), d_enc_lc.data<float>(), 2048, T_enc, stream);
+    audio_vae_kernels::transpose_cl_to_lc_f32(d_x, d_enc_lc, 2048, T_enc, stream);
 
     // Branch 1: proj(norm3(x))
-    layernorm_f32(d_enc_lc.data<float>(), impl_->pre_norm3.weight.data<float>(), impl_->pre_norm3.bias.data<float>(),
-                  d_norm.data<float>(), T_enc, 2048, kLayerNormEps, stream);
-    blas.gemm_f32_tn(T_enc, 32, 2048, d_norm.data<float>(), impl_->pre_proj.weight.data<float>(), d_skip.data<float>(),
-                     impl_->pre_proj.bias.data<float>(), stream);
+    layernorm_f32(d_enc_lc, impl_->pre_norm3.weight, impl_->pre_norm3.bias, d_norm, T_enc, 2048, kLayerNormEps, stream);
+    blas.gemm_f32_tn(T_enc, 32, 2048, d_norm, impl_->pre_proj.weight, d_skip, impl_->pre_proj.bias, stream);
 
     // Branch 2: attn(norm1(x))
-    layernorm_f32(d_enc_lc.data<float>(), impl_->pre_norm1.weight.data<float>(), impl_->pre_norm1.bias.data<float>(),
-                  d_norm.data<float>(), T_enc, 2048, kLayerNormEps, stream);
-    blas.gemm_f32_tn(T_enc, 6144, 2048, d_norm.data<float>(), impl_->attn_qkv_w.data<float>(), d_qkv.data<float>(),
-                     impl_->attn_qkv_bias.data<float>(), stream);
-    audio_vae_kernels::causal_sdpa_f32(d_qkv.data<float>(), d_attn_out.data<float>(), T_enc, /*num_heads=*/8,
-                                       /*head_dim=*/256, stream);
-    audio_vae_kernels::mean_heads_adaptive_pool_f32(d_attn_out.data<float>(), d_pooled.data<float>(), T_enc,
-                                                    /*num_heads=*/8, /*head_dim=*/256, /*out_dim=*/32, stream);
-    blas.gemm_f32_tn(T_enc, 32, 32, d_pooled.data<float>(), impl_->attn_proj.weight.data<float>(),
-                     d_proj_out.data<float>(), impl_->attn_proj.bias.data<float>(), stream);
+    layernorm_f32(d_enc_lc, impl_->pre_norm1.weight, impl_->pre_norm1.bias, d_norm, T_enc, 2048, kLayerNormEps, stream);
+    blas.gemm_f32_tn(T_enc, 6144, 2048, d_norm, impl_->attn_qkv_w, d_qkv, impl_->attn_qkv_bias, stream);
+    audio_vae_kernels::causal_sdpa_f32(d_qkv, d_attn_out, T_enc, /*num_heads=*/8, /*head_dim=*/256, stream);
+    audio_vae_kernels::mean_heads_adaptive_pool_f32(d_attn_out, d_pooled, T_enc, /*num_heads=*/8, /*head_dim=*/256,
+                                                    /*out_dim=*/32, stream);
+    blas.gemm_f32_tn(T_enc, 32, 32, d_pooled, impl_->attn_proj.weight, d_proj_out, impl_->attn_proj.bias, stream);
 
     // x = proj(norm3(x)) + attn(norm1(x))
-    audio_vae_kernels::add_inplace_f32(d_skip.data<float>(), d_proj_out.data<float>(),
-                                       static_cast<int64_t>(T_enc) * 32, stream);
+    audio_vae_kernels::add_inplace_f32(d_skip, d_proj_out, static_cast<int64_t>(T_enc) * 32, stream);
 
     // x = x + mlp(norm2(x)), where mlp applies mlp.norm -> GELU(tanh)(w0) * w1 -> w2
-    layernorm_f32(d_skip.data<float>(), impl_->pre_norm2.weight.data<float>(), impl_->pre_norm2.bias.data<float>(),
-                  d_mlp_n.data<float>(), T_enc, 32, kLayerNormEps, stream);
-    layernorm_f32(d_mlp_n.data<float>(), impl_->mlp_norm.weight.data<float>(), impl_->mlp_norm.bias.data<float>(),
-                  d_pooled.data<float>(), T_enc, 32, kLayerNormEps, stream);
-    blas.gemm_f32_tn(T_enc, 64, 32, d_pooled.data<float>(), impl_->mlp_w0.weight.data<float>(), d_mlp_g.data<float>(),
-                     impl_->mlp_w0.bias.data<float>(), stream);
-    blas.gemm_f32_tn(T_enc, 64, 32, d_pooled.data<float>(), impl_->mlp_w1.weight.data<float>(), d_mlp_u.data<float>(),
-                     impl_->mlp_w1.bias.data<float>(), stream);
-    audio_vae_kernels::geglu_tanh_f32(d_mlp_g.data<float>(), d_mlp_u.data<float>(), d_mlp_g.data<float>(),
-                                      static_cast<int64_t>(T_enc) * 64, stream);
-    blas.gemm_f32_tn(T_enc, 32, 64, d_mlp_g.data<float>(), impl_->mlp_w2.weight.data<float>(), d_proj_out.data<float>(),
-                     impl_->mlp_w2.bias.data<float>(), stream);
-    audio_vae_kernels::add_inplace_f32(d_skip.data<float>(), d_proj_out.data<float>(),
-                                       static_cast<int64_t>(T_enc) * 32, stream);
+    layernorm_f32(d_skip, impl_->pre_norm2.weight, impl_->pre_norm2.bias, d_mlp_n, T_enc, 32, kLayerNormEps, stream);
+    layernorm_f32(d_mlp_n, impl_->mlp_norm.weight, impl_->mlp_norm.bias, d_pooled, T_enc, 32, kLayerNormEps, stream);
+    blas.gemm_f32_tn(T_enc, 64, 32, d_pooled, impl_->mlp_w0.weight, d_mlp_g, impl_->mlp_w0.bias, stream);
+    blas.gemm_f32_tn(T_enc, 64, 32, d_pooled, impl_->mlp_w1.weight, d_mlp_u, impl_->mlp_w1.bias, stream);
+    audio_vae_kernels::geglu_tanh_f32(d_mlp_g, d_mlp_u, d_mlp_g, static_cast<int64_t>(T_enc) * 64, stream);
+    blas.gemm_f32_tn(T_enc, 32, 64, d_mlp_g, impl_->mlp_w2.weight, d_proj_out, impl_->mlp_w2.bias, stream);
+    audio_vae_kernels::add_inplace_f32(d_skip, d_proj_out, static_cast<int64_t>(T_enc) * 32, stream);
 
     // mean_proj (1x1 Conv1d 32 -> 32)
-    blas.gemm_f32_tn(T_enc, 32, 32, d_skip.data<float>(), impl_->mean_proj.weight.data<float>(),
-                     d_proj_out.data<float>(), impl_->mean_proj.bias.data<float>(), stream);
+    blas.gemm_f32_tn(T_enc, 32, 32, d_skip, impl_->mean_proj.weight, d_proj_out, impl_->mean_proj.bias, stream);
 
-    H3CUDA_CUDA_CHECK(cudaMemcpyAsync(h_ch_lat.data(), d_proj_out.data<float>(), h_ch_lat.size() * sizeof(float),
+    H3CUDA_CUDA_CHECK(cudaMemcpyAsync(h_ch_lat.data(), d_proj_out, h_ch_lat.size() * sizeof(float),
                                     cudaMemcpyDeviceToHost, stream));
     H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
 

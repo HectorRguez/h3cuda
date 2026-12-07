@@ -13,7 +13,7 @@ namespace h3cuda {
 // All matrices are row-major: A[M, K], B[N, K] (transposed), C[M, N].
 class BlasEngine {
  public:
-  BlasEngine();
+  explicit BlasEngine(std::size_t workspace_bytes = kWorkspaceBytes);
   ~BlasEngine();
 
   BlasEngine(const BlasEngine&) = delete;
@@ -49,9 +49,16 @@ class BlasEngine {
                                 const __nv_bfloat16* B, int64_t strideB, float* C, int64_t strideC, float alpha,
                                 cudaStream_t stream);
 
+  // Strided batched BF16 TN GEMM (FP32 accum -> BF16 output):
+  // For b in [0, batch): C[b, M, N] = alpha * A[b, M, K] @ B[b, N, K]^T.
+  void gemm_bf16_tn_batched(int batch, int M, int N, int K, const __nv_bfloat16* A, int64_t strideA,
+                            const __nv_bfloat16* B, int64_t strideB, __nv_bfloat16* C, int64_t strideC, float alpha,
+                            cudaStream_t stream);
+
  private:
   cublasLtHandle_t lt_ = nullptr;
   DeviceBuffer workspace_;
+  std::size_t workspace_bytes_ = kWorkspaceBytes;
   static constexpr std::size_t kWorkspaceBytes = 128ULL << 20;  // 128 MiB cuBLASLt workspace
 };
 

@@ -11,6 +11,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -35,6 +36,16 @@ void vision_qkv_split_rope_bf16(const __nv_bfloat16* qkv, const float* cos_table
                                 cudaStream_t stream);
 void vision_attn_bf16(const __nv_bfloat16* Q, const __nv_bfloat16* K, const __nv_bfloat16* V, __nv_bfloat16* O, int S,
                       int H, int D, cudaStream_t stream);
+void vision_qkv_split_rope_bhsd_bf16(const __nv_bfloat16* qkv, const float* cos_table, const float* sin_table,
+                                     __nv_bfloat16* q_bhsd, __nv_bfloat16* k_bhsd, __nv_bfloat16* v_t_bhds, int S,
+                                     int S_pad, int H, int D, cudaStream_t stream);
+void softmax_f32_to_bf16_pad(const float* scores, __nv_bfloat16* probs, int rows, int S, int S_pad,
+                             cudaStream_t stream);
+void transpose_bhsd_to_shd_bf16(const __nv_bfloat16* in_bhsd, __nv_bfloat16* out_shd, int S, int H, int D,
+                                cudaStream_t stream);
+void causal_gqa_suffix_attn_bf16(const __nv_bfloat16* Q_suf, const __nv_bfloat16* K_pre, const __nv_bfloat16* V_pre,
+                                 const __nv_bfloat16* K_suf, const __nv_bfloat16* V_suf, __nv_bfloat16* O_suf, int P,
+                                 int S_suf, int H_q, int H_kv, int D, cudaStream_t stream);
 void gelu_tanh_bf16(__nv_bfloat16* x, int64_t numel, cudaStream_t stream);
 void gelu_exact_bf16(__nv_bfloat16* x, int64_t numel, cudaStream_t stream);
 }  // namespace qwen3vl_kernels
@@ -75,36 +86,36 @@ inline __nv_bfloat16 f32_to_bf16_host(float f) noexcept {
 }
 
 struct LinearWeight {
-  DeviceBuffer weight;
-  DeviceBuffer scale;  // [1] FP32 device scale when is_fp8 == true
-  DeviceBuffer bias;   // Optional [N] BF16
+  const void* weight = nullptr;  // FP8_E4M3 when is_fp8 == true, else BF16
+  const float* scale = nullptr;  // [1] FP32 device scale when is_fp8 == true
+  const __nv_bfloat16* bias = nullptr;  // Optional [N] BF16
   bool is_fp8 = false;
   int N = 0;
   int K = 0;
 
-  bool loaded() const noexcept { return static_cast<bool>(weight); }
+  bool loaded() const noexcept { return weight != nullptr; }
 };
 
 struct LmLayer {
-  DeviceBuffer input_layernorm;           // [5120] BF16
-  DeviceBuffer post_attention_layernorm;  // [5120] BF16
-  DeviceBuffer q_norm;                    // [128] BF16
-  DeviceBuffer k_norm;                    // [128] BF16
-  LinearWeight q_proj;                    // [8192, 5120]
-  LinearWeight k_proj;                    // [1024, 5120]
-  LinearWeight v_proj;                    // [1024, 5120]
-  LinearWeight o_proj;                    // [5120, 8192]
-  LinearWeight gate_proj;                 // [25600, 5120]
-  LinearWeight up_proj;                   // [25600, 5120]
-  LinearWeight gate_up_proj;              // Optional fused [51200, 5120]
-  LinearWeight down_proj;                 // [5120, 25600]
+  const __nv_bfloat16* input_layernorm = nullptr;           // [5120] BF16
+  const __nv_bfloat16* post_attention_layernorm = nullptr;  // [5120] BF16
+  const __nv_bfloat16* q_norm = nullptr;                    // [128] BF16
+  const __nv_bfloat16* k_norm = nullptr;                    // [128] BF16
+  LinearWeight q_proj;                                      // [8192, 5120]
+  LinearWeight k_proj;                                      // [1024, 5120]
+  LinearWeight v_proj;                                      // [1024, 5120]
+  LinearWeight o_proj;                                      // [5120, 8192]
+  LinearWeight gate_proj;                                   // [25600, 5120]
+  LinearWeight up_proj;                                     // [25600, 5120]
+  LinearWeight gate_up_proj;                                // Optional fused [51200, 5120]
+  LinearWeight down_proj;                                   // [5120, 25600]
 };
 
 struct VisionBlock {
-  DeviceBuffer norm1_w;
-  DeviceBuffer norm1_b;
-  DeviceBuffer norm2_w;
-  DeviceBuffer norm2_b;
+  const __nv_bfloat16* norm1_w = nullptr;
+  const __nv_bfloat16* norm1_b = nullptr;
+  const __nv_bfloat16* norm2_w = nullptr;
+  const __nv_bfloat16* norm2_b = nullptr;
   LinearWeight qkv;
   LinearWeight proj;
   LinearWeight fc1;
@@ -112,8 +123,8 @@ struct VisionBlock {
 };
 
 struct VisionMerger {
-  DeviceBuffer norm_w;
-  DeviceBuffer norm_b;
+  const __nv_bfloat16* norm_w = nullptr;
+  const __nv_bfloat16* norm_b = nullptr;
   LinearWeight fc1;
   LinearWeight fc2;
   bool postshuffle_norm = false;  // true if norm dim == 4608, false if norm dim == 1152
@@ -130,6 +141,81 @@ struct VisionTower {
   bool has_deepstack = false;
 };
 
+// Plans a single contiguous 256-byte-aligned GPU slab for all Qwen3-VL LM + Vision weights:
+//   - Direct FP8/BF16 safetensors weights uploaded via one multi-threaded O_DIRECT/pread batch DMA.
+//   - Scalar FP32 scales & converted non-BF16 small tensors packed into one contiguous tail H2D DMA.
+struct QwenSlabBuilder {
+  struct PtrFixup {
+    void* slot = nullptr;
+    std::size_t off = 0;
+    void (*apply)(void*, uint8_t*) = nullptr;
+  };
+  struct StItem {
+    std::string key;
+    std::size_t off = 0;
+  };
+
+  std::size_t st_bytes = 0;
+  std::vector<StItem> st_items;
+  std::vector<PtrFixup> st_fixups;
+
+  std::vector<uint8_t> host_tail;
+  std::vector<PtrFixup> host_fixups;
+
+  template <typename T>
+  static PtrFixup make_fixup(const T** slot, std::size_t off) {
+    return PtrFixup{static_cast<void*>(slot), off,
+                    [](void* s, uint8_t* ptr) { *static_cast<const T**>(s) = reinterpret_cast<const T*>(ptr); }};
+  }
+
+  template <typename T>
+  void push_st(const SafeTensorsReader& r, const std::string& key, const T** dst_slot) {
+    const TensorMeta& m = r.meta(key);
+    const std::size_t off = align_up(st_bytes, 256);
+    st_bytes = off + m.nbytes;
+    st_items.push_back(StItem{key, off});
+    st_fixups.push_back(make_fixup(dst_slot, off));
+  }
+
+  template <typename T>
+  void push_host(const void* src, std::size_t nbytes, const T** dst_slot) {
+    if (nbytes == 0) {
+      *dst_slot = nullptr;
+      return;
+    }
+    const std::size_t off = align_up(host_tail.size(), 256);
+    host_tail.resize(off + nbytes);
+    std::memcpy(host_tail.data() + off, src, nbytes);
+    host_fixups.push_back(make_fixup(dst_slot, off));
+  }
+
+  void commit(const SafeTensorsReader& r, DeviceBuffer& slab, cudaStream_t stream) {
+    const std::size_t host_base_off = align_up(st_bytes, 256);
+    const std::size_t total_bytes = host_base_off + host_tail.size();
+    if (total_bytes == 0) return;
+
+    slab.alloc(total_bytes);
+    auto* base = slab.data<uint8_t>();
+
+    for (const auto& f : st_fixups) f.apply(f.slot, base + f.off);
+    for (const auto& f : host_fixups) f.apply(f.slot, base + host_base_off + f.off);
+
+    if (!host_tail.empty()) {
+      H3CUDA_CUDA_CHECK(
+          cudaMemcpyAsync(base + host_base_off, host_tail.data(), host_tail.size(), cudaMemcpyHostToDevice, stream));
+    }
+
+    if (!st_items.empty()) {
+      std::vector<SafeTensorsReader::DeviceCopyItem> batch;
+      batch.reserve(st_items.size());
+      for (const auto& it : st_items) {
+        batch.push_back(SafeTensorsReader::DeviceCopyItem{it.key, base + it.off});
+      }
+      r.load_batch_to_device(batch, stream, /*io_threads=*/4);
+    }
+  }
+};
+
 std::string find_key(const SafeTensorsReader& r, const std::vector<std::string>& candidates) {
   for (const auto& k : candidates) {
     if (r.has(k)) return k;
@@ -137,24 +223,22 @@ std::string find_key(const SafeTensorsReader& r, const std::vector<std::string>&
   return {};
 }
 
-DeviceBuffer load_bf16_tensor(const SafeTensorsReader& r, const std::string& key, cudaStream_t stream) {
+template <typename T>
+void queue_bf16_tensor(const SafeTensorsReader& r, const std::string& key, QwenSlabBuilder& sb, const T** dst_slot) {
   const TensorMeta& m = r.meta(key);
-  DeviceBuffer buf;
   if (m.dtype == DType::BF16) {
-    buf.alloc(m.nbytes);
-    r.load_to_device(key, buf.data(), stream);
+    sb.push_st(r, key, dst_slot);
   } else {
     auto f32 = r.load_f32(key);
     std::vector<__nv_bfloat16> bf16(f32.size());
     for (std::size_t i = 0; i < f32.size(); ++i) bf16[i] = f32_to_bf16_host(f32[i]);
-    buf.copy_from_host(bf16.data(), bf16.size() * sizeof(__nv_bfloat16), stream);
+    sb.push_host(bf16.data(), bf16.size() * sizeof(__nv_bfloat16), dst_slot);
   }
-  return buf;
 }
 
-LinearWeight load_linear(const SafeTensorsReader& r, const std::vector<std::string>& base_candidates,
-                         cudaStream_t stream, bool required = true) {
-  LinearWeight lw;
+bool queue_linear(const SafeTensorsReader& r, const std::vector<std::string>& base_candidates, QwenSlabBuilder& sb,
+                  LinearWeight& lw, bool required = true) {
+  lw = LinearWeight{};
   std::string base;
   for (const auto& cand : base_candidates) {
     if (r.has(cand + ".weight")) {
@@ -166,7 +250,7 @@ LinearWeight load_linear(const SafeTensorsReader& r, const std::vector<std::stri
     if (required) {
       throw std::runtime_error("Missing required Qwen3-VL linear weight: " + base_candidates.front() + ".weight");
     }
-    return lw;
+    return false;
   }
 
   const std::string wkey = base + ".weight";
@@ -181,8 +265,7 @@ LinearWeight load_linear(const SafeTensorsReader& r, const std::vector<std::stri
 
   if (wm.dtype == DType::FP8_E4M3) {
     lw.is_fp8 = true;
-    lw.weight.alloc(wm.nbytes);
-    r.load_to_device(wkey, lw.weight.data(), stream);
+    sb.push_st(r, wkey, &lw.weight);
 
     std::string skey = find_key(r, {base + ".weight_scale", base + ".scale", base + ".weight.scale",
                                     base + ".weight_scale_inv", base + ".scale_inv"});
@@ -191,35 +274,33 @@ LinearWeight load_linear(const SafeTensorsReader& r, const std::vector<std::stri
       auto sv = r.load_f32(skey);
       if (!sv.empty()) scale_val = sv[0];
     }
-    lw.scale.copy_from_host(&scale_val, sizeof(float), stream);
+    sb.push_host(&scale_val, sizeof(float), &lw.scale);
   } else {
     lw.is_fp8 = false;
-    lw.weight = load_bf16_tensor(r, wkey, stream);
+    queue_bf16_tensor(r, wkey, sb, &lw.weight);
   }
 
   const std::string bkey = base + ".bias";
   if (r.has(bkey)) {
-    lw.bias = load_bf16_tensor(r, bkey, stream);
+    queue_bf16_tensor(r, bkey, sb, &lw.bias);
   }
-  return lw;
+  return true;
 }
 
 void run_linear(const LinearWeight& w, const __nv_bfloat16* x_bf16, const __nv_fp8_e4m3* x_fp8, const float* x_scale,
                 __nv_bfloat16* out, int M, BlasEngine& blas, cudaStream_t stream) {
-  const __nv_bfloat16* bias_ptr = w.bias ? w.bias.data<__nv_bfloat16>() : nullptr;
   if (w.is_fp8) {
-    blas.gemm_fp8_tn(M, w.N, w.K, x_fp8, x_scale, w.weight.data<__nv_fp8_e4m3>(), w.scale.data<float>(), out, bias_ptr,
+    blas.gemm_fp8_tn(M, w.N, w.K, x_fp8, x_scale, static_cast<const __nv_fp8_e4m3*>(w.weight), w.scale, out, w.bias,
                      stream);
   } else {
-    blas.gemm_bf16_tn(M, w.N, w.K, x_bf16, w.weight.data<__nv_bfloat16>(), out, bias_ptr, stream);
+    blas.gemm_bf16_tn(M, w.N, w.K, x_bf16, static_cast<const __nv_bfloat16*>(w.weight), out, w.bias, stream);
   }
 }
 
 void run_linear_auto(const LinearWeight& w, const __nv_bfloat16* x_bf16, __nv_bfloat16* out, int M, BlasEngine& blas,
                      Arena& arena, cudaStream_t stream) {
   if (!w.is_fp8) {
-    const __nv_bfloat16* bias_ptr = w.bias ? w.bias.data<__nv_bfloat16>() : nullptr;
-    blas.gemm_bf16_tn(M, w.N, w.K, x_bf16, w.weight.data<__nv_bfloat16>(), out, bias_ptr, stream);
+    blas.gemm_bf16_tn(M, w.N, w.K, x_bf16, static_cast<const __nv_bfloat16*>(w.weight), out, w.bias, stream);
     return;
   }
   Arena::Scope sc(arena);
@@ -339,15 +420,14 @@ void run_vision_merger(const VisionMerger& m, const __nv_bfloat16* x_patches, __
   auto* buf_4608 = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(num_merged) * kVisMergedDim);
   auto* fc1_out = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(num_merged) * kVisMergedDim);
 
-  const __nv_bfloat16* nw = m.norm_w ? m.norm_w.data<__nv_bfloat16>() : nullptr;
-  const __nv_bfloat16* nb = m.norm_b ? m.norm_b.data<__nv_bfloat16>() : nullptr;
-
   if (m.postshuffle_norm) {
     // Patches are already in 2x2 merge-grouped order -> [num_merged, 4608] directly!
-    qwen3vl_kernels::layernorm_bf16(x_patches, nw, nb, buf_4608, num_merged, kVisMergedDim, kVisNormEps, stream);
+    qwen3vl_kernels::layernorm_bf16(x_patches, m.norm_w, m.norm_b, buf_4608, num_merged, kVisMergedDim, kVisNormEps,
+                                    stream);
   } else {
     // Pre-shuffle LayerNorm over [num_patches, 1152], then view as [num_merged, 4608]
-    qwen3vl_kernels::layernorm_bf16(x_patches, nw, nb, buf_4608, num_patches, kVisHidden, kVisNormEps, stream);
+    qwen3vl_kernels::layernorm_bf16(x_patches, m.norm_w, m.norm_b, buf_4608, num_patches, kVisHidden, kVisNormEps,
+                                    stream);
   }
 
   run_linear_auto(m.fc1, buf_4608, fc1_out, num_merged, blas, arena, stream);
@@ -502,31 +582,62 @@ EncodedVisionImage encode_single_image_vit(const VisionTower& vis, const RefImag
     residual_add_bf16(hidden_dev, pos_dev, static_cast<int64_t>(num_patches) * kVisHidden, stream);
   }
 
-  // Reusable block scratch
+  // Reusable block scratch (Tensor Core BF16 Vision Attention with head chunking)
+  const int s_pad = static_cast<int>(align_up(static_cast<std::size_t>(num_patches), 8));
   auto* norm_buf = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(num_patches) * kVisHidden);
   auto* qkv_buf = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(num_patches) * (3 * kVisHidden));
-  auto* q_buf = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(num_patches) * kVisHidden);
-  auto* k_buf = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(num_patches) * kVisHidden);
-  auto* v_buf = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(num_patches) * kVisHidden);
+  auto* q_bhsd = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(kVisHeads) * num_patches * kVisHeadDim);
+  auto* k_bhsd = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(kVisHeads) * num_patches * kVisHeadDim);
+  auto* vt_bhds = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(kVisHeads) * kVisHeadDim * s_pad);
+  auto* o_bhsd = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(kVisHeads) * num_patches * kVisHeadDim);
   auto* attn_out = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(num_patches) * kVisHidden);
   auto* proj_out = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(num_patches) * kVisHidden);
   auto* mlp_mid = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(num_patches) * kVisIntermediate);
 
+  // Pick largest divisor of kVisHeads whose score+prob buffers stay within <= 512 MiB (and <= half of free arena).
+  const std::size_t avail_bytes = (arena.capacity() > arena.used()) ? (arena.capacity() - arena.used()) : 0;
+  const std::size_t budget_bytes = std::min<std::size_t>(512ULL << 20, avail_bytes / 2);
+  const std::size_t per_head_bytes = static_cast<std::size_t>(num_patches) * num_patches * sizeof(float) +
+                                     static_cast<std::size_t>(num_patches) * s_pad * sizeof(__nv_bfloat16);
+  int h_chunk = 1;
+  for (int cand : {16, 8, 4, 2, 1}) {
+    if (kVisHeads % cand == 0 && static_cast<std::size_t>(cand) * per_head_bytes <= budget_bytes) {
+      h_chunk = cand;
+      break;
+    }
+  }
+  auto* scores_buf = arena.alloc<float>(static_cast<std::size_t>(h_chunk) * num_patches * num_patches);
+  auto* probs_buf = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(h_chunk) * num_patches * s_pad);
+  const float vis_attn_scale = 1.0f / std::sqrt(static_cast<float>(kVisHeadDim));
+  const int64_t stride_qko = static_cast<int64_t>(num_patches) * kVisHeadDim;
+  const int64_t stride_vt = static_cast<int64_t>(kVisHeadDim) * s_pad;
+  const int64_t stride_scores = static_cast<int64_t>(num_patches) * num_patches;
+  const int64_t stride_probs = static_cast<int64_t>(num_patches) * s_pad;
+
   for (int b = 0; b < static_cast<int>(vis.blocks.size()); ++b) {
     const VisionBlock& blk = vis.blocks[b];
-    // Self-Attention
-    qwen3vl_kernels::layernorm_bf16(hidden_dev, blk.norm1_w.data<__nv_bfloat16>(), blk.norm1_b.data<__nv_bfloat16>(),
-                                    norm_buf, num_patches, kVisHidden, kVisNormEps, stream);
+    // Self-Attention via Tensor Core BF16 batched GEMMs + exact FP32 softmax
+    qwen3vl_kernels::layernorm_bf16(hidden_dev, blk.norm1_w, blk.norm1_b, norm_buf, num_patches, kVisHidden,
+                                    kVisNormEps, stream);
     run_linear_auto(blk.qkv, norm_buf, qkv_buf, num_patches, blas, arena, stream);
-    qwen3vl_kernels::vision_qkv_split_rope_bf16(qkv_buf, cos_dev, sin_dev, q_buf, k_buf, v_buf, num_patches, kVisHeads,
-                                                kVisHeadDim, stream);
-    qwen3vl_kernels::vision_attn_bf16(q_buf, k_buf, v_buf, attn_out, num_patches, kVisHeads, kVisHeadDim, stream);
+    qwen3vl_kernels::vision_qkv_split_rope_bhsd_bf16(qkv_buf, cos_dev, sin_dev, q_bhsd, k_bhsd, vt_bhds, num_patches,
+                                                     s_pad, kVisHeads, kVisHeadDim, stream);
+    for (int h0 = 0; h0 < kVisHeads; h0 += h_chunk) {
+      const int hc = std::min(h_chunk, kVisHeads - h0);
+      blas.gemm_bf16_f32_tn_batched(hc, num_patches, num_patches, kVisHeadDim, q_bhsd + h0 * stride_qko, stride_qko,
+                                    k_bhsd + h0 * stride_qko, stride_qko, scores_buf, stride_scores, vis_attn_scale,
+                                    stream);
+      qwen3vl_kernels::softmax_f32_to_bf16_pad(scores_buf, probs_buf, hc * num_patches, num_patches, s_pad, stream);
+      blas.gemm_bf16_tn_batched(hc, num_patches, kVisHeadDim, s_pad, probs_buf, stride_probs, vt_bhds + h0 * stride_vt,
+                                stride_vt, o_bhsd + h0 * stride_qko, stride_qko, 1.0f, stream);
+    }
+    qwen3vl_kernels::transpose_bhsd_to_shd_bf16(o_bhsd, attn_out, num_patches, kVisHeads, kVisHeadDim, stream);
     run_linear_auto(blk.proj, attn_out, proj_out, num_patches, blas, arena, stream);
     residual_add_bf16(hidden_dev, proj_out, static_cast<int64_t>(num_patches) * kVisHidden, stream);
 
     // MLP (GELU tanh)
-    qwen3vl_kernels::layernorm_bf16(hidden_dev, blk.norm2_w.data<__nv_bfloat16>(), blk.norm2_b.data<__nv_bfloat16>(),
-                                    norm_buf, num_patches, kVisHidden, kVisNormEps, stream);
+    qwen3vl_kernels::layernorm_bf16(hidden_dev, blk.norm2_w, blk.norm2_b, norm_buf, num_patches, kVisHidden,
+                                    kVisNormEps, stream);
     run_linear_auto(blk.fc1, norm_buf, mlp_mid, num_patches, blas, arena, stream);
     qwen3vl_kernels::gelu_tanh_bf16(mlp_mid, static_cast<int64_t>(num_patches) * kVisIntermediate, stream);
     run_linear_auto(blk.fc2, mlp_mid, proj_out, num_patches, blas, arena, stream);
@@ -548,18 +659,182 @@ EncodedVisionImage encode_single_image_vit(const VisionTower& vis, const RefImag
   return res;
 }
 
+inline float fp16_bits_to_f32_host(uint16_t h) noexcept {
+  const uint32_t sign = (static_cast<uint32_t>(h) & 0x8000u) << 16;
+  const uint32_t exp = (static_cast<uint32_t>(h) >> 10) & 0x1Fu;
+  const uint32_t mant = static_cast<uint32_t>(h) & 0x3FFu;
+  uint32_t f_bits = 0;
+  if (exp == 0) {
+    if (mant == 0) {
+      f_bits = sign;
+    } else {
+      float v = std::ldexp(static_cast<float>(mant), -24);
+      return sign ? -v : v;
+    }
+  } else if (exp == 31) {
+    f_bits = sign | 0x7F800000u | (mant << 13);
+  } else {
+    f_bits = sign | ((exp + 112u) << 23) | (mant << 13);
+  }
+  float out = 0.0f;
+  std::memcpy(&out, &f_bits, sizeof(float));
+  return out;
+}
+
+struct PrefixHashKey {
+  uint64_t lo = 0;
+  uint64_t hi = 0;
+  std::size_t total_rgb_bytes = 0;
+  std::vector<std::pair<int, int>> img_dims;
+  int num_ref_audios = 0;
+  bool is_ref2va_audio_prefix = false;
+
+  bool operator==(const PrefixHashKey& o) const noexcept {
+    return lo == o.lo && hi == o.hi && total_rgb_bytes == o.total_rgb_bytes && num_ref_audios == o.num_ref_audios &&
+           is_ref2va_audio_prefix == o.is_ref2va_audio_prefix && img_dims == o.img_dims;
+  }
+};
+
+PrefixHashKey compute_prefix_hash(const std::vector<RefImageRGB>& ref_images, int num_ref_audios,
+                                  bool is_ref2va_audio_prefix) {
+  PrefixHashKey key;
+  key.num_ref_audios = num_ref_audios;
+  key.is_ref2va_audio_prefix = is_ref2va_audio_prefix;
+  key.img_dims.reserve(ref_images.size());
+
+  uint64_t h1 = 14695981039346656037ULL;
+  uint64_t h2 = 0x9e3779b97f4a7c15ULL;
+  auto mix64 = [&](uint64_t x) {
+    h1 = (h1 ^ x) * 1099511628211ULL;
+    uint64_t z = (h2 ^ x) + 0x9e3779b97f4a7c15ULL;
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+    h2 = z ^ (z >> 31);
+  };
+
+  mix64(static_cast<uint64_t>(num_ref_audios));
+  mix64(is_ref2va_audio_prefix ? 1ULL : 0ULL);
+  for (const auto& img : ref_images) {
+    key.img_dims.emplace_back(img.width, img.height);
+    key.total_rgb_bytes += img.rgb.size();
+    mix64((static_cast<uint64_t>(img.width) << 32) | static_cast<uint32_t>(img.height));
+    const uint8_t* p = img.rgb.data();
+    const std::size_t n = img.rgb.size();
+    std::size_t i = 0;
+    for (; i + 8 <= n; i += 8) {
+      uint64_t word = 0;
+      std::memcpy(&word, p + i, 8);
+      mix64(word);
+    }
+    if (i < n) {
+      uint64_t tail = 0;
+      std::memcpy(&tail, p + i, n - i);
+      mix64(tail ^ (static_cast<uint64_t>(n - i) << 56));
+    }
+  }
+  key.lo = h1;
+  key.hi = h2;
+  return key;
+}
+
+struct PrefixKvCache {
+  bool valid = false;
+  PrefixHashKey key;
+  int prefix_len = 0;
+  int next_pos = 0;
+  std::vector<int32_t> prefix_tags;             // [prefix_len]
+  DeviceBuffer kv_slab;                         // [50, 2, prefix_len, 8, 128] BF16 (~209 MB for P=1024)
+  std::vector<__nv_bfloat16> prefix_hidden_50;  // [prefix_len, 5120] BF16 on host (~10.5 MB for P=1024)
+
+  void clear() noexcept {
+    valid = false;
+    prefix_len = 0;
+    next_pos = 0;
+    prefix_tags.clear();
+    prefix_hidden_50.clear();
+    kv_slab.free();
+  }
+};
+
 }  // namespace
 
 struct Qwen3VLEncoder::Impl {
   QwenTokenizer tokenizer;
-  DeviceBuffer embed_tokens;  // [151936, 5120] BF16
+  // Host-resident embed_tokens via pread (saves ~1.56 GiB VRAM + skips 1.56 GiB cold H2D).
+  SafeTensorsReader emb_reader;
+  std::string emb_key;
+  DType emb_dtype = DType::BF16;
+  int vocab_size = 151936;
+
+  DeviceBuffer weight_slab;
   std::vector<LmLayer> layers;
   VisionTower visual;
-  int vocab_size = 151936;
+
+  PrefixKvCache prefix_kv;
+  bool prefix_kv_enabled = true;
+  bool last_used_prefix_kv = false;
+
+  std::vector<__nv_bfloat16> gather_embeddings_host(const std::vector<int32_t>& token_ids, int start_idx,
+                                                    int count) const {
+    std::vector<__nv_bfloat16> h_emb(static_cast<std::size_t>(count) * kLmHidden);
+    if (count <= 0) return h_emb;
+
+    const std::size_t bf16_row_bytes = static_cast<std::size_t>(kLmHidden) * sizeof(__nv_bfloat16);
+    std::vector<float> tmp_f32;
+    std::vector<uint16_t> tmp_f16;
+    if (emb_dtype == DType::FP32) tmp_f32.resize(kLmHidden);
+    if (emb_dtype == DType::FP16) tmp_f16.resize(kLmHidden);
+
+    std::unordered_map<int32_t, int> seen;
+    seen.reserve(static_cast<std::size_t>(count));
+
+    for (int i = 0; i < count; ++i) {
+      const int32_t tid = token_ids[static_cast<std::size_t>(start_idx + i)];
+      if (tid < 0 || tid >= vocab_size) {
+        throw std::out_of_range("Qwen3VLEncoder: token_id out of range: " + std::to_string(tid));
+      }
+      __nv_bfloat16* dst = h_emb.data() + static_cast<std::size_t>(i) * kLmHidden;
+      auto it = seen.find(tid);
+      if (it != seen.end()) {
+        std::memcpy(dst, h_emb.data() + static_cast<std::size_t>(it->second) * kLmHidden, bf16_row_bytes);
+        continue;
+      }
+      if (emb_dtype == DType::BF16) {
+        emb_reader.read_slice_to_host(emb_key, static_cast<std::size_t>(tid) * bf16_row_bytes, dst, bf16_row_bytes);
+      } else if (emb_dtype == DType::FP32) {
+        const std::size_t row_bytes = static_cast<std::size_t>(kLmHidden) * sizeof(float);
+        emb_reader.read_slice_to_host(emb_key, static_cast<std::size_t>(tid) * row_bytes, tmp_f32.data(), row_bytes);
+        for (int d = 0; d < kLmHidden; ++d) dst[d] = f32_to_bf16_host(tmp_f32[d]);
+      } else if (emb_dtype == DType::FP16) {
+        const std::size_t row_bytes = static_cast<std::size_t>(kLmHidden) * sizeof(uint16_t);
+        emb_reader.read_slice_to_host(emb_key, static_cast<std::size_t>(tid) * row_bytes, tmp_f16.data(), row_bytes);
+        for (int d = 0; d < kLmHidden; ++d) dst[d] = f32_to_bf16_host(fp16_bits_to_f32_host(tmp_f16[d]));
+      } else {
+        throw std::runtime_error("Qwen3VLEncoder: unsupported embed_tokens dtype");
+      }
+      seen.emplace(tid, i);
+    }
+    return h_emb;
+  }
 };
 
 Qwen3VLEncoder::Qwen3VLEncoder() = default;
 Qwen3VLEncoder::~Qwen3VLEncoder() = default;
+
+void Qwen3VLEncoder::set_prefix_kv_cache_enabled(bool enabled) noexcept {
+  if (impl_) {
+    impl_->prefix_kv_enabled = enabled;
+    if (!enabled) impl_->prefix_kv.clear();
+  }
+}
+
+void Qwen3VLEncoder::clear_prefix_kv_cache() noexcept {
+  if (impl_) impl_->prefix_kv.clear();
+}
+
+bool Qwen3VLEncoder::last_encode_used_prefix_kv_cache() const noexcept {
+  return impl_ ? impl_->last_used_prefix_kv : false;
+}
 
 void Qwen3VLEncoder::free_vram() noexcept {
   impl_.reset();
@@ -576,7 +851,7 @@ void Qwen3VLEncoder::load(const std::filesystem::path& weights_path, const std::
   SafeTensorsReader reader;
   reader.open(weights_path);
 
-  // 1. Load embed_tokens
+  // 1. Keep embed_tokens host-resident via SafeTensorsReader::read_slice_to_host (saves 1.56 GiB VRAM + H2D!).
   std::string emb_key =
       find_key(reader, {"model.language_model.embed_tokens.weight", "model.embed_tokens.weight", "embed_tokens.weight",
                         "language_model.model.embed_tokens.weight"});
@@ -584,10 +859,13 @@ void Qwen3VLEncoder::load(const std::filesystem::path& weights_path, const std::
     throw std::runtime_error("Qwen3VLEncoder: missing embed_tokens.weight in " + weights_path.string());
   }
   const auto& emb_meta = reader.meta(emb_key);
+  impl->emb_key = emb_key;
+  impl->emb_dtype = emb_meta.dtype;
   impl->vocab_size = static_cast<int>(emb_meta.shape[0]);
-  impl->embed_tokens = load_bf16_tensor(reader, emb_key, stream);
 
-  // 2. Load LM layers 0..49
+  QwenSlabBuilder sb;
+
+  // 2. Plan LM layers 0..49 into a single contiguous GPU slab
   impl->layers.resize(kLmNumLayers);
   for (int l = 0; l < kLmNumLayers; ++l) {
     LmLayer& ly = impl->layers[l];
@@ -611,28 +889,27 @@ void Qwen3VLEncoder::load(const std::filesystem::path& weights_path, const std::
     if (in_ln.empty() || post_ln.empty()) {
       throw std::runtime_error("Qwen3VLEncoder: missing layernorms for layer " + ls);
     }
-    ly.input_layernorm = load_bf16_tensor(reader, in_ln, stream);
-    ly.post_attention_layernorm = load_bf16_tensor(reader, post_ln, stream);
+    queue_bf16_tensor(reader, in_ln, sb, &ly.input_layernorm);
+    queue_bf16_tensor(reader, post_ln, sb, &ly.post_attention_layernorm);
 
     std::string qn = find_key(reader, pref("self_attn.q_norm.weight"));
     std::string kn = find_key(reader, pref("self_attn.k_norm.weight"));
-    if (!qn.empty()) ly.q_norm = load_bf16_tensor(reader, qn, stream);
-    if (!kn.empty()) ly.k_norm = load_bf16_tensor(reader, kn, stream);
+    if (!qn.empty()) queue_bf16_tensor(reader, qn, sb, &ly.q_norm);
+    if (!kn.empty()) queue_bf16_tensor(reader, kn, sb, &ly.k_norm);
 
-    ly.q_proj = load_linear(reader, pref("self_attn.q_proj"), stream);
-    ly.k_proj = load_linear(reader, pref("self_attn.k_proj"), stream);
-    ly.v_proj = load_linear(reader, pref("self_attn.v_proj"), stream);
-    ly.o_proj = load_linear(reader, pref("self_attn.o_proj"), stream);
+    queue_linear(reader, pref("self_attn.q_proj"), sb, ly.q_proj);
+    queue_linear(reader, pref("self_attn.k_proj"), sb, ly.k_proj);
+    queue_linear(reader, pref("self_attn.v_proj"), sb, ly.v_proj);
+    queue_linear(reader, pref("self_attn.o_proj"), sb, ly.o_proj);
 
-    ly.gate_up_proj = load_linear(reader, pref("mlp.gate_up_proj"), stream, /*required=*/false);
-    if (!ly.gate_up_proj.loaded()) {
-      ly.gate_proj = load_linear(reader, pref("mlp.gate_proj"), stream);
-      ly.up_proj = load_linear(reader, pref("mlp.up_proj"), stream);
+    if (!queue_linear(reader, pref("mlp.gate_up_proj"), sb, ly.gate_up_proj, /*required=*/false)) {
+      queue_linear(reader, pref("mlp.gate_proj"), sb, ly.gate_proj);
+      queue_linear(reader, pref("mlp.up_proj"), sb, ly.up_proj);
     }
-    ly.down_proj = load_linear(reader, pref("mlp.down_proj"), stream);
+    queue_linear(reader, pref("mlp.down_proj"), sb, ly.down_proj);
   }
 
-  // 3. Load Vision Tower (model.visual.* or visual.*) if present
+  // 3. Plan Vision Tower (model.visual.* or visual.*) if present
   const std::vector<std::string> vpfx = {"model.visual.", "visual."};
   auto vpref = [&](const std::string& suffix) {
     std::vector<std::string> out;
@@ -643,7 +920,7 @@ void Qwen3VLEncoder::load(const std::filesystem::path& weights_path, const std::
 
   if (!find_key(reader, vpref("patch_embed.proj.weight")).empty()) {
     VisionTower& vis = impl->visual;
-    vis.patch_embed = load_linear(reader, vpref("patch_embed.proj"), stream);
+    queue_linear(reader, vpref("patch_embed.proj"), sb, vis.patch_embed);
 
     std::string pos_key = find_key(reader, vpref("pos_embed.weight"));
     if (!pos_key.empty()) {
@@ -657,52 +934,55 @@ void Qwen3VLEncoder::load(const std::filesystem::path& weights_path, const std::
     for (int b = 0; b < kVisDepth; ++b) {
       VisionBlock& blk = vis.blocks[b];
       const std::string bs = "blocks." + std::to_string(b) + ".";
-      blk.norm1_w = load_bf16_tensor(reader, find_key(reader, vpref(bs + "norm1.weight")), stream);
+      queue_bf16_tensor(reader, find_key(reader, vpref(bs + "norm1.weight")), sb, &blk.norm1_w);
       std::string n1b = find_key(reader, vpref(bs + "norm1.bias"));
-      if (!n1b.empty()) blk.norm1_b = load_bf16_tensor(reader, n1b, stream);
+      if (!n1b.empty()) queue_bf16_tensor(reader, n1b, sb, &blk.norm1_b);
 
-      blk.norm2_w = load_bf16_tensor(reader, find_key(reader, vpref(bs + "norm2.weight")), stream);
+      queue_bf16_tensor(reader, find_key(reader, vpref(bs + "norm2.weight")), sb, &blk.norm2_w);
       std::string n2b = find_key(reader, vpref(bs + "norm2.bias"));
-      if (!n2b.empty()) blk.norm2_b = load_bf16_tensor(reader, n2b, stream);
+      if (!n2b.empty()) queue_bf16_tensor(reader, n2b, sb, &blk.norm2_b);
 
-      blk.qkv = load_linear(reader, vpref(bs + "attn.qkv"), stream);
-      blk.proj = load_linear(reader, vpref(bs + "attn.proj"), stream);
-      blk.fc1 = load_linear(reader, vpref(bs + "mlp.linear_fc1"), stream);
-      blk.fc2 = load_linear(reader, vpref(bs + "mlp.linear_fc2"), stream);
+      queue_linear(reader, vpref(bs + "attn.qkv"), sb, blk.qkv);
+      queue_linear(reader, vpref(bs + "attn.proj"), sb, blk.proj);
+      queue_linear(reader, vpref(bs + "mlp.linear_fc1"), sb, blk.fc1);
+      queue_linear(reader, vpref(bs + "mlp.linear_fc2"), sb, blk.fc2);
     }
 
-    auto load_merger = [&](const std::string& mp) {
-      VisionMerger m;
+    auto queue_merger = [&](const std::string& mp, VisionMerger& m) {
+      m = VisionMerger{};
       std::string nw = find_key(reader, vpref(mp + ".norm.weight"));
       if (nw.empty()) nw = find_key(reader, vpref(mp + ".ln_q.weight"));
       std::string nb = find_key(reader, vpref(mp + ".norm.bias"));
       if (nb.empty()) nb = find_key(reader, vpref(mp + ".ln_q.bias"));
       if (!nw.empty()) {
         m.postshuffle_norm = (reader.meta(nw).shape[0] == kVisMergedDim);
-        m.norm_w = load_bf16_tensor(reader, nw, stream);
+        queue_bf16_tensor(reader, nw, sb, &m.norm_w);
       }
-      if (!nb.empty()) m.norm_b = load_bf16_tensor(reader, nb, stream);
+      if (!nb.empty()) queue_bf16_tensor(reader, nb, sb, &m.norm_b);
 
-      m.fc1 = load_linear(reader, vpref(mp + ".linear_fc1"), stream, /*required=*/false);
-      if (!m.fc1.loaded()) m.fc1 = load_linear(reader, vpref(mp + ".mlp.0"), stream);
-      m.fc2 = load_linear(reader, vpref(mp + ".linear_fc2"), stream, /*required=*/false);
-      if (!m.fc2.loaded()) m.fc2 = load_linear(reader, vpref(mp + ".mlp.2"), stream);
-      return m;
+      if (!queue_linear(reader, vpref(mp + ".linear_fc1"), sb, m.fc1, /*required=*/false)) {
+        queue_linear(reader, vpref(mp + ".mlp.0"), sb, m.fc1);
+      }
+      if (!queue_linear(reader, vpref(mp + ".linear_fc2"), sb, m.fc2, /*required=*/false)) {
+        queue_linear(reader, vpref(mp + ".mlp.2"), sb, m.fc2);
+      }
     };
 
-    vis.merger = load_merger("merger");
+    queue_merger("merger", vis.merger);
 
     if (!find_key(reader, vpref("deepstack_merger_list.0.linear_fc1.weight")).empty() ||
         !find_key(reader, vpref("deepstack_merger_list.0.mlp.0.weight")).empty()) {
       for (int i = 0; i < 3; ++i) {
-        vis.deepstack[i] = load_merger("deepstack_merger_list." + std::to_string(i));
+        queue_merger("deepstack_merger_list." + std::to_string(i), vis.deepstack[i]);
       }
       vis.has_deepstack = true;
     }
     vis.loaded = true;
   }
 
+  sb.commit(reader, impl->weight_slab, stream);
   H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
+  impl->emb_reader = std::move(reader);
   impl_ = std::move(impl);
   loaded_ = true;
 }
@@ -714,8 +994,166 @@ TextEncodeResult Qwen3VLEncoder::encode(const std::string& prompt, const std::st
     throw std::runtime_error("Qwen3VLEncoder::encode called before load()");
   }
 
-  // 1. Run Vision Tower on all reference images (for fl2va / ref2va).
   const bool use_vision = (mode == "fl2va" || mode == "ref2va" || mode == "presenter") && !ref_images.empty();
+  const bool is_ref2va_audio_prefix = (mode == "ref2va" || mode == "presenter");
+  const bool can_use_prefix_cache = impl_->prefix_kv_enabled && use_vision && !ref_images.empty();
+
+  constexpr int kHalfHead = kLmHeadDim / 2;  // 64
+  double inv_freq[kHalfHead];
+  for (int k = 0; k < kHalfHead; ++k) {
+    inv_freq[k] = 1.0 / std::pow(kLmRopeTheta, (2.0 * k) / double(kLmHeadDim));
+  }
+
+  PrefixHashKey prefix_key;
+  bool prefix_hit = false;
+  if (can_use_prefix_cache) {
+    prefix_key = compute_prefix_hash(ref_images, is_ref2va_audio_prefix ? num_ref_audios : 0, is_ref2va_audio_prefix);
+    prefix_hit = impl_->prefix_kv.valid && impl_->prefix_kv.prefix_len > 0 && (impl_->prefix_kv.key == prefix_key);
+  }
+
+  // Helper to run post-attention O-proj + SwiGLU MLP on `M` tokens (shared by HIT & MISS paths).
+  auto run_layer_post_attn = [&](const LmLayer& ly, int M, __nv_bfloat16* hidden_dev, __nv_bfloat16* norm_dev,
+                                 __nv_fp8_e4m3* x_fp8, float* x_scale, const __nv_bfloat16* attn_out,
+                                 __nv_bfloat16* proj_out, __nv_bfloat16* gate_dev, __nv_bfloat16* up_dev) {
+    if (ly.o_proj.is_fp8) {
+      quantize_bf16_to_fp8_tensor(attn_out, x_fp8, x_scale, static_cast<int64_t>(M) * (kLmHeadsQ * kLmHeadDim), stream);
+    }
+    run_linear(ly.o_proj, attn_out, x_fp8, x_scale, proj_out, M, blas, stream);
+    residual_add_bf16(hidden_dev, proj_out, static_cast<int64_t>(M) * kLmHidden, stream);
+
+    rmsnorm_bf16(hidden_dev, ly.post_attention_layernorm, norm_dev, M, kLmHidden, kLmRmsEps, stream);
+    if (ly.gate_up_proj.loaded()) {
+      if (ly.gate_up_proj.is_fp8) {
+        quantize_bf16_to_fp8_tensor(norm_dev, x_fp8, x_scale, static_cast<int64_t>(M) * kLmHidden, stream);
+      }
+      Arena::Scope mlp_sc(arena);
+      auto* gate_up_buf = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(M) * (2 * kLmIntermediate));
+      run_linear(ly.gate_up_proj, norm_dev, x_fp8, x_scale, gate_up_buf, M, blas, stream);
+      if (ly.down_proj.is_fp8) {
+        swiglu_to_fp8(gate_up_buf, x_fp8, x_scale, M, kLmIntermediate, stream);
+        run_linear(ly.down_proj, nullptr, x_fp8, x_scale, proj_out, M, blas, stream);
+      } else {
+        swiglu_bf16(gate_up_buf, gate_dev, M, kLmIntermediate, stream);
+        run_linear(ly.down_proj, gate_dev, nullptr, nullptr, proj_out, M, blas, stream);
+      }
+    } else {
+      if (ly.gate_proj.is_fp8 || ly.up_proj.is_fp8) {
+        quantize_bf16_to_fp8_tensor(norm_dev, x_fp8, x_scale, static_cast<int64_t>(M) * kLmHidden, stream);
+      }
+      run_linear(ly.gate_proj, norm_dev, x_fp8, x_scale, gate_dev, M, blas, stream);
+      run_linear(ly.up_proj, norm_dev, x_fp8, x_scale, up_dev, M, blas, stream);
+      if (ly.down_proj.is_fp8) {
+        qwen3vl_kernels::swiglu_split_to_fp8(gate_dev, up_dev, x_fp8, x_scale,
+                                             static_cast<int64_t>(M) * kLmIntermediate, stream);
+        run_linear(ly.down_proj, nullptr, x_fp8, x_scale, proj_out, M, blas, stream);
+      } else {
+        qwen3vl_kernels::swiglu_split_bf16(gate_dev, up_dev, gate_dev, static_cast<int64_t>(M) * kLmIntermediate,
+                                           stream);
+        run_linear(ly.down_proj, gate_dev, nullptr, nullptr, proj_out, M, blas, stream);
+      }
+    }
+    residual_add_bf16(hidden_dev, proj_out, static_cast<int64_t>(M) * kLmHidden, stream);
+  };
+
+  // =========================================================================
+  // FAST PATH (P10): Vision-Prefix KV Cache HIT — skip ViT + prefix prefill!
+  // =========================================================================
+  if (prefix_hit) {
+    impl_->last_used_prefix_kv = true;
+    const auto& cache = impl_->prefix_kv;
+    const int P = cache.prefix_len;
+
+    std::vector<int32_t> suf_ids = impl_->tokenizer.encode_verbatim(prompt);
+    const int S_suf = static_cast<int>(suf_ids.size());
+    const int S_total = P + S_suf;
+
+    TextEncodeResult out;
+    out.seq_len = S_total;
+    out.token_tags = cache.prefix_tags;
+    out.token_tags.insert(out.token_tags.end(), static_cast<std::size_t>(S_suf), 1);
+    out.hidden_states.resize(static_cast<std::size_t>(S_total) * kLmHidden);
+    std::memcpy(out.hidden_states.data(), cache.prefix_hidden_50.data(),
+                cache.prefix_hidden_50.size() * sizeof(__nv_bfloat16));
+    if (S_suf == 0) {
+      return out;
+    }
+
+    // 1D M-RoPE table for suffix tokens [S_suf, 64] (pos_t == pos_h == pos_w == next_pos + i)
+    std::vector<float> cos_host(static_cast<std::size_t>(S_suf) * kHalfHead);
+    std::vector<float> sin_host(static_cast<std::size_t>(S_suf) * kHalfHead);
+    for (int i = 0; i < S_suf; ++i) {
+      const double pos = static_cast<double>(cache.next_pos + i);
+      for (int k = 0; k < kHalfHead; ++k) {
+        const double angle = pos * inv_freq[k];
+        cos_host[static_cast<std::size_t>(i) * kHalfHead + k] = static_cast<float>(std::cos(angle));
+        sin_host[static_cast<std::size_t>(i) * kHalfHead + k] = static_cast<float>(std::sin(angle));
+      }
+    }
+
+    auto suf_emb_host = impl_->gather_embeddings_host(suf_ids, 0, S_suf);
+
+    Arena::Scope sc(arena);
+    auto* hidden_dev = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(S_suf) * kLmHidden);
+    auto* norm_dev = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(S_suf) * kLmHidden);
+    auto* cos_dev = arena.alloc<float>(static_cast<std::size_t>(S_suf) * kHalfHead);
+    auto* sin_dev = arena.alloc<float>(static_cast<std::size_t>(S_suf) * kHalfHead);
+
+    auto* x_fp8 = arena.alloc<__nv_fp8_e4m3>(static_cast<std::size_t>(S_suf) * kLmIntermediate);
+    auto* x_scale = arena.alloc<float>(1);
+
+    auto* q_dev = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(S_suf) * (kLmHeadsQ * kLmHeadDim));
+    auto* k_dev = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(S_suf) * (kLmHeadsKV * kLmHeadDim));
+    auto* v_dev = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(S_suf) * (kLmHeadsKV * kLmHeadDim));
+    auto* attn_out = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(S_suf) * (kLmHeadsQ * kLmHeadDim));
+    auto* proj_out = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(S_suf) * kLmHidden);
+
+    auto* gate_dev = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(S_suf) * kLmIntermediate);
+    auto* up_dev = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(S_suf) * kLmIntermediate);
+
+    H3CUDA_CUDA_CHECK(cudaMemcpyAsync(hidden_dev, suf_emb_host.data(), suf_emb_host.size() * sizeof(__nv_bfloat16),
+                                    cudaMemcpyHostToDevice, stream));
+    H3CUDA_CUDA_CHECK(
+        cudaMemcpyAsync(cos_dev, cos_host.data(), cos_host.size() * sizeof(float), cudaMemcpyHostToDevice, stream));
+    H3CUDA_CUDA_CHECK(
+        cudaMemcpyAsync(sin_dev, sin_host.data(), sin_host.size() * sizeof(float), cudaMemcpyHostToDevice, stream));
+
+    const std::size_t kv_half_elems = static_cast<std::size_t>(P) * kLmHeadsKV * kLmHeadDim;
+    const auto* kv_base = cache.kv_slab.data<__nv_bfloat16>();
+
+    for (int l = 0; l < kLmNumLayers; ++l) {
+      const LmLayer& ly = impl_->layers[l];
+      rmsnorm_bf16(hidden_dev, ly.input_layernorm, norm_dev, S_suf, kLmHidden, kLmRmsEps, stream);
+      if (ly.q_proj.is_fp8 || ly.k_proj.is_fp8 || ly.v_proj.is_fp8) {
+        quantize_bf16_to_fp8_tensor(norm_dev, x_fp8, x_scale, static_cast<int64_t>(S_suf) * kLmHidden, stream);
+      }
+      run_linear(ly.q_proj, norm_dev, x_fp8, x_scale, q_dev, S_suf, blas, stream);
+      run_linear(ly.k_proj, norm_dev, x_fp8, x_scale, k_dev, S_suf, blas, stream);
+      run_linear(ly.v_proj, norm_dev, x_fp8, x_scale, v_dev, S_suf, blas, stream);
+
+      qwen3vl_kernels::qwen3_qk_norm_mrope_bf16(q_dev, k_dev, ly.q_norm, ly.k_norm, cos_dev, sin_dev, S_suf, kLmHeadsQ,
+                                                kLmHeadsKV, kLmRmsEps, stream);
+
+      const __nv_bfloat16* k_pre = kv_base + static_cast<std::size_t>(l) * (2ULL * kv_half_elems);
+      const __nv_bfloat16* v_pre = k_pre + kv_half_elems;
+      qwen3vl_kernels::causal_gqa_suffix_attn_bf16(q_dev, k_pre, v_pre, k_dev, v_dev, attn_out, P, S_suf, kLmHeadsQ,
+                                                   kLmHeadsKV, kLmHeadDim, stream);
+
+      run_layer_post_attn(ly, S_suf, hidden_dev, norm_dev, x_fp8, x_scale, attn_out, proj_out, gate_dev, up_dev);
+    }
+
+    H3CUDA_CUDA_CHECK(cudaMemcpyAsync(out.hidden_states.data() + static_cast<std::size_t>(P) * kLmHidden, hidden_dev,
+                                    static_cast<std::size_t>(S_suf) * kLmHidden * sizeof(__nv_bfloat16),
+                                    cudaMemcpyDeviceToHost, stream));
+    H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
+    return out;
+  }
+
+  // =========================================================================
+  // FULL PREFILL PATH (T2V or Vision-Prefix Cache MISS)
+  // =========================================================================
+  impl_->last_used_prefix_kv = false;
+
+  // 1. Run Vision Tower on all reference images (for fl2va / ref2va).
   std::vector<EncodedVisionImage> encoded_imgs;
   if (use_vision) {
     encoded_imgs.reserve(ref_images.size());
@@ -782,11 +1220,14 @@ TextEncodeResult Qwen3VLEncoder::encode(const std::string& prompt, const std::st
     }
   }
 
-  if (mode == "ref2va" || mode == "presenter") {
+  if (is_ref2va_audio_prefix) {
     for (int j = 0; j < num_ref_audios; ++j) {
       push_text("<Audio " + std::to_string(j + 1) + ">: ");
     }
   }
+
+  const int prefix_len = static_cast<int>(token_ids.size());
+  const int prefix_next_pos = cur_pos;
 
   push_text(prompt);
 
@@ -798,12 +1239,6 @@ TextEncodeResult Qwen3VLEncoder::encode(const std::string& prompt, const std::st
   const int S = static_cast<int>(token_ids.size());
 
   // 3. Precompute Qwen3-VL Interleaved 3D M-RoPE table [S, 64] (mrope_section = [24, 20, 20]).
-  // Indices 0..59 cycle (T, H, W) every 3; indices 60..63 are T -> 24 T, 20 H, 20 W.
-  constexpr int kHalfHead = kLmHeadDim / 2;  // 64
-  double inv_freq[kHalfHead];
-  for (int k = 0; k < kHalfHead; ++k) {
-    inv_freq[k] = 1.0 / std::pow(kLmRopeTheta, (2.0 * k) / double(kLmHeadDim));
-  }
   std::vector<float> cos_host(static_cast<std::size_t>(S) * kHalfHead);
   std::vector<float> sin_host(static_cast<std::size_t>(S) * kHalfHead);
   for (int s = 0; s < S; ++s) {
@@ -820,9 +1255,28 @@ TextEncodeResult Qwen3VLEncoder::encode(const std::string& prompt, const std::st
     }
   }
 
-  // 4. Allocate working tensors on Arena and run LM layers 0..49!
+  // Decide whether to record 50-layer vision-prefix KV cache (only if >= 1 GiB VRAM headroom remains).
+  bool save_prefix_kv = can_use_prefix_cache && prefix_len > 0 && prefix_len <= 2048;
+  const std::size_t kv_half_elems = static_cast<std::size_t>(prefix_len) * kLmHeadsKV * kLmHeadDim;
+  const std::size_t kv_slab_bytes =
+      static_cast<std::size_t>(kLmNumLayers) * 2ULL * kv_half_elems * sizeof(__nv_bfloat16);
+  if (save_prefix_kv) {
+    std::size_t free_b = 0, total_b = 0;
+    if (cudaMemGetInfo(&free_b, &total_b) != cudaSuccess ||
+        (free_b + impl_->prefix_kv.kv_slab.bytes()) < (kv_slab_bytes + (1ULL << 30))) {
+      save_prefix_kv = false;
+    } else {
+      impl_->prefix_kv.valid = false;
+      if (impl_->prefix_kv.kv_slab.bytes() < kv_slab_bytes) {
+        impl_->prefix_kv.kv_slab.alloc(kv_slab_bytes);
+      }
+    }
+  }
+
+  // 4. Gather host embeddings + allocate working tensors on Arena and run LM layers 0..49!
+  auto emb_host = impl_->gather_embeddings_host(token_ids, 0, S);
+
   Arena::Scope sc(arena);
-  auto* ids_dev = arena.alloc<int32_t>(S);
   auto* hidden_dev = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(S) * kLmHidden);
   auto* norm_dev = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(S) * kLmHidden);
   auto* cos_dev = arena.alloc<float>(static_cast<std::size_t>(S) * kHalfHead);
@@ -840,15 +1294,12 @@ TextEncodeResult Qwen3VLEncoder::encode(const std::string& prompt, const std::st
   auto* gate_dev = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(S) * kLmIntermediate);
   auto* up_dev = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(S) * kLmIntermediate);
 
-  H3CUDA_CUDA_CHECK(cudaMemcpyAsync(ids_dev, token_ids.data(), S * sizeof(int32_t), cudaMemcpyHostToDevice, stream));
+  H3CUDA_CUDA_CHECK(cudaMemcpyAsync(hidden_dev, emb_host.data(), emb_host.size() * sizeof(__nv_bfloat16),
+                                  cudaMemcpyHostToDevice, stream));
   H3CUDA_CUDA_CHECK(
       cudaMemcpyAsync(cos_dev, cos_host.data(), cos_host.size() * sizeof(float), cudaMemcpyHostToDevice, stream));
   H3CUDA_CUDA_CHECK(
       cudaMemcpyAsync(sin_dev, sin_host.data(), sin_host.size() * sizeof(float), cudaMemcpyHostToDevice, stream));
-
-  // Embed lookup
-  qwen3vl_kernels::embed_lookup_bf16(impl_->embed_tokens.data<__nv_bfloat16>(), ids_dev, hidden_dev, S, kLmHidden,
-                                     stream);
 
   // Scatter merged vision embeddings into <|image_pad|> positions & prepare DeepStack buffers
   int32_t* vis_idx_dev = nullptr;
@@ -883,12 +1334,14 @@ TextEncodeResult Qwen3VLEncoder::encode(const std::string& prompt, const std::st
     scatter_rows_bf16(vis_concat_dev, vis_idx_dev, hidden_dev, total_vis_tokens, kLmHidden, stream);
   }
 
+  auto* kv_base = save_prefix_kv ? impl_->prefix_kv.kv_slab.data<__nv_bfloat16>() : nullptr;
+
   // Forward layers 0..49 -> returns UNNORMALIZED hidden_states[50]
   for (int l = 0; l < kLmNumLayers; ++l) {
     const LmLayer& ly = impl_->layers[l];
 
     // Pre-attention RMSNorm + quantize once for Q, K, V
-    rmsnorm_bf16(hidden_dev, ly.input_layernorm.data<__nv_bfloat16>(), norm_dev, S, kLmHidden, kLmRmsEps, stream);
+    rmsnorm_bf16(hidden_dev, ly.input_layernorm, norm_dev, S, kLmHidden, kLmRmsEps, stream);
     if (ly.q_proj.is_fp8 || ly.k_proj.is_fp8 || ly.v_proj.is_fp8) {
       quantize_bf16_to_fp8_tensor(norm_dev, x_fp8, x_scale, static_cast<int64_t>(S) * kLmHidden, stream);
     }
@@ -898,10 +1351,17 @@ TextEncodeResult Qwen3VLEncoder::encode(const std::string& prompt, const std::st
     run_linear(ly.v_proj, norm_dev, x_fp8, x_scale, v_dev, S, blas, stream);
 
     // Per-head QK-RMSNorm + Interleaved 3D M-RoPE
-    qwen3vl_kernels::qwen3_qk_norm_mrope_bf16(
-        q_dev, k_dev, ly.q_norm ? ly.q_norm.data<__nv_bfloat16>() : nullptr,
-        ly.k_norm ? ly.k_norm.data<__nv_bfloat16>() : nullptr, cos_dev, sin_dev, S, kLmHeadsQ, kLmHeadsKV, kLmRmsEps,
-        stream);
+    qwen3vl_kernels::qwen3_qk_norm_mrope_bf16(q_dev, k_dev, ly.q_norm, ly.k_norm, cos_dev, sin_dev, S, kLmHeadsQ,
+                                              kLmHeadsKV, kLmRmsEps, stream);
+
+    // Save prefix KV [0..prefix_len) for future prompt iterations sharing these ref images (~4 MB D2D/layer).
+    if (save_prefix_kv) {
+      __nv_bfloat16* k_pre = kv_base + static_cast<std::size_t>(l) * (2ULL * kv_half_elems);
+      __nv_bfloat16* v_pre = k_pre + kv_half_elems;
+      const std::size_t kv_half_bytes = kv_half_elems * sizeof(__nv_bfloat16);
+      H3CUDA_CUDA_CHECK(cudaMemcpyAsync(k_pre, k_dev, kv_half_bytes, cudaMemcpyDeviceToDevice, stream));
+      H3CUDA_CUDA_CHECK(cudaMemcpyAsync(v_pre, v_dev, kv_half_bytes, cudaMemcpyDeviceToDevice, stream));
+    }
 
     // Causal GQA Attention (64Q / 8KV, head_dim=128) via Blackwell dense attention kernel
     {
@@ -910,48 +1370,7 @@ TextEncodeResult Qwen3VLEncoder::encode(const std::string& prompt, const std::st
                          kLmHeadDim, /*valid_len=*/S, /*causal=*/true, arena, stream);
     }
 
-    // O projection + residual
-    if (ly.o_proj.is_fp8) {
-      quantize_bf16_to_fp8_tensor(attn_out, x_fp8, x_scale, static_cast<int64_t>(S) * (kLmHeadsQ * kLmHeadDim), stream);
-    }
-    run_linear(ly.o_proj, attn_out, x_fp8, x_scale, proj_out, S, blas, stream);
-    residual_add_bf16(hidden_dev, proj_out, static_cast<int64_t>(S) * kLmHidden, stream);
-
-    // Post-attention RMSNorm + SwiGLU MLP
-    rmsnorm_bf16(hidden_dev, ly.post_attention_layernorm.data<__nv_bfloat16>(), norm_dev, S, kLmHidden, kLmRmsEps,
-                 stream);
-    if (ly.gate_up_proj.loaded()) {
-      if (ly.gate_up_proj.is_fp8) {
-        quantize_bf16_to_fp8_tensor(norm_dev, x_fp8, x_scale, static_cast<int64_t>(S) * kLmHidden, stream);
-      }
-      // gate_dev and up_dev are allocated consecutively or we allocate contiguous [S, 2*I]
-      Arena::Scope mlp_sc(arena);
-      auto* gate_up_buf = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(S) * (2 * kLmIntermediate));
-      run_linear(ly.gate_up_proj, norm_dev, x_fp8, x_scale, gate_up_buf, S, blas, stream);
-      if (ly.down_proj.is_fp8) {
-        swiglu_to_fp8(gate_up_buf, x_fp8, x_scale, S, kLmIntermediate, stream);
-        run_linear(ly.down_proj, nullptr, x_fp8, x_scale, proj_out, S, blas, stream);
-      } else {
-        swiglu_bf16(gate_up_buf, gate_dev, S, kLmIntermediate, stream);
-        run_linear(ly.down_proj, gate_dev, nullptr, nullptr, proj_out, S, blas, stream);
-      }
-    } else {
-      if (ly.gate_proj.is_fp8 || ly.up_proj.is_fp8) {
-        quantize_bf16_to_fp8_tensor(norm_dev, x_fp8, x_scale, static_cast<int64_t>(S) * kLmHidden, stream);
-      }
-      run_linear(ly.gate_proj, norm_dev, x_fp8, x_scale, gate_dev, S, blas, stream);
-      run_linear(ly.up_proj, norm_dev, x_fp8, x_scale, up_dev, S, blas, stream);
-      if (ly.down_proj.is_fp8) {
-        qwen3vl_kernels::swiglu_split_to_fp8(gate_dev, up_dev, x_fp8, x_scale,
-                                             static_cast<int64_t>(S) * kLmIntermediate, stream);
-        run_linear(ly.down_proj, nullptr, x_fp8, x_scale, proj_out, S, blas, stream);
-      } else {
-        qwen3vl_kernels::swiglu_split_bf16(gate_dev, up_dev, gate_dev, static_cast<int64_t>(S) * kLmIntermediate,
-                                           stream);
-        run_linear(ly.down_proj, gate_dev, nullptr, nullptr, proj_out, S, blas, stream);
-      }
-    }
-    residual_add_bf16(hidden_dev, proj_out, static_cast<int64_t>(S) * kLmHidden, stream);
+    run_layer_post_attn(ly, S, hidden_dev, norm_dev, x_fp8, x_scale, attn_out, proj_out, gate_dev, up_dev);
 
     // DeepStack visual feature injection after LM layers 0, 1, 2 at <|image_pad|> positions
     if (l < 3 && total_vis_tokens > 0 && ds_concat_dev[l] != nullptr) {
@@ -967,6 +1386,17 @@ TextEncodeResult Qwen3VLEncoder::encode(const std::string& prompt, const std::st
   H3CUDA_CUDA_CHECK(cudaMemcpyAsync(out.hidden_states.data(), hidden_dev, out.hidden_states.size() * sizeof(__nv_bfloat16),
                                   cudaMemcpyDeviceToHost, stream));
   H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
+
+  if (save_prefix_kv) {
+    impl_->prefix_kv.key = std::move(prefix_key);
+    impl_->prefix_kv.prefix_len = prefix_len;
+    impl_->prefix_kv.next_pos = prefix_next_pos;
+    impl_->prefix_kv.prefix_tags.assign(out.token_tags.begin(), out.token_tags.begin() + prefix_len);
+    impl_->prefix_kv.prefix_hidden_50.assign(out.hidden_states.begin(),
+                                             out.hidden_states.begin() + static_cast<std::size_t>(prefix_len) * kLmHidden);
+    impl_->prefix_kv.valid = true;
+  }
+
   return out;
 }
 

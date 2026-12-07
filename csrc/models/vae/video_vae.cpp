@@ -227,9 +227,6 @@ std::vector<__nv_bfloat16> build_vit3d_rope_table_bf16(int T_t, int H_t, int W_t
 }
 
 struct FP8Linear {
-  DeviceBuffer weight_buf;
-  DeviceBuffer scale_buf;
-  DeviceBuffer bias_bf16_buf;
   FP8Weight w{};
   __nv_bfloat16* bias = nullptr;
 };
@@ -323,8 +320,22 @@ bool find_scale_key(const SafeTensorsReader& r, const std::string& prefix, std::
   return false;
 }
 
-void load_fp8_linear(const SafeTensorsReader& r, const std::string& prefix, int expected_N, int expected_K,
-                     FP8Linear& out, DeviceBuffer& tmp_f32_dev, cudaStream_t stream) {
+struct VitFp8SlabBuilder {
+  uint8_t* base = nullptr;
+  std::size_t offset = 0;
+  std::vector<SafeTensorsReader::DeviceCopyItem> batch;
+  std::vector<std::pair<void*, std::vector<uint8_t>>> host_uploads;
+
+  template <typename T>
+  T* alloc_slice(std::size_t count) {
+    const std::size_t off = align_up(offset, 256);
+    offset = off + count * sizeof(T);
+    return base ? reinterpret_cast<T*>(base + off) : nullptr;
+  }
+};
+
+void load_fp8_linear_slab(const SafeTensorsReader& r, const std::string& prefix, int expected_N, int expected_K,
+                          FP8Linear& out, VitFp8SlabBuilder& sb, DeviceBuffer& tmp_f32_dev, cudaStream_t stream) {
   const std::string wkey = prefix + ".weight";
   const std::string bkey = prefix + ".bias";
   const TensorMeta& wm = r.meta(wkey);
@@ -336,36 +347,51 @@ void load_fp8_linear(const SafeTensorsReader& r, const std::string& prefix, int 
   out.w.per_channel = false;
 
   const std::size_t numel = static_cast<std::size_t>(expected_N) * expected_K;
-  out.weight_buf.alloc(numel);
-  out.scale_buf.alloc(sizeof(float));
+  __nv_fp8_e4m3* w_dst = sb.alloc_slice<__nv_fp8_e4m3>(numel);
+  float* s_dst = sb.alloc_slice<float>(1);
+  const bool has_bias = r.has(bkey);
+  __nv_bfloat16* b_dst = has_bias ? sb.alloc_slice<__nv_bfloat16>(static_cast<std::size_t>(expected_N)) : nullptr;
+
+  if (sb.base == nullptr) return;
+
+  out.w.data = w_dst;
+  out.w.scale = s_dst;
+  out.bias = b_dst;
 
   if (wm.dtype == DType::FP8_E4M3) {
-    r.load_to_device(wkey, out.weight_buf.data(), stream);
+    sb.batch.push_back(SafeTensorsReader::DeviceCopyItem{wkey, w_dst});
     std::string skey;
     if (!find_scale_key(r, prefix, skey)) {
       throw std::runtime_error("VideoVAE: FP8 weight " + wkey + " missing scale tensor");
     }
-    auto sv = r.load_f32(skey);
-    if (sv.empty()) throw std::runtime_error("VideoVAE: empty scale tensor " + skey);
-    float s = sv[0];
-    out.scale_buf.copy_from_host(&s, sizeof(float), stream);
+    const TensorMeta& sm = r.meta(skey);
+    if (sm.dtype == DType::FP32 && sm.numel() == 1) {
+      sb.batch.push_back(SafeTensorsReader::DeviceCopyItem{skey, s_dst});
+    } else {
+      auto sv = r.load_f32(skey);
+      if (sv.empty()) throw std::runtime_error("VideoVAE: empty scale tensor " + skey);
+      std::vector<uint8_t> raw(sizeof(float));
+      std::memcpy(raw.data(), &sv[0], sizeof(float));
+      sb.host_uploads.emplace_back(s_dst, std::move(raw));
+    }
   } else {
-    // Official FP32/BF16 checkpoint: quantize to FP8 E4M3 on GPU at load time.
     auto wf = r.load_f32(wkey);
     tmp_f32_dev.copy_from_host(wf.data(), wf.size() * sizeof(float), stream);
-    quantize_f32_to_fp8_tensor(tmp_f32_dev.data<float>(), out.weight_buf.data<__nv_fp8_e4m3>(),
-                               out.scale_buf.data<float>(), static_cast<int64_t>(numel), stream);
+    quantize_f32_to_fp8_tensor(tmp_f32_dev.data<float>(), w_dst, s_dst, static_cast<int64_t>(numel), stream);
     H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
   }
 
-  out.w.data = out.weight_buf.data<__nv_fp8_e4m3>();
-  out.w.scale = out.scale_buf.data<float>();
-
-  if (r.has(bkey)) {
-    upload_bf16_from_f32(r, bkey, out.bias_bf16_buf, stream);
-    out.bias = out.bias_bf16_buf.data<__nv_bfloat16>();
-  } else {
-    out.bias = nullptr;
+  if (has_bias) {
+    const TensorMeta& bm = r.meta(bkey);
+    if (bm.dtype == DType::BF16) {
+      sb.batch.push_back(SafeTensorsReader::DeviceCopyItem{bkey, b_dst});
+    } else {
+      auto vec = r.load_f32(bkey);
+      std::vector<uint8_t> raw(vec.size() * sizeof(__nv_bfloat16));
+      auto* bp = reinterpret_cast<__nv_bfloat16*>(raw.data());
+      for (std::size_t i = 0; i < vec.size(); ++i) bp[i] = float_to_bf16_host(vec[i]);
+      sb.host_uploads.emplace_back(b_dst, std::move(raw));
+    }
   }
 }
 
@@ -523,6 +549,9 @@ class CudaEvent {
 }  // namespace
 
 struct VideoVAE::Impl {
+  // Single contiguous VRAM slab for all 36 ViT3D block FP8 weights, scales & BF16 biases (eliminates ~432 cudaMallocs).
+  DeviceBuffer vit_fp8_slab;
+
   // Decoder weights
   F32Linear post_quant_conv;
   F32Linear x_embedder;
@@ -993,19 +1022,39 @@ void VideoVAE::load(const std::filesystem::path& path, cudaStream_t stream) {
   load_f32_linear(reader, pfx + "decoder.x_embedder", kEmbedDim, kLatentCh, impl->x_embedder, stream);
   upload_f32(reader, pfx + "decoder.register_tokens", impl->register_tokens, stream);
 
-  // 36 ViT3D Transformer blocks
+  // 36 ViT3D Transformer blocks: 2-pass contiguous slab + single coalesced O_DIRECT/pread batch upload!
+  VitFp8SlabBuilder dry_sb{};
+  for (int i = 0; i < kNumLayers; ++i) {
+    const std::string bp = pfx + "decoder.transformer_blocks." + std::to_string(i) + ".";
+    auto& blk = impl->blocks[i];
+    load_fp8_linear_slab(reader, bp + "attn.to_qkv", 3 * kEmbedDim, kEmbedDim, blk.to_qkv, dry_sb, tmp_f32_dev, stream);
+    load_fp8_linear_slab(reader, bp + "attn.to_out", kEmbedDim, kEmbedDim, blk.to_out, dry_sb, tmp_f32_dev, stream);
+    load_fp8_linear_slab(reader, bp + "ff.w1", 2 * kFfnDim, kEmbedDim, blk.ff_w1, dry_sb, tmp_f32_dev, stream);
+    load_fp8_linear_slab(reader, bp + "ff.w2", kEmbedDim, kFfnDim, blk.ff_w2, dry_sb, tmp_f32_dev, stream);
+  }
+  impl->vit_fp8_slab.alloc(align_up(dry_sb.offset, 4096));
+
+  VitFp8SlabBuilder real_sb{};
+  real_sb.base = impl->vit_fp8_slab.data<uint8_t>();
   for (int i = 0; i < kNumLayers; ++i) {
     const std::string bp = pfx + "decoder.transformer_blocks." + std::to_string(i) + ".";
     auto& blk = impl->blocks[i];
     upload_f32(reader, bp + "norm1.weight", blk.norm1_w, stream);
-    load_fp8_linear(reader, bp + "attn.to_qkv", 3 * kEmbedDim, kEmbedDim, blk.to_qkv, tmp_f32_dev, stream);
-    load_fp8_linear(reader, bp + "attn.to_out", kEmbedDim, kEmbedDim, blk.to_out, tmp_f32_dev, stream);
+    load_fp8_linear_slab(reader, bp + "attn.to_qkv", 3 * kEmbedDim, kEmbedDim, blk.to_qkv, real_sb, tmp_f32_dev, stream);
+    load_fp8_linear_slab(reader, bp + "attn.to_out", kEmbedDim, kEmbedDim, blk.to_out, real_sb, tmp_f32_dev, stream);
     upload_f32(reader, bp + "scale1", blk.scale1, stream);
 
     upload_f32(reader, bp + "norm2.weight", blk.norm2_w, stream);
-    load_fp8_linear(reader, bp + "ff.w1", 2 * kFfnDim, kEmbedDim, blk.ff_w1, tmp_f32_dev, stream);
-    load_fp8_linear(reader, bp + "ff.w2", kEmbedDim, kFfnDim, blk.ff_w2, tmp_f32_dev, stream);
+    load_fp8_linear_slab(reader, bp + "ff.w1", 2 * kFfnDim, kEmbedDim, blk.ff_w1, real_sb, tmp_f32_dev, stream);
+    load_fp8_linear_slab(reader, bp + "ff.w2", kEmbedDim, kFfnDim, blk.ff_w2, real_sb, tmp_f32_dev, stream);
     upload_f32(reader, bp + "scale2", blk.scale2, stream);
+  }
+  reader.load_batch_to_device(real_sb.batch, stream, /*io_threads=*/4);
+  for (const auto& [dst_ptr, bytes] : real_sb.host_uploads) {
+    H3CUDA_CUDA_CHECK(cudaMemcpyAsync(dst_ptr, bytes.data(), bytes.size(), cudaMemcpyHostToDevice, stream));
+  }
+  if (!real_sb.host_uploads.empty()) {
+    H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
   }
 
   upload_f32(reader, pfx + "decoder.norm_out.weight", impl->norm_out_w, stream);

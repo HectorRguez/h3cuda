@@ -7,13 +7,17 @@
 #include "models/qwen3vl/qwen3vl.h"
 #include "models/vae/audio_vae.h"
 #include "models/vae/video_vae.h"
+#include "server/media.h"
 
 #include <atomic>
 #include <cstdint>
+#include <exception>
 #include <filesystem>
 #include <list>
+#include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -88,6 +92,10 @@ class RenderEngine {
     std::string key;
     TextEncodeResult result;
   };
+  struct ImageCacheEntry {
+    std::string key;
+    ImageRGB image;
+  };
 
   std::filesystem::path resolve_dit_checkpoint(const std::string& partition,
                                                const std::string& explicit_override = "") const;
@@ -96,14 +104,18 @@ class RenderEngine {
   std::filesystem::path resolve_video_vae_path() const;
   std::filesystem::path resolve_audio_vae_path() const;
 
+  void join_bg_video_vae(bool rethrow = true);
+  void join_bg_audio_vae(bool rethrow = true);
   void ensure_arena();
   void ensure_text_encoder();
   void ensure_video_vae();
   void ensure_audio_vae();
+  const ImageRGB& get_image_rgb_cached(const std::string& path);
 
   ServerOptions opts_;
   std::string active_partition_ = "fl2va";
   std::string gpu_name_ = "Unknown GPU";
+  int device_id_ = 0;
 
   BlasEngine blas_;
   Arena arena_;
@@ -113,10 +125,28 @@ class RenderEngine {
   VideoVAE video_vae_;
   AudioVAE audio_vae_;
 
+  // Priority-staged async boot threads for VAEs (overlapped with DiT + Qwen3-VL boot / first render).
+  std::thread bg_video_vae_thread_;
+  std::exception_ptr bg_video_vae_err_;
+  double bg_video_vae_ms_ = 0.0;
+  std::thread bg_audio_vae_thread_;
+  std::exception_ptr bg_audio_vae_err_;
+  double bg_audio_vae_ms_ = 0.0;
+
+  // Lazily initialized secondary stream/BLAS/arena for P9 AudioVAE overlap during AudioMode::Generate.
+  std::unique_ptr<CudaStream> audio_stream_;
+  std::unique_ptr<BlasEngine> audio_blas_;
+  Arena audio_arena_;
+
   // LRU cache of Qwen3-VL prompt encodings keyed by (prompt, mode, refs).
   static constexpr std::size_t kPromptCacheCapacity = 32;
   std::list<PromptCacheEntry> prompt_lru_;
   std::unordered_map<std::string, std::list<PromptCacheEntry>::iterator> prompt_map_;
+
+  // LRU cache of decoded RGB reference images keyed by file_fingerprint(path).
+  static constexpr std::size_t kImageCacheCapacity = 16;
+  std::list<ImageCacheEntry> image_lru_;
+  std::unordered_map<std::string, std::list<ImageCacheEntry>::iterator> image_map_;
 
   mutable std::mutex mu_;
   mutable std::mutex status_mu_;

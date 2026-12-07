@@ -580,9 +580,10 @@ void run_standard_tn(cublasLtHandle_t lt, void* workspace, std::size_t ws_bytes,
 
 }  // namespace
 
-BlasEngine::BlasEngine() {
+BlasEngine::BlasEngine(std::size_t workspace_bytes)
+    : workspace_bytes_(workspace_bytes > 0 ? workspace_bytes : kWorkspaceBytes) {
   H3CUDA_CUBLAS_CHECK(cublasLtCreate(&lt_));
-  workspace_.alloc(kWorkspaceBytes);
+  workspace_.alloc(workspace_bytes_);
   load_disk_autotune_cache(lt_);
 }
 
@@ -644,7 +645,7 @@ void BlasEngine::gemm_fp8_tn(int M, int N, int K, const __nv_fp8_e4m3* A, const 
                   cached.fused_bias ? bias : nullptr);
     cublasStatus_t st = cublasLtMatmul(lt_, desc.desc, &alpha, B, cached.a_layout, A, cached.b_layout, &beta, C,
                                        cached.c_layout, C, cached.c_layout, &cached.algo, workspace_.data(),
-                                       kWorkspaceBytes, stream);
+                                       workspace_bytes_, stream);
     if (st == CUBLAS_STATUS_SUCCESS) {
       if (bias != nullptr && !cached.fused_bias) {
         launch_add_bias<__nv_bfloat16>(C, bias, M, N, stream);
@@ -663,7 +664,7 @@ void BlasEngine::gemm_fp8_tn(int M, int N, int K, const __nv_fp8_e4m3* A, const 
                              static_cast<int64_t>(K));
   MatrixLayoutGuard c_layout(CUDA_R_16BF, static_cast<uint64_t>(N), static_cast<uint64_t>(M), static_cast<int64_t>(N));
 
-  PrefGuard pref(kWorkspaceBytes);
+  PrefGuard pref(workspace_bytes_);
   const bool do_autotune = can_autotune_gemm(M, N, K, beta, stream);
   constexpr int kMaxHeurs = 64;
   const int req_heurs = do_autotune ? kMaxHeurs : 1;
@@ -678,14 +679,14 @@ void BlasEngine::gemm_fp8_tn(int M, int N, int K, const __nv_fp8_e4m3* A, const 
                                                        &returned);
     if (st == CUBLAS_STATUS_SUCCESS && returned > 0 &&
         select_best_heuristic_algo(lt_, bias_desc.desc, a_layout.layout, b_layout.layout, c_layout.layout, B, A, C,
-                                   &alpha, &beta, workspace_.data(), kWorkspaceBytes, heurs, returned, do_autotune,
+                                   &alpha, &beta, workspace_.data(), workspace_bytes_, heurs, returned, do_autotune,
                                    stream, cached.algo)) {
       cached.fused_bias = true;
       cached.from_disk = false;
       store_cached_algo(key, cached, do_autotune);
       H3CUDA_CUBLAS_CHECK(cublasLtMatmul(lt_, bias_desc.desc, &alpha, B, a_layout.layout, A, b_layout.layout, &beta, C,
                                        c_layout.layout, C, c_layout.layout, &cached.algo, workspace_.data(),
-                                       kWorkspaceBytes, stream));
+                                       workspace_bytes_, stream));
       return;
     }
   }
@@ -697,7 +698,7 @@ void BlasEngine::gemm_fp8_tn(int M, int N, int K, const __nv_fp8_e4m3* A, const 
                                                    &returned));
   if (returned <= 0 ||
       !select_best_heuristic_algo(lt_, def_desc.desc, a_layout.layout, b_layout.layout, c_layout.layout, B, A, C,
-                                  &alpha, &beta, workspace_.data(), kWorkspaceBytes, heurs, returned, do_autotune,
+                                  &alpha, &beta, workspace_.data(), workspace_bytes_, heurs, returned, do_autotune,
                                   stream, cached.algo)) {
     throw std::runtime_error("cuBLASLt heuristic failed for FP8 TN GEMM (M=" + std::to_string(M) +
                              ", N=" + std::to_string(N) + ", K=" + std::to_string(K) + ")");
@@ -708,7 +709,7 @@ void BlasEngine::gemm_fp8_tn(int M, int N, int K, const __nv_fp8_e4m3* A, const 
 
   H3CUDA_CUBLAS_CHECK(cublasLtMatmul(lt_, def_desc.desc, &alpha, B, a_layout.layout, A, b_layout.layout, &beta, C,
                                    c_layout.layout, C, c_layout.layout, &cached.algo, workspace_.data(),
-                                   kWorkspaceBytes, stream));
+                                   workspace_bytes_, stream));
 
   if (bias != nullptr) {
     launch_add_bias<__nv_bfloat16>(C, bias, M, N, stream);
@@ -719,7 +720,7 @@ void BlasEngine::gemm_bf16_tn(int M, int N, int K, const __nv_bfloat16* A, const
                               const __nv_bfloat16* bias, cudaStream_t stream, float beta) {
   if (M <= 0 || N <= 0 || K <= 0) return;
   bool fused_bias = false;
-  run_standard_tn(lt_, workspace_.data(), kWorkspaceBytes, GemmKind::BF16, CUDA_R_16BF, M, N, K, A, B, C, bias, beta,
+  run_standard_tn(lt_, workspace_.data(), workspace_bytes_, GemmKind::BF16, CUDA_R_16BF, M, N, K, A, B, C, bias, beta,
                   stream, fused_bias);
   if (bias != nullptr && !fused_bias) {
     launch_add_bias<__nv_bfloat16>(C, bias, M, N, stream);
@@ -730,7 +731,7 @@ void BlasEngine::gemm_fp16_tn(int M, int N, int K, const __half* A, const __half
                               cudaStream_t stream, float beta) {
   if (M <= 0 || N <= 0 || K <= 0) return;
   bool fused_bias = false;
-  run_standard_tn(lt_, workspace_.data(), kWorkspaceBytes, GemmKind::FP16, CUDA_R_16F, M, N, K, A, B, C, bias, beta,
+  run_standard_tn(lt_, workspace_.data(), workspace_bytes_, GemmKind::FP16, CUDA_R_16F, M, N, K, A, B, C, bias, beta,
                   stream, fused_bias);
   if (bias != nullptr && !fused_bias) {
     launch_add_bias<__half>(C, bias, M, N, stream);
@@ -741,7 +742,7 @@ void BlasEngine::gemm_f32_tn(int M, int N, int K, const float* A, const float* B
                              cudaStream_t stream, float beta) {
   if (M <= 0 || N <= 0 || K <= 0) return;
   bool fused_bias = false;
-  run_standard_tn(lt_, workspace_.data(), kWorkspaceBytes, GemmKind::FP32, CUDA_R_32F, M, N, K, A, B, C, bias, beta,
+  run_standard_tn(lt_, workspace_.data(), workspace_bytes_, GemmKind::FP32, CUDA_R_32F, M, N, K, A, B, C, bias, beta,
                   stream, fused_bias);
   if (bias != nullptr && !fused_bias) {
     launch_add_bias<float>(C, bias, M, N, stream);
@@ -771,7 +772,7 @@ void BlasEngine::gemm_f32_tn_batched(int batch, int M, int N, int K, const float
 
   MatmulDescGuard desc(CUBLAS_COMPUTE_32F, CUDA_R_32F);
   configure_common_tn_desc(desc.desc, CUBLASLT_EPILOGUE_DEFAULT, nullptr, CUDA_R_32F);
-  PrefGuard pref(kWorkspaceBytes);
+  PrefGuard pref(workspace_bytes_);
   cublasLtMatmulHeuristicResult_t heur{};
   int returned = 0;
   H3CUDA_CUBLAS_CHECK(cublasLtMatmulAlgoGetHeuristic(lt_, desc.desc, a_layout.layout, b_layout.layout, c_layout.layout,
@@ -781,7 +782,7 @@ void BlasEngine::gemm_f32_tn_batched(int batch, int M, int N, int K, const float
   }
   const float beta = 0.0f;
   H3CUDA_CUBLAS_CHECK(cublasLtMatmul(lt_, desc.desc, &alpha, B, a_layout.layout, A, b_layout.layout, &beta, C,
-                                   c_layout.layout, C, c_layout.layout, &heur.algo, workspace_.data(), kWorkspaceBytes,
+                                   c_layout.layout, C, c_layout.layout, &heur.algo, workspace_.data(), workspace_bytes_,
                                    stream));
 }
 
@@ -807,7 +808,7 @@ void BlasEngine::gemm_bf16_f32_tn_batched(int batch, int M, int N, int K, const 
 
   MatmulDescGuard desc(CUBLAS_COMPUTE_32F, CUDA_R_32F);
   configure_common_tn_desc(desc.desc, CUBLASLT_EPILOGUE_DEFAULT, nullptr, CUDA_R_32F);
-  PrefGuard pref(kWorkspaceBytes);
+  PrefGuard pref(workspace_bytes_);
   cublasLtMatmulHeuristicResult_t heur{};
   int returned = 0;
   H3CUDA_CUBLAS_CHECK(cublasLtMatmulAlgoGetHeuristic(lt_, desc.desc, a_layout.layout, b_layout.layout, c_layout.layout,
@@ -817,7 +818,43 @@ void BlasEngine::gemm_bf16_f32_tn_batched(int batch, int M, int N, int K, const 
   }
   const float beta = 0.0f;
   H3CUDA_CUBLAS_CHECK(cublasLtMatmul(lt_, desc.desc, &alpha, B, a_layout.layout, A, b_layout.layout, &beta, C,
-                                   c_layout.layout, C, c_layout.layout, &heur.algo, workspace_.data(), kWorkspaceBytes,
+                                   c_layout.layout, C, c_layout.layout, &heur.algo, workspace_.data(), workspace_bytes_,
+                                   stream));
+}
+
+void BlasEngine::gemm_bf16_tn_batched(int batch, int M, int N, int K, const __nv_bfloat16* A, int64_t strideA,
+                                      const __nv_bfloat16* B, int64_t strideB, __nv_bfloat16* C, int64_t strideC,
+                                      float alpha, cudaStream_t stream) {
+  if (batch <= 0 || M <= 0 || N <= 0 || K <= 0) return;
+  MatrixLayoutGuard a_layout(CUDA_R_16BF, static_cast<uint64_t>(K), static_cast<uint64_t>(N), static_cast<int64_t>(K));
+  MatrixLayoutGuard b_layout(CUDA_R_16BF, static_cast<uint64_t>(K), static_cast<uint64_t>(M), static_cast<int64_t>(K));
+  MatrixLayoutGuard c_layout(CUDA_R_16BF, static_cast<uint64_t>(N), static_cast<uint64_t>(M), static_cast<int64_t>(N));
+  H3CUDA_CUBLAS_CHECK(
+      cublasLtMatrixLayoutSetAttribute(a_layout.layout, CUBLASLT_MATRIX_LAYOUT_BATCH_COUNT, &batch, sizeof(batch)));
+  H3CUDA_CUBLAS_CHECK(
+      cublasLtMatrixLayoutSetAttribute(b_layout.layout, CUBLASLT_MATRIX_LAYOUT_BATCH_COUNT, &batch, sizeof(batch)));
+  H3CUDA_CUBLAS_CHECK(
+      cublasLtMatrixLayoutSetAttribute(c_layout.layout, CUBLASLT_MATRIX_LAYOUT_BATCH_COUNT, &batch, sizeof(batch)));
+  H3CUDA_CUBLAS_CHECK(cublasLtMatrixLayoutSetAttribute(a_layout.layout, CUBLASLT_MATRIX_LAYOUT_STRIDED_BATCH_OFFSET,
+                                                       &strideB, sizeof(strideB)));
+  H3CUDA_CUBLAS_CHECK(cublasLtMatrixLayoutSetAttribute(b_layout.layout, CUBLASLT_MATRIX_LAYOUT_STRIDED_BATCH_OFFSET,
+                                                       &strideA, sizeof(strideA)));
+  H3CUDA_CUBLAS_CHECK(cublasLtMatrixLayoutSetAttribute(c_layout.layout, CUBLASLT_MATRIX_LAYOUT_STRIDED_BATCH_OFFSET,
+                                                       &strideC, sizeof(strideC)));
+
+  MatmulDescGuard desc(CUBLAS_COMPUTE_32F, CUDA_R_32F);
+  configure_common_tn_desc(desc.desc, CUBLASLT_EPILOGUE_DEFAULT, nullptr, CUDA_R_16BF);
+  PrefGuard pref(workspace_bytes_);
+  cublasLtMatmulHeuristicResult_t heur{};
+  int returned = 0;
+  H3CUDA_CUBLAS_CHECK(cublasLtMatmulAlgoGetHeuristic(lt_, desc.desc, a_layout.layout, b_layout.layout, c_layout.layout,
+                                                   c_layout.layout, pref.pref, 1, &heur, &returned));
+  if (returned <= 0 || heur.state != CUBLAS_STATUS_SUCCESS) {
+    throw std::runtime_error("cuBLASLt batched BF16->BF16 TN heuristic failed");
+  }
+  const float beta = 0.0f;
+  H3CUDA_CUBLAS_CHECK(cublasLtMatmul(lt_, desc.desc, &alpha, B, a_layout.layout, A, b_layout.layout, &beta, C,
+                                   c_layout.layout, C, c_layout.layout, &heur.algo, workspace_.data(), workspace_bytes_,
                                    stream));
 }
 

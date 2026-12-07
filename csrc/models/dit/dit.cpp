@@ -237,7 +237,7 @@ class SlabLoader {
     if (base_ == nullptr) return nullptr;
 
     if (m.dtype == DType::BF16) {
-      reader_.load_to_device(key, dst, stream_);
+      batch_.push_back(SafeTensorsReader::DeviceCopyItem{key, dst});
     } else {
       auto f32 = reader_.load_f32(key);
       std::vector<__nv_bfloat16> tmp(f32.size());
@@ -264,7 +264,7 @@ class SlabLoader {
     if (base_ == nullptr) return nullptr;
 
     if (m.dtype == DType::FP32) {
-      reader_.load_to_device(key, dst, stream_);
+      batch_.push_back(SafeTensorsReader::DeviceCopyItem{key, dst});
     } else {
       auto f32 = reader_.load_f32(key);
       H3CUDA_CUDA_CHECK(cudaMemcpyAsync(dst, f32.data(), f32.size() * sizeof(float), cudaMemcpyHostToDevice, stream_));
@@ -321,9 +321,9 @@ class SlabLoader {
       lw.fp8.data = alloc_slice<__nv_fp8_e4m3>(static_cast<std::size_t>(expected_numel));
       lw.fp8.scale = alloc_slice<float>(1);
       if (base_ != nullptr) {
-        reader_.load_to_device(w_key, lw.fp8.data, stream_);
+        batch_.push_back(SafeTensorsReader::DeviceCopyItem{w_key, lw.fp8.data});
         if (sm.dtype == DType::FP32) {
-          reader_.load_to_device(s_key, lw.fp8.scale, stream_);
+          batch_.push_back(SafeTensorsReader::DeviceCopyItem{s_key, lw.fp8.scale});
         } else {
           auto s_f32 = reader_.load_f32(s_key);
           H3CUDA_CUDA_CHECK(cudaMemcpyAsync(lw.fp8.scale, s_f32.data(), sizeof(float), cudaMemcpyHostToDevice, stream_));
@@ -343,11 +343,19 @@ class SlabLoader {
     return lw;
   }
 
+  void flush() {
+    if (base_ != nullptr && !batch_.empty()) {
+      reader_.load_batch_to_device(batch_, stream_, /*io_threads=*/4);
+      batch_.clear();
+    }
+  }
+
  private:
   const SafeTensorsReader& reader_;
   cudaStream_t stream_ = nullptr;
   uint8_t* base_ = nullptr;
   std::size_t offset_ = 0;
+  std::vector<SafeTensorsReader::DeviceCopyItem> batch_;
 };
 
 void populate_weight_set(SlabLoader& loader, WeightSet& ws) {
@@ -433,6 +441,7 @@ std::unique_ptr<WeightSet> load_weight_set(const SafeTensorsReader& reader, cons
 
   SlabLoader loader(reader, stream, ws->slab.data<uint8_t>());
   populate_weight_set(loader, *ws);
+  loader.flush();
 
   if (ws->has_adaln_cache) {
     ws->adaln_t_values = reader.load_f32("adaln_cache.t_values");

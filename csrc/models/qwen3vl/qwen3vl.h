@@ -42,6 +42,11 @@ class Qwen3VLEncoder {
                           const std::vector<RefImageRGB>& ref_images, int num_ref_audios, BlasEngine& blas,
                           Arena& arena, cudaStream_t stream);
 
+  // Enables/disables the 50-layer vision-prefix KV cache (enabled by default; toggleable for parity tests).
+  void set_prefix_kv_cache_enabled(bool enabled) noexcept;
+  void clear_prefix_kv_cache() noexcept;
+  bool last_encode_used_prefix_kv_cache() const noexcept;
+
   void free_vram() noexcept;
 
  private:
