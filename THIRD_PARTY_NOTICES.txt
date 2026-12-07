@@ -1,0 +1,5 @@
+THIRD-PARTY WEIGHTS NOTICE
+
+Pretrained model weights downloaded at runtime (MiniMaxAI/MiniMax-H3,
+Qwen3-VL, and lightx2v/Minimax-h3-Turbo LoRAs) remain subject to their
+respective original model licenses.

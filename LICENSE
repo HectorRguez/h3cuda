@@ -19,10 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
--------------------------------------------------------------------------------
-THIRD-PARTY WEIGHTS NOTICE
-
-Pretrained model weights downloaded at runtime (MiniMaxAI/MiniMax-H3,
-Qwen3-VL, and lightx2v/Minimax-h3-Turbo LoRAs) remain subject to their
-respective original model licenses.
