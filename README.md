@@ -1,14 +1,14 @@
 # h3cuda
 
-**The cheapest way to self-host 8-step MiniMax-H3: a standalone, MIT-licensed C++/CUDA engine built for a single NVIDIA RTX PRO 6000 Blackwell GPU.**
+**The cheapest way to self-host 8-step MiniMax-H3 at near-full quality parity with `fal.ai` H3 Turbo: a standalone, MIT-licensed C++/CUDA engine built for a single NVIDIA RTX PRO 6000 Blackwell GPU.**
 
-Serving MiniMax-H3 with the official `vLLM-Omni` stack requires an expensive B200 GPU and over two minutes just to boot. `h3cuda` removes PyTorch completely, loads the official HuggingFace weights directly in Blackwell FP8, and generates a 10-second `768p` audio-video clip slightly faster than a B200 at less than half the cost on a single RTX PRO 6000.
+Serving MiniMax-H3 with `vLLM-Omni` requires an expensive B200 GPU and over two minutes to boot, while consumer INT8 engines like `tela` trade away fine detail, disable CUDA Graphs at 10 s `768p`, and lose reference framing on audio-driven portraits. `h3cuda` removes PyTorch completely, runs official HuggingFace weights directly in native Blackwell FP8 with the full BF16 Video VAE, and delivers **near-full visual parity with hosted `fal.ai` H3 Turbo at 6× lower cost** (`$0.066` vs `$0.400` per 10 s clip). Compared to `tela`, it runs 30% faster on the same RTX PRO 6000, avoids INT8 fine-detail artifacts, and holds exact reference portrait framing, making it a noticeably stronger self-hosted stack for **lip-synced talking avatars**.
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=22" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=22" />
-    <img alt="10-second 768p MiniMax-H3 generation time comparing L40S tela, RTX PRO 6000 tela, B200 vLLM-Omni, and h3cuda on RTX PRO 6000." src="assets/gpu-benchmarks-light.svg?v=22" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=23" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=23" />
+    <img alt="10-second 768p MiniMax-H3 generation time comparing L40S tela, RTX PRO 6000 tela, B200 vLLM-Omni, and h3cuda on RTX PRO 6000." src="assets/gpu-benchmarks-light.svg?v=23" width="100%" />
   </picture>
 </p>
 
@@ -52,7 +52,7 @@ Hosted `fal.ai` H3 Turbo and `h3cuda` both keep a clean single steel pop-filter 
 
 All three keep skin pores, wrinkles, beard strands, and brass spectacles sharp. Hosted `fal.ai` H3 Turbo and `h3cuda` both preserve the exact centered medium close-up and antique workshop background of the input reference, while `tela` zooms tightly onto his face.
 
-> **Why `h3cuda` preserves reference framing for audio-driven avatars:** When driving a portrait with a locked audio track (`Ref2VA` lip-sync), `h3cuda` pins the audio directly onto the target audio stream with zero intervening tokens, so the generated frames start immediately adjacent (`+1` step) to `<Picture 1>` in 3D RoPE space, matching `fal.ai`'s `target_audio_url` behavior. In `tela v0.5.1`, `audio=forced` still prepends `200–405` standalone reference-audio tokens between `<Picture 1>` and the target video (`pack.cpp`), pushing the portrait hundreds of RoPE steps away and causing the tight zoom-in on both avatar clips (separate reference-audio tokens still make sense when cloning a voice for newly generated speech rather than locking a driving track).
+> **Built for talking avatars:** Driving a reference portrait with a locked audio track is the core workflow for AI avatars and dubbing. `h3cuda` locks the driving audio directly onto the output track so generated frames stay anchored right next to the reference portrait (preserving studio and workshop framing), whereas `tela` prepends hundreds of duplicate reference-audio tokens between the portrait and video, weakening framing lock and causing tight zoom-ins.
 
 ## How It Works
 
@@ -82,9 +82,9 @@ Serving MiniMax-H3 through `vLLM-Omni` wraps every stage in PyTorch and Python o
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/flamegraph-compare-dark.svg?v=17" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/flamegraph-compare-light.svg?v=17" />
-    <img alt="Stage-by-stage latency breakdown comparing h3cuda, B200 vLLM-Omni, and tela for a 10-second lip-sync clip." src="assets/flamegraph-compare-light.svg?v=17" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/flamegraph-compare-dark.svg?v=18" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/flamegraph-compare-light.svg?v=18" />
+    <img alt="Stage-by-stage latency breakdown comparing tela, B200 vLLM-Omni, and h3cuda for a 10-second lip-sync clip." src="assets/flamegraph-compare-light.svg?v=18" width="100%" />
   </picture>
 </p>
 
@@ -102,9 +102,9 @@ Because an 8-step turbo model always runs the **exact same 8 step numbers** on e
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/memory-layout-dark.svg?v=3" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/memory-layout-light.svg?v=3" />
-    <img alt="GPU memory layout comparing official vLLM-Omni, standard FP8, tela default INT8, and h3cuda with precomputed lookup tables fitting both official FP8 models inside 96 GB VRAM with 9.6 GB free." src="assets/memory-layout-light.svg?v=3" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/memory-layout-dark.svg?v=4" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/memory-layout-light.svg?v=4" />
+    <img alt="GPU memory layout comparing official vLLM-Omni, standard FP8, tela default INT8, and h3cuda with precomputed lookup tables fitting both official FP8 models inside 96 GB VRAM." src="assets/memory-layout-light.svg?v=4" width="100%" />
   </picture>
 </p>
 
