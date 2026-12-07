@@ -30,38 +30,32 @@ Serving MiniMax-H3 with the official `vLLM-Omni` stack requires an expensive B20
 
 Every comparison below runs the **default out-of-the-box setup** for each engine on identical prompts, seed `42`, and input references: **B200 `vLLM-Omni`** (left), **RTX PRO 6000 `tela`** (center), and **RTX PRO 6000 `h3cuda`** (right).
 
-### Text-to-Video: Vintage U47 Studio Microphone
+### Text-to-Video: Macro Circuit Board
 
-> *"Symmetrical close-up centered on a silver U47 studio condenser microphone against dark charcoal. Warm key light sweeps slowly across the fine woven steel wire mesh and brushed 'U47' badge."*
+![3-way comparison of macro printed circuit board copper traces across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/pcb_traces_5s_3way_preview.webp?v=1)
 
-![3-way comparison of U47 studio microphone wire mesh across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/mic_10s_3way_preview.webp?v=1)
-
-- **1080p Comparison Video:** [mic_10s_3way_compare.mp4](assets/samples/mic_10s_3way_compare.mp4)
-- **Raw Clips:** [B200 `vLLM-Omni`](assets/samples/mic_10s_b200_vllm_omni.mp4) · [RTX 6000 `tela`](assets/samples/mic_10s_tela_default.mp4) · [RTX 6000 `h3cuda`](assets/samples/mic_10s_rtx6000_fp8.mp4)
+- **1080p Comparison Video:** [pcb_traces_5s_3way_compare.mp4](assets/samples/pcb_traces_5s_3way_compare.mp4)
+- **Raw Clips:** [B200 `vLLM-Omni`](assets/samples/pcb_traces_5s_b200_vllm_omni.mp4) · [RTX 6000 `tela`](assets/samples/pcb_traces_5s_tela_default.mp4) · [RTX 6000 `h3cuda`](assets/samples/pcb_traces_5s_rtx6000_fp8.mp4)
 
 ### Image-to-Video: Hohmann Orbital Transfer
 
-> *"Static technical animation of the Hohmann orbital transfer schematic. The white spacecraft glides smoothly along the cyan arc toward the Moon while every gridline and label stays razor-sharp."*
-
-![3-way comparison of Hohmann orbital transfer fine text and motion across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/orbital_5s_3way_preview.webp?v=4)
+![3-way comparison of Hohmann orbital transfer fine text and motion across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/orbital_5s_3way_preview.webp?v=5)
 
 - **1080p Comparison Video:** [orbital_5s_3way_compare.mp4](assets/samples/orbital_5s_3way_compare.mp4)
 - **Raw Clips:** [B200 `vLLM-Omni`](assets/samples/orbital_5s_b200_vllm_omni.mp4) · [RTX 6000 `tela`](assets/samples/orbital_5s_tela_default.mp4) · [RTX 6000 `h3cuda`](assets/samples/orbital_5s_rtx6000_fp8.mp4)
 
-### Reference Lip-Sync: Studio Portrait
+### Reference Lip-Sync: Studio Pop-Filter Mesh
 
-> *"Static documentary medium close-up of the woman speaking calmly to camera in her sunlit studio. Preserve natural skin micro-pores, faint freckles, crisp eyelashes, and backlit hair wisps."*
+![3-way comparison of studio pop-filter wire mesh lip-sync across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/popfilter_5s_3way_preview.webp?v=1)
 
-![3-way comparison of studio portrait lip-sync skin texture across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/portrait_10s_3way_preview.webp?v=1)
-
-- **1080p Comparison Video (with Audio):** [portrait_10s_3way_compare.mp4](assets/samples/portrait_10s_3way_compare.mp4)
-- **Raw Clips:** [B200 `vLLM-Omni`](assets/samples/portrait_10s_b200_vllm_omni.mp4) · [RTX 6000 `tela`](assets/samples/portrait_10s_tela_default.mp4) · [RTX 6000 `h3cuda`](assets/samples/portrait_10s_rtx6000_fp8.mp4)
+- **1080p Comparison Video (with Audio):** [popfilter_5s_3way_compare.mp4](assets/samples/popfilter_5s_3way_compare.mp4)
+- **Raw Clips:** [B200 `vLLM-Omni`](assets/samples/popfilter_5s_b200_vllm_omni.mp4) · [RTX 6000 `tela`](assets/samples/popfilter_5s_tela_default.mp4) · [RTX 6000 `h3cuda`](assets/samples/popfilter_5s_rtx6000_fp8.mp4)
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/visual-parity-dark.svg?v=13" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/visual-parity-light.svg?v=13" />
-    <img alt="Matched detail crops comparing B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda across woven microphone mesh, orbital telemetry typography, and portrait skin texture." src="assets/visual-parity-light.svg?v=13" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/visual-parity-dark.svg?v=14" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/visual-parity-light.svg?v=14" />
+    <img alt="Matched detail crops comparing B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda across macro circuit board micro-traces, orbital telemetry typography, and studio pop-filter lip-sync." src="assets/visual-parity-light.svg?v=14" width="100%" />
   </picture>
 </p>
 
@@ -81,9 +75,9 @@ During one-time weight setup (`h3cuda prepare-weights`), `h3cuda` evaluates thos
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/memory-layout-dark.svg?v=1" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/memory-layout-light.svg?v=1" />
-    <img alt="GPU memory layout showing how precomputing fixed timestep tables shrinks each 33B model from 34 GB to 21.2 GB so both models fit inside 96 GB VRAM with 9.6 GB free." src="assets/memory-layout-light.svg?v=1" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/memory-layout-dark.svg?v=2" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/memory-layout-light.svg?v=2" />
+    <img alt="GPU memory layout showing how precomputing fixed timestep tables shrinks each 33B model from 34 GB to 21.2 GB so both models fit inside 96 GB VRAM with 9.6 GB free." src="assets/memory-layout-light.svg?v=2" width="100%" />
   </picture>
 </p>
 
@@ -99,9 +93,9 @@ In an 8-step diffusion model, not every step needs the same amount of work:
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/schedule-timeline-dark.svg?v=1" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/schedule-timeline-light.svg?v=1" />
-    <img alt="8-step denoising timeline showing dense warmup on steps 0-1, reusable 20% sparse map from step 2, skipped steps 3 and 5, middle-layer attention reuse from step 4 to step 6, and final live polish on step 7." src="assets/schedule-timeline-light.svg?v=1" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/schedule-timeline-dark.svg?v=2" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/schedule-timeline-light.svg?v=2" />
+    <img alt="8-step denoising timeline showing dense warmup on steps 0-1, reusable 20% sparse map from step 2, skipped steps 3 and 5, middle-layer attention reuse from step 4 to step 6, and final live polish on step 7." src="assets/schedule-timeline-light.svg?v=2" width="100%" />
   </picture>
 </p>
 
@@ -113,9 +107,9 @@ Want the uncached 8-of-8 pass instead? Pass `--step-skips 0 --attn-cache-skips 0
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.svg?v=13" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/architecture-light.svg?v=13" />
-    <img alt="Five-stage pipeline diagram showing inputs, Qwen3-VL text encoding, 33B FP8 video-audio generation, 36-layer video VAE and 32 kHz audio decoding, and streaming MP4 output on a single RTX PRO 6000." src="assets/architecture-light.svg?v=13" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.svg?v=14" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/architecture-light.svg?v=14" />
+    <img alt="Five-stage pipeline diagram showing inputs, Qwen3-VL text encoding, 33B FP8 video-audio generation, 36-layer video VAE and 32 kHz audio decoding, and streaming MP4 output on a single RTX PRO 6000." src="assets/architecture-light.svg?v=14" width="100%" />
   </picture>
 </p>
 

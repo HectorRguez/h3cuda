@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 268" width="896" height="268" role="img" aria-label="8-step timeline showing dense warmup on steps 0-1, 20% sparse block map computed once on step 2 and reused, Taylor extrapolation skips on steps 3 and 5, middle-layer attention reuse from step 4 to step 6, and full final polish on step 7.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 232" width="896" height="232" role="img" aria-label="8-step timeline showing dense warmup on steps 0-1, 20% sparse block map computed once on step 2 and reused, Taylor extrapolation skips on steps 3 and 5, middle-layer attention reuse from step 4 to step 6, and full final polish on step 7.">
   <title>h3cuda 8-step denoising schedule diagram</title>
   <style>text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; }</style>
   <text x="0" y="18" font-size="14" font-weight="700" fill="#1f2328">How the 8-Step Schedule Cuts Denoising Time Without Losing Sharpness</text>
@@ -71,6 +71,4 @@
   <polygon points="716.5,174 712.5,181 720.5,181" fill="#9a6700" />
   <rect x="515.5" y="209" width="204" height="18" rx="4" fill="#ffffff" stroke="#9a6700" stroke-width="1" />
   <text x="617.5" y="221.5" font-size="10" font-weight="700" fill="#9a6700" text-anchor="middle">Reuses middle-layer attention (FP8)</text>
-  <rect x="0" y="236" width="896" height="28" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1" />
-  <text x="14" y="254" font-size="11" fill="#57606a"><tspan font-weight="700" fill="#1f2328">Result:</tspan> 59.3 s denoising vs 91.0 s on default tela (−31.7 s) while matching B200 sharpness. Need zero-skip 8/8? Pass --step-skips 0 --attn-cache-skips 0.</text>
 </svg>

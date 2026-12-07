@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 336" width="896" height="336" role="img" aria-label="Comparison of GPU memory footprint between official vLLM-Omni on B200, standard FP8, and h3cuda with precomputed AdaLN fitting both models inside 96 GB VRAM with 9.6 GB free.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 274" width="896" height="274" role="img" aria-label="Comparison of GPU memory footprint between official vLLM-Omni on B200, standard FP8, and h3cuda with precomputed AdaLN fitting both models inside 96 GB VRAM with 9.6 GB free.">
   <title>Memory layout: how h3cuda fits both 33B MiniMax-H3 models inside 96 GB VRAM</title>
   <style>text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; }</style>
   <text x="0" y="18" font-size="14" font-weight="700" fill="#1f2328">How Both 33B Video Models Fit Inside a Single 96 GB GPU</text>
   <text x="0" y="36" font-size="11.5" fill="#57606a">Precomputing fixed timestep tables shrinks each model by 12.8 GB with zero quality loss, enabling instant (&lt; 1 ms) task switching.</text>
-  <line x1="706.0" y1="54" x2="706.0" y2="278" stroke="#cf222e" stroke-width="1.5" stroke-dasharray="5,4" />
+  <line x1="706.0" y1="54" x2="706.0" y2="268" stroke="#cf222e" stroke-width="1.5" stroke-dasharray="5,4" />
   <rect x="644.0" y="46" width="124" height="20" rx="4" fill="#ffebe9" stroke="#cf222e" stroke-width="1" />
   <text x="706.0" y="60" font-size="10.5" font-weight="700" fill="#cf222e" text-anchor="middle">96 GB RTX PRO 6000</text>
   <text x="0" y="98" font-size="12.5" font-weight="700" fill="#1f2328">Official vLLM-Omni</text>
@@ -35,8 +35,4 @@
   <rect x="655.0" y="222" width="50.0" height="38" rx="5" fill="none" stroke="#1a7f37" stroke-width="1.2" stroke-dasharray="4,3" />
   <text x="716.0" y="238" font-size="11.5" font-weight="700" fill="#1a7f37">86.4 GB used</text>
   <text x="716.0" y="253" font-size="10.5" fill="#57606a">9.6 GB free · &lt;1 ms swap</text>
-  <rect x="0" y="286" width="896" height="44" rx="7" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1" />
-  <text x="14" y="305" font-size="11.5" font-weight="700" fill="#1f2328">Why this works:</text>
-  <text x="114" y="305" font-size="11.5" fill="#57606a">In an 8-step turbo model, the 13B timestep-modulation weights always receive the exact same 8 step numbers.</text>
-  <text x="14" y="322" font-size="11.5" fill="#57606a">Precomputing their outputs once during setup removes 12.8 GB per model with zero approximation — keeping both models resident in VRAM.</text>
 </svg>
