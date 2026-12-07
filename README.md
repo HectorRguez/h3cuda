@@ -16,21 +16,9 @@ Compared to `tela`, it runs 30% faster on the same RTX PRO 6000, avoids INT8 fin
   </picture>
 </p>
 
-## Cost Comparison
-
-| Setup (`1344×768`, 10 s lip-sync clip, default) | 10 s Time | ¢/sec of video |
-|---|---:|---:|
-| **RTX PRO 6000 · `h3cuda`** | 67.4 s | **0.66¢** |
-| RTX PRO 6000 · `tela` | 96.1 s | 0.97¢ |
-| L40S · `tela` | 174.8 s | 1.08¢ |
-| B200 · `vLLM-Omni` | 68.8 s | 1.60¢ |
-| Hosted MiniMax H3 Turbo (`fal.ai`) | — | 4.00¢ |
-
-<sub>Measured out of the box with default settings and the full 36-layer Video VAE (latest <code>tela v0.5.1</code>), priced at on-demand Modal rates ($3.52/hr RTX PRO 6000 for <code>h3cuda</code>, $3.64/hr RTX PRO 6000 for <code>tela</code>, $2.23/hr L40S, $8.38/hr B200) vs the cheapest published 768p hosted API baseline (H3 Turbo on <code>fal.ai</code>).</sub>
-
 ## Samples
 
-Every comparison below runs the **default out-of-the-box setup** on identical prompts, seed `42`, and input references: **Hosted `fal.ai` H3 Turbo** (left, official API reference), **RTX PRO 6000 `tela` (`v0.5.1`)** (center), and **RTX PRO 6000 `h3cuda`** (right).
+Every comparison below runs the **default out-of-the-box setup** on identical prompts, seed `42`, and input references: **Hosted `fal.ai` H3 Turbo**, **RTX PRO 6000 `tela` (`v0.5.1`)**, and **RTX PRO 6000 `h3cuda`**.
 
 ### Text-to-Video: Kyoto Rainy Alley
 
@@ -44,19 +32,30 @@ All three render this baseline scene cleanly at matched scale: `h3cuda` tracks h
 
 Hosted `fal.ai` H3 Turbo and `h3cuda` keep the orbital diagram geometry and `"v = 6.84 km/s · e = 0.965"` readable through the final frame (`fal.ai` keeps `"VEHICLE"` slightly cleaner than `h3cuda`). `tela` shoots a thin cyan streak upward from the spacecraft and the trailing `"0.965"` drifts in the final second where the streak crosses it.
 
-### Reference Lip-Sync: Studio Pop-Filter Mesh
+### Reference Lip-Sync
 
 ![3-way comparison of studio pop-filter wire mesh lip-sync across fal.ai H3 Turbo, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/popfilter_5s_3way_preview.webp?v=4)
 
-Hosted `fal.ai` H3 Turbo and `h3cuda` both keep a clean single steel pop-filter ring with natural lip sync behind the woven mesh. `h3cuda` matches the input reference framing nearly 1:1 (headroom, acoustic booth, and microphone), `fal.ai` zooms in moderately to a tighter portrait crop, and `tela` zooms in aggressively and hallucinates a second inner pop-filter hoop across her face, though her eyes and lips remain clean.
-
-### Reference Lip-Sync: Master Horologist
+Hosted `fal.ai` H3 Turbo and `h3cuda` both keep a clean single steel pop-filter ring with natural lip sync behind the woven mesh. `h3cuda` matches the input reference framing nearly 1:1 (headroom, acoustic booth, and microphone), `fal.ai` zooms in moderately to a tighter portrait crop, and `tela` zooms in aggressively and hallucinates a second inner pop-filter hoop across her face.
 
 ![3-way comparison of master horologist lip-sync across fal.ai H3 Turbo, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/craftsman_10s_3way_preview.webp?v=6)
 
 All three keep skin pores, wrinkles, beard strands, and brass spectacles sharp. Hosted `fal.ai` H3 Turbo and `h3cuda` both preserve the exact centered medium close-up and antique workshop background of the input reference, while `tela` zooms tightly onto his face.
 
-> **Built for talking avatars:** Driving a reference portrait with a locked audio track is the core workflow for AI avatars and dubbing. `h3cuda` locks the driving audio directly onto the output track so generated frames stay anchored right next to the reference portrait (preserving studio and workshop framing), whereas `tela` prepends hundreds of duplicate reference-audio tokens between the portrait and video, weakening framing lock and causing tight zoom-ins.
+> **Built for talking avatars:** Driving a reference portrait with a locked audio track is the core workflow for AI avatars and dubbing. `h3cuda` locks the driving audio directly onto the output track so generated frames stay anchored right next to the reference portrait (preserving studio and workshop framing), whereas `tela` prepends reference-audio tokens between the portrait and video, weakening framing lock and causing tight zoom-ins.
+
+## Cost Comparison
+
+| Setup (`1344×768`, 10 s lip-sync clip, default) | 10 s Time | ¢/sec of video |
+|---|---:|---:|
+| **RTX PRO 6000 · `h3cuda`** | 67.4 s | **0.66¢** |
+| RTX PRO 6000 · `tela` | 96.1 s | 0.97¢ |
+| L40S · `tela` | 174.8 s | 1.08¢ |
+| B200 · `vLLM-Omni` | 68.8 s | 1.60¢ |
+| Hosted MiniMax H3 Turbo (`fal.ai`) | — | 4.00¢ |
+
+<sub>Measured out of the box with default settings and the full 36-layer Video VAE (latest <code>tela v0.5.1</code>), priced at on-demand Modal rates ($3.52/hr RTX PRO 6000 for <code>h3cuda</code>, $3.64/hr RTX PRO 6000 for <code>tela</code>, $2.23/hr L40S, $8.38/hr B200) vs the cheapest published 768p hosted API baseline (H3 Turbo on <code>fal.ai</code>).</sub>
+
 
 ## How It Works
 
