@@ -26,33 +26,33 @@ Serving MiniMax-H3 with the official `vLLM-Omni` stack requires an expensive B20
 
 ## Samples
 
-Every comparison below runs the **default out-of-the-box setup** for each engine on identical prompts, seed `42`, and input references: **B200 `vLLM-Omni`** (left), **RTX PRO 6000 `tela` (`v0.5.1`)** (center), and **RTX PRO 6000 `h3cuda`** (right).
+Every comparison below runs the **default out-of-the-box setup** on identical prompts, seed `42`, and input references: **Hosted `fal.ai` H3 Turbo** (left, official API reference), **RTX PRO 6000 `tela` (`v0.5.1`)** (center), and **RTX PRO 6000 `h3cuda`** (right).
 
 ### Text-to-Video: Kyoto Rainy Alley
 
-![3-way comparison of rainy Kyoto alley across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/kyoto_10s_3way_preview.webp?v=2)
+![3-way comparison of rainy Kyoto alley across fal.ai H3 Turbo, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/kyoto_10s_3way_preview.webp?v=3)
 
-All three engines render this baseline scene cleanly at matched scale: `h3cuda` tracks B200 `vLLM-Omni` in wet cobblestone sheen, warm paper lanterns, and smooth dolly motion, while `tela` holds similar overall quality with slightly softer reflections.
+All three render this baseline scene cleanly at matched scale: `h3cuda` tracks hosted `fal.ai` H3 Turbo in wet cobblestone reflections, warm paper lanterns, and smooth dolly motion, while `tela` holds similar overall quality with slightly softer reflections.
 
 ### Image-to-Video: Hohmann Orbital Transfer
 
-![3-way comparison of Hohmann orbital transfer fine text and motion across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/orbital_5s_3way_preview.webp?v=7)
+![3-way comparison of Hohmann orbital transfer fine text and motion across fal.ai H3 Turbo, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/orbital_5s_3way_preview.webp?v=8)
 
-B200 `vLLM-Omni` and `h3cuda` keep the orbital diagram geometry and `"v = 6.84 km/s · e = 0.965"` readable through the final frame (B200 keeps `"VEHICLE"` slightly cleaner than `h3cuda`). `tela` shoots a thin cyan streak upward from the spacecraft and the trailing `"0.965"` drifts in the final second where the streak crosses it.
+Hosted `fal.ai` H3 Turbo and `h3cuda` keep the orbital diagram geometry and `"v = 6.84 km/s · e = 0.965"` readable through the final frame (`fal.ai` keeps `"VEHICLE"` slightly cleaner than `h3cuda`). `tela` shoots a thin cyan streak upward from the spacecraft and the trailing `"0.965"` drifts in the final second where the streak crosses it.
 
 ### Reference Lip-Sync: Studio Pop-Filter Mesh
 
-![3-way comparison of studio pop-filter wire mesh lip-sync across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/popfilter_5s_3way_preview.webp?v=3)
+![3-way comparison of studio pop-filter wire mesh lip-sync across fal.ai H3 Turbo, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/popfilter_5s_3way_preview.webp?v=4)
 
-B200 `vLLM-Omni` and `h3cuda` keep a clean single steel pop-filter ring with natural lip sync behind the woven mesh (`h3cuda` also preserves the wider studio framing of the input reference, matching hosted `fal.ai` H3 Turbo). `tela` zooms in tightly and hallucinates a second inner pop-filter hoop across her face, though her eyes and lips remain clean.
+Hosted `fal.ai` H3 Turbo and `h3cuda` both preserve the exact studio framing of the input reference and keep a clean single steel pop-filter ring with natural lip sync behind the woven mesh. `tela` zooms in tightly and hallucinates a second inner pop-filter hoop across her face, though her eyes and lips remain clean.
 
 ### Reference Lip-Sync: Master Horologist
 
-![3-way comparison of master horologist lip-sync across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/craftsman_10s_3way_preview.webp?v=5)
+![3-way comparison of master horologist lip-sync across fal.ai H3 Turbo, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/craftsman_10s_3way_preview.webp?v=6)
 
-All three engines keep skin pores, wrinkles, beard strands, and brass spectacles sharp. `h3cuda` preserves the exact centered medium close-up and antique workshop background of the input reference (matching hosted `fal.ai` H3 Turbo), B200 `vLLM-Omni` keeps the workshop while shifting him slightly to the right, and `tela` zooms tightly onto his face.
+All three keep skin pores, wrinkles, beard strands, and brass spectacles sharp. Hosted `fal.ai` H3 Turbo and `h3cuda` both preserve the exact centered medium close-up and antique workshop background of the input reference, while `tela` zooms tightly onto his face.
 
-> **Why `h3cuda` tracks reference pictures more faithfully on lip-sync:** When driving audio is locked to a reference portrait (`Ref2VA`), `h3cuda` pins the audio directly onto the target audio track with zero intervening tokens, so the generated video starts immediately adjacent (`+1` step) to `<Picture 1>` in 3D RoPE space, just like hosted `fal.ai` H3 Turbo. By contrast, `tela` still prepends `200–405` standalone reference-audio tokens between the reference image and the target video (`pack.cpp`), pushing the target video hundreds of temporal RoPE steps away from `<Picture 1>` and weakening spatial framing lock (causing the tight zoom-in on both portraits). Because `Ref2VA` does not pixel-lock frame 0, B200 `vLLM-Omni` shows normal framing variance (a mild rightward shift on the watchmaker and tighter portrait crop on the pop filter) while preserving fine detail cleanly.
+> **Why `h3cuda` preserves reference framing for audio-driven avatars:** When driving a portrait with a locked audio track (`Ref2VA` lip-sync), `h3cuda` pins the audio directly onto the target audio stream with zero intervening tokens, so the generated frames start immediately adjacent (`+1` step) to `<Picture 1>` in 3D RoPE space, matching `fal.ai`'s `target_audio_url` behavior. In `tela v0.5.1`, `audio=forced` still prepends `200–405` standalone reference-audio tokens between `<Picture 1>` and the target video (`pack.cpp`), pushing the portrait hundreds of RoPE steps away and causing the tight zoom-in on both avatar clips (separate reference-audio tokens still make sense when cloning a voice for newly generated speech rather than locking a driving track).
 
 ## How It Works
 
@@ -64,7 +64,7 @@ MiniMax-H3 is a large joint video-and-audio model: it pairs a 32B text/vision en
 
 Serving MiniMax-H3 through `vLLM-Omni` wraps every stage in PyTorch and Python orchestration, taking over two minutes just to boot and requiring an expensive B200 GPU.
 
-`tela` also removes PyTorch into a standalone C++/CUDA engine, which makes it great on 6–24 GB consumer GPUs, but its default stack leans on **INT8 (`convrot`) quantization** across the text encoder, 33B video model, and Video VAE, folds BF16 LoRAs back into INT8, and automatically **turns off CUDA Graphs at 10-second `768p` token counts** (`cuda_graph=OFF`). On a 96 GB RTX PRO 6000, that leaves both image fidelity and throughput on the table (`96.1 s` warm).
+`tela` (`v0.5.1`, BSL-1.1) also removes PyTorch into a standalone C++/CUDA engine built primarily for 6–24 GB consumer GPUs. Even with its latest seam-free feathered INT8 Video VAE and kernel updates, its default 8-step setup leans on **INT8 (`convrot`) quantization** across the text encoder, 33B video model, and Video VAE, folds BF16 LoRAs back into INT8, and automatically **turns off CUDA Graphs at 10-second `768p` token counts** (`cuda_graph=OFF`), leaving throughput on the table on a 96 GB RTX PRO 6000 (`96.1 s` warm).
 
 `h3cuda` is built from scratch specifically for a single **96 GB RTX PRO 6000 Blackwell**:
 
@@ -97,7 +97,7 @@ The reason each 33B model is so large (`34 GB` in FP8) comes down to one surpris
 Because an 8-step turbo model always runs the **exact same 8 step numbers** on every clip, those 12.8 GB of weights always output the **exact same numbers** every single time. During one-time weight setup (`h3cuda prepare-weights`), `h3cuda` evaluates those matrices once in full FP32 precision, saves their outputs in a tiny **~0.3 GB lookup table**, and drops the 12.8 GB of weights completely. At inference time, each step simply reads its precomputed row from the table: **zero mathematical approximation, zero quality loss**, shrinking each official FP8 model from `34 GB` to `21.2 GB`.
 
 **Why this beats `tela`'s memory layout on a 96 GB server:**
-- **`tela` relies on third-party lossy checkpoints and a single-model consumer layout:** Instead of loading official HuggingFace weights, `tela` depends on pre-pruned community checkpoints that approximate the timestep network with a **rank-8 low-rank curve** and quantize the DiT, Qwen3-VL, and Video VAE to **INT8** (or INT4). Because `tela` is designed for 6–24 GB cards, its server only keeps **one 33B model (`~23.5 GB`)** resident in VRAM, streams the `25.6 GB` INT8 text encoder over PCIe from host RAM (requiring `> 40 GB` of system RAM to stay warm), and reloads checkpoints when switching between T2V/I2V and Lip-Sync.
+- **`tela` relies on third-party quantized checkpoints and a single-model consumer layout:** Instead of loading official HuggingFace weights, `tela` depends on pre-pruned community checkpoints that approximate the timestep network with a **rank-8 low-rank curve** and quantize the DiT, Qwen3-VL, and Video VAE to **INT8** (or 4-bit weights). Because `tela` targets 6–24 GB cards, its server only keeps **one 33B video model (`~23.5 GB`)** resident in VRAM, streams the text encoder (`25.6 GB` INT8, or `14.7 GB` 4-bit) over PCIe from host RAM (requiring `> 40 GB` of system RAM to keep INT8 codecs warm), and reloads checkpoints when switching between T2V/I2V and Lip-Sync.
 - **`h3cuda` keeps the entire official FP8 stack permanently in 96 GB VRAM:** By shrinking both official FP8 models to `21.2 GB` losslessly, `h3cuda` fits **Qwen3-VL (`32 GB`) + T2V/I2V (`21.2 GB`) + Lip-Sync (`21.2 GB`) + full BF16 VAEs (`12 GB`) = `86.4 GB`** simultaneously on one card with `9.6 GB` free. That gives you zero approximation, zero PCIe weight streaming, **`< 1 ms` task switching**, `~19 s` cold boot, and only `4 GB` of host RAM.
 
 <p>
