@@ -930,12 +930,16 @@ RenderMetrics RenderEngine::render(const RenderJob& job) {
     delete_temp_wav = true;
   }
 
+  const bool direct_yuv420p = (job.pix_fmt == "yuv420p") && ((req.width & 1) == 0) && ((req.height & 1) == 0);
   AsyncMp4Writer writer;
-  writer.start(job.out, req.width, req.height, /*fps=*/24, job.crf, job.pix_fmt, temp_wav, delete_temp_wav);
+  writer.start(job.out, req.width, req.height, /*fps=*/24, job.crf, job.pix_fmt, temp_wav, delete_temp_wav,
+               direct_yuv420p ? "yuv420p" : "rgb24");
   video_vae_.decode_video_device(sample_res.d_video_latents, sample_res.latent_t, req.height, req.width, req.frames,
-                                 blas_, arena_, stream_, [&](const uint8_t* rgb, int num_frames, int /*h*/, int /*w*/) {
-                                   writer.push_frames(rgb, num_frames);
-                                 });
+                                 blas_, arena_, stream_,
+                                 [&](const uint8_t* frame_bytes, int num_frames, int /*h*/, int /*w*/) {
+                                   writer.push_frames(frame_bytes, num_frames);
+                                 },
+                                 direct_yuv420p);
   writer.finish();
   const auto t_dec1 = Clock::now();
 

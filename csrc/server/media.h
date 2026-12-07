@@ -48,10 +48,10 @@ class AsyncMp4Writer {
 
   void start(const std::filesystem::path& out_mp4, int width, int height, int fps = 24, int crf = 18,
              const std::string& pix_fmt = "yuv420p", const std::filesystem::path& audio_wav_path = {},
-             bool delete_audio_wav_on_finish = false);
+             bool delete_audio_wav_on_finish = false, const std::string& input_pix_fmt = "rgb24");
 
-  // Enqueues `num_frames` contiguous RGB24 frames ([num_frames, height, width, 3]) for encoding.
-  void push_frames(const uint8_t* rgb, int num_frames);
+  // Enqueues `num_frames` contiguous raw frames (RGB24 or planar YUV420p matching `input_pix_fmt`) for encoding.
+  void push_frames(const uint8_t* frame_bytes, int num_frames);
 
   // Flushes remaining frames, closes FFmpeg stdin, joins writer thread, verifies exit status.
   void finish();
@@ -62,6 +62,7 @@ class AsyncMp4Writer {
 
   int width_ = 0;
   int height_ = 0;
+  std::size_t bytes_per_frame_ = 0;
   int pipe_fd_ = -1;
   int child_pid_ = -1;
   bool started_ = false;

@@ -2,6 +2,7 @@
 
 #include "attn/attn.h"
 #include "core/cuda_utils.h"
+#include "core/fp8_fused_sm120.h"
 #include "core/fp8_gemm.h"
 #include "core/ops.h"
 #include "core/safetensors.h"
@@ -32,6 +33,7 @@ constexpr std::size_t kMaxCachedGraphsPerPartition = 8;
 constexpr int kMaxCachedStepT = 4;                               // Max unique active timesteps per step (4 groups)
 constexpr int kAttnCacheStart = 10;                              // Interior layer range [10, 45) for opt-in MSA cache
 constexpr int kAttnCacheEnd = 45;
+constexpr int kQkvChunkM = 2560;                                 // 20x128 tokens: W_q(38.5MB)+Q_chunk(36.7MB)+act(13.8MB) = 89MB < 128MiB L2!
 
 int find_adaln_cache_index(const std::vector<float>& table, float t) {
   int best_idx = -1;
@@ -835,12 +837,12 @@ struct MiniMaxH3DiT::Impl {
             const PreppedQkvFp8 prepped = alloc_prepped_qkv_fp8(
                 seq_len, dit_cfg::kNumHeads, dit_cfg::kHeadDim, used_len, q_pad_align, need_spark_means, arena);
 
-            // Inner scope A: norm+mod -> qkv_proj -> fused split+qknorm+rope->FP8 (frees qkv_buf before attention!).
+            // Inner scope A: norm+mod -> qkv_proj -> fused split+qknorm+rope->FP8 (frees qkv buffers before attention!).
             {
               Arena::Scope qkv_scope(arena);
-              auto* qkv_buf = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(seq_len) * dit_cfg::kQkvOutDim);
-              if (blk.qkv_proj.is_fp8) {
-                Arena::Scope act_scope(arena);
+              const bool use_split_qkv =
+                  !w.blocks_head_interleaved_qkv && blk.qkv_proj.is_fp8 && ((seq_len & 63) == 0);
+              if (use_split_qkv) {
                 __nv_fp8_e4m3* act_fp8 =
                     use_delayed_scales ? shared_act_fp8
                                        : arena.alloc<__nv_fp8_e4m3>(static_cast<std::size_t>(seq_len) * dit_cfg::kDim);
@@ -858,21 +860,85 @@ struct MiniMaxH3DiT::Impl {
                                              act_fp8, act_scale, seq_len, dit_cfg::kDim, dit_cfg::kNormEps, stream);
                   seed_delayed_fp8_scale(act_scale, l_scales + 0, kDelayedHeadroom, stream);
                 }
-                blas.gemm_fp8_tn(seq_len, dit_cfg::kQkvOutDim, dit_cfg::kDim, act_fp8, qkv_scale_ptr,
-                                 blk.qkv_proj.fp8.data, blk.qkv_proj.fp8.scale, qkv_buf, blk.qkv_proj.bias, stream);
+
+                const std::size_t slice_w_elems =
+                    static_cast<std::size_t>(dit_cfg::kInnerDim) * static_cast<std::size_t>(dit_cfg::kDim);
+                const __nv_fp8_e4m3* w_q = blk.qkv_proj.fp8.data;
+                const __nv_fp8_e4m3* w_k = w_q + slice_w_elems;
+                const __nv_fp8_e4m3* w_v = w_k + slice_w_elems;
+                const __nv_bfloat16* b_q = blk.qkv_proj.bias;
+                const __nv_bfloat16* b_k = b_q ? (b_q + dit_cfg::kInnerDim) : nullptr;
+                const __nv_bfloat16* b_v = b_q ? (b_q + 2 * dit_cfg::kInnerDim) : nullptr;
+
+                // 1. V projection (contiguous [seq_len, 7168] BF16 = 1.06 GB -> exact global per-channel V_fp8_T, then freed!).
+                {
+                  Arena::Scope v_scope(arena);
+                  auto* v_buf = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(seq_len) * dit_cfg::kInnerDim);
+                  blas.gemm_fp8_tn(seq_len, dit_cfg::kInnerDim, dit_cfg::kDim, act_fp8, qkv_scale_ptr, w_v,
+                                   blk.qkv_proj.fp8.scale, v_buf, b_v, stream);
+                  v_to_fp8_transpose_d128_sm120(v_buf, prepped, arena, stream);
+                }
+
+                // 2. L2-hot chunked Q and K projections (36.7 MB chunk stays resident in Blackwell 128 MiB L2!).
+                {
+                  Arena::Scope qk_scope(arena);
+                  const int chunk_alloc = std::min(seq_len, kQkvChunkM);
+                  auto* qk_chunk =
+                      arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(chunk_alloc) * dit_cfg::kInnerDim);
+                  for (int m0 = 0; m0 < seq_len; m0 += kQkvChunkM) {
+                    const int cm = std::min(kQkvChunkM, seq_len - m0);
+                    blas.gemm_fp8_tn(cm, dit_cfg::kInnerDim, dit_cfg::kDim,
+                                     act_fp8 + static_cast<std::size_t>(m0) * dit_cfg::kDim, qkv_scale_ptr, w_q,
+                                     blk.qkv_proj.fp8.scale, qk_chunk, b_q, stream);
+                    q_qknorm_rope_to_fp8_chunk_d128_sm120(qk_chunk, blk.q_norm_w, d_rope, dit_cfg::kRotDim,
+                                                          dit_cfg::kNormEps, m0, cm, prepped, stream);
+                  }
+                  for (int m0 = 0; m0 < seq_len; m0 += kQkvChunkM) {
+                    const int cm = std::min(kQkvChunkM, seq_len - m0);
+                    blas.gemm_fp8_tn(cm, dit_cfg::kInnerDim, dit_cfg::kDim,
+                                     act_fp8 + static_cast<std::size_t>(m0) * dit_cfg::kDim, qkv_scale_ptr, w_k,
+                                     blk.qkv_proj.fp8.scale, qk_chunk, b_k, stream);
+                    k_qknorm_rope_to_fp8_chunk_d128_sm120(qk_chunk, blk.k_norm_w, d_rope, dit_cfg::kRotDim,
+                                                          dit_cfg::kNormEps, m0, cm, prepped, stream);
+                  }
+                }
               } else {
-                qkv_act_ready = false;
-                Arena::Scope act_scope(arena);
-                auto* act_bf16 = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(seq_len) * dit_cfg::kDim);
-                rmsnorm_adaln_modulate_bf16(d_h, blk.norm1_w, adaln_chunks, d_combined_idx, /*chunk_offset=*/0,
-                                            /*num_chunks_per_group=*/6, act_bf16, seq_len, dit_cfg::kDim,
-                                            dit_cfg::kNormEps, stream);
-                blas.gemm_bf16_tn(seq_len, dit_cfg::kQkvOutDim, dit_cfg::kDim, act_bf16, blk.qkv_proj.bf16.data,
-                                  qkv_buf, blk.qkv_proj.bias, stream);
+                auto* qkv_buf = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(seq_len) * dit_cfg::kQkvOutDim);
+                if (blk.qkv_proj.is_fp8) {
+                  Arena::Scope act_scope(arena);
+                  __nv_fp8_e4m3* act_fp8 =
+                      use_delayed_scales ? shared_act_fp8
+                                         : arena.alloc<__nv_fp8_e4m3>(static_cast<std::size_t>(seq_len) * dit_cfg::kDim);
+                  const float* qkv_scale_ptr = act_scale;
+                  if (use_delayed_scales) {
+                    if (!qkv_act_ready) {
+                      rmsnorm_adaln_modulate_fp8_delayed(d_h, blk.norm1_w, adaln_chunks, d_combined_idx,
+                                                         /*chunk_offset=*/0, act_fp8, l_scales + 0, l_amax + 0, seq_len,
+                                                         dit_cfg::kDim, dit_cfg::kNormEps, stream);
+                    }
+                    qkv_act_ready = false;
+                    qkv_scale_ptr = l_scales + 0;
+                  } else {
+                    rmsnorm_adaln_modulate_fp8(d_h, blk.norm1_w, adaln_chunks, d_combined_idx, /*chunk_offset=*/0,
+                                               act_fp8, act_scale, seq_len, dit_cfg::kDim, dit_cfg::kNormEps, stream);
+                    seed_delayed_fp8_scale(act_scale, l_scales + 0, kDelayedHeadroom, stream);
+                  }
+                  blas.gemm_fp8_tn(seq_len, dit_cfg::kQkvOutDim, dit_cfg::kDim, act_fp8, qkv_scale_ptr,
+                                   blk.qkv_proj.fp8.data, blk.qkv_proj.fp8.scale, qkv_buf, blk.qkv_proj.bias, stream);
+                } else {
+                  qkv_act_ready = false;
+                  Arena::Scope act_scope(arena);
+                  auto* act_bf16 = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(seq_len) * dit_cfg::kDim);
+                  rmsnorm_adaln_modulate_bf16(d_h, blk.norm1_w, adaln_chunks, d_combined_idx, /*chunk_offset=*/0,
+                                              /*num_chunks_per_group=*/6, act_bf16, seq_len, dit_cfg::kDim,
+                                              dit_cfg::kNormEps, stream);
+                  blas.gemm_bf16_tn(seq_len, dit_cfg::kQkvOutDim, dit_cfg::kDim, act_bf16, blk.qkv_proj.bf16.data,
+                                    qkv_buf, blk.qkv_proj.bias, stream);
+                }
+                qkv_split_qknorm_rope_to_fp8_sm120(qkv_buf, blk.q_norm_w, blk.k_norm_w, d_rope, dit_cfg::kRotDim,
+                                                   dit_cfg::kNormEps, w.blocks_head_interleaved_qkv, prepped, arena,
+                                                   stream);
               }
-              qkv_split_qknorm_rope_to_fp8_sm120(qkv_buf, blk.q_norm_w, blk.k_norm_w, d_rope, dit_cfg::kRotDim,
-                                                 dit_cfg::kNormEps, w.blocks_head_interleaved_qkv, prepped, arena,
-                                                 stream);
             }
 
             // Inner scope B: Blackwell sm_120a Dense or Spark attention directly from FP8 -> out_proj -> gated residual add.
@@ -887,34 +953,72 @@ struct MiniMaxH3DiT::Impl {
                 attend_dense_fp8_prepped_sm120(prepped, attn_out, attn_out_scale, stream, skip_softmax_tau);
               }
 
-              auto* proj_out = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(seq_len) * dit_cfg::kDim);
+              // Prepped Q/K/V FP8 slab (3 * H * S * 128 >= 21504 * S bytes) is now dead: alias attn_fp8 + proj_out
+              // (<= 17920 * S bytes) directly into the dead Q/K/V slab for ZERO extra Arena growth!
+              Arena post_attn_view = Arena::make_view(prepped.Q_fp8, prepped.qkv_slab_bytes);
+              Arena& out_arena = (prepped.qkv_slab_bytes >=
+                                  static_cast<std::size_t>(seq_len) * (dit_cfg::kInnerDim + 2 * dit_cfg::kDim) + 512)
+                                     ? post_attn_view
+                                     : arena;
+
               if (blk.out_proj.is_fp8) {
-                auto* attn_fp8 = arena.alloc<__nv_fp8_e4m3>(static_cast<std::size_t>(seq_len) * dit_cfg::kInnerDim);
+                auto* attn_fp8 =
+                    out_arena.alloc<__nv_fp8_e4m3>(static_cast<std::size_t>(seq_len) * dit_cfg::kInnerDim);
                 quantize_bf16_to_fp8_prescaled_sm120(attn_out, attn_fp8, act_scale,
                                                      static_cast<int64_t>(seq_len) * dit_cfg::kInnerDim, stream);
-                blas.gemm_fp8_tn(seq_len, dit_cfg::kDim, dit_cfg::kInnerDim, attn_fp8, act_scale,
-                                 blk.out_proj.fp8.data, blk.out_proj.fp8.scale, proj_out, blk.out_proj.bias, stream);
+                const bool use_fused_out =
+                    !store_msa_cache && !fuse_msa_to_mlp &&
+                    supports_fp8_gemm_fused_epilogue_sm120(seq_len, dit_cfg::kDim, dit_cfg::kInnerDim, attn_fp8,
+                                                           blk.out_proj.fp8.data, d_h);
+                if (use_fused_out) {
+                  fp8_gemm_adaln_gate_add_sm120(seq_len, dit_cfg::kDim, dit_cfg::kInnerDim, attn_fp8, act_scale,
+                                                blk.out_proj.fp8.data, blk.out_proj.fp8.scale, blk.out_proj.bias,
+                                                adaln_chunks, d_combined_idx, /*gate_chunk_offset=*/2, d_h, stream);
+                } else {
+                  auto* proj_out = out_arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(seq_len) * dit_cfg::kDim);
+                  blas.gemm_fp8_tn(seq_len, dit_cfg::kDim, dit_cfg::kInnerDim, attn_fp8, act_scale,
+                                   blk.out_proj.fp8.data, blk.out_proj.fp8.scale, proj_out, blk.out_proj.bias, stream);
+                  if (store_msa_cache) {
+                    const int cache_slot = layer - kAttnCacheStart;
+                    auto* cache_slot_fp8 =
+                        ws.d_attn_cache_fp8.data<__nv_fp8_e4m3>() +
+                        static_cast<std::size_t>(cache_slot) * static_cast<std::size_t>(seq_len) * dit_cfg::kDim;
+                    float* cache_slot_scale = ws.d_attn_cache_scales.data<float>() + cache_slot;
+                    quantize_bf16_to_fp8_tensor(proj_out, cache_slot_fp8, cache_slot_scale,
+                                                static_cast<int64_t>(seq_len) * dit_cfg::kDim, stream);
+                  }
+                  if (fuse_msa_to_mlp) {
+                    residual_gate_add_rmsnorm_adaln_fp8_delayed(
+                        d_h, proj_out, adaln_chunks, /*gate_chunk_offset=*/2, blk.norm2_w, adaln_chunks,
+                        /*next_chunk_offset=*/3, d_combined_idx, shared_act_fp8, l_scales + 1, l_amax + 1, seq_len,
+                        dit_cfg::kDim, dit_cfg::kNormEps, stream);
+                  } else {
+                    residual_adaln_gate_add_bf16(d_h, proj_out, adaln_chunks, d_combined_idx, /*gate_chunk_offset=*/2,
+                                                 seq_len, dit_cfg::kDim, stream);
+                  }
+                }
               } else {
+                auto* proj_out = out_arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(seq_len) * dit_cfg::kDim);
                 blas.gemm_bf16_tn(seq_len, dit_cfg::kDim, dit_cfg::kInnerDim, attn_out, blk.out_proj.bf16.data,
                                   proj_out, blk.out_proj.bias, stream);
-              }
-              if (store_msa_cache) {
-                const int cache_slot = layer - kAttnCacheStart;
-                auto* cache_slot_fp8 =
-                    ws.d_attn_cache_fp8.data<__nv_fp8_e4m3>() +
-                    static_cast<std::size_t>(cache_slot) * static_cast<std::size_t>(seq_len) * dit_cfg::kDim;
-                float* cache_slot_scale = ws.d_attn_cache_scales.data<float>() + cache_slot;
-                quantize_bf16_to_fp8_tensor(proj_out, cache_slot_fp8, cache_slot_scale,
-                                            static_cast<int64_t>(seq_len) * dit_cfg::kDim, stream);
-              }
-              if (fuse_msa_to_mlp) {
-                residual_gate_add_rmsnorm_adaln_fp8_delayed(
-                    d_h, proj_out, adaln_chunks, /*gate_chunk_offset=*/2, blk.norm2_w, adaln_chunks,
-                    /*next_chunk_offset=*/3, d_combined_idx, shared_act_fp8, l_scales + 1, l_amax + 1, seq_len,
-                    dit_cfg::kDim, dit_cfg::kNormEps, stream);
-              } else {
-                residual_adaln_gate_add_bf16(d_h, proj_out, adaln_chunks, d_combined_idx, /*gate_chunk_offset=*/2,
-                                             seq_len, dit_cfg::kDim, stream);
+                if (store_msa_cache) {
+                  const int cache_slot = layer - kAttnCacheStart;
+                  auto* cache_slot_fp8 =
+                      ws.d_attn_cache_fp8.data<__nv_fp8_e4m3>() +
+                      static_cast<std::size_t>(cache_slot) * static_cast<std::size_t>(seq_len) * dit_cfg::kDim;
+                  float* cache_slot_scale = ws.d_attn_cache_scales.data<float>() + cache_slot;
+                  quantize_bf16_to_fp8_tensor(proj_out, cache_slot_fp8, cache_slot_scale,
+                                              static_cast<int64_t>(seq_len) * dit_cfg::kDim, stream);
+                }
+                if (fuse_msa_to_mlp) {
+                  residual_gate_add_rmsnorm_adaln_fp8_delayed(
+                      d_h, proj_out, adaln_chunks, /*gate_chunk_offset=*/2, blk.norm2_w, adaln_chunks,
+                      /*next_chunk_offset=*/3, d_combined_idx, shared_act_fp8, l_scales + 1, l_amax + 1, seq_len,
+                      dit_cfg::kDim, dit_cfg::kNormEps, stream);
+                } else {
+                  residual_adaln_gate_add_bf16(d_h, proj_out, adaln_chunks, d_combined_idx, /*gate_chunk_offset=*/2,
+                                               seq_len, dit_cfg::kDim, stream);
+                }
               }
             }
           }
@@ -925,10 +1029,10 @@ struct MiniMaxH3DiT::Impl {
           Arena::Scope mlp_scope(arena);
           if (blk.fc2.is_fp8) {
             auto* mlp_fp8 = arena.alloc<__nv_fp8_e4m3>(static_cast<std::size_t>(seq_len) * dit_cfg::kFfnDim);
+            auto* swiglu_exact_scale = arena.alloc<float>(1);
             const float* swiglu_scale_ptr = act_scale;
             {
               Arena::Scope fc1_scope(arena);
-              auto* fc1_out = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(seq_len) * dit_cfg::kFfnGateUpDim);
               if (blk.fc1.is_fp8) {
                 __nv_fp8_e4m3* act_fp8 =
                     use_delayed_scales ? shared_act_fp8
@@ -946,48 +1050,90 @@ struct MiniMaxH3DiT::Impl {
                                              act_fp8, act_scale, seq_len, dit_cfg::kDim, dit_cfg::kNormEps, stream);
                   seed_delayed_fp8_scale(act_scale, l_scales + 1, kDelayedHeadroom, stream);
                 }
-                blas.gemm_fp8_tn(seq_len, dit_cfg::kFfnGateUpDim, dit_cfg::kDim, act_fp8, fc1_scale_ptr,
-                                 blk.fc1.fp8.data, blk.fc1.fp8.scale, fc1_out, blk.fc1.bias, stream);
+
+                const bool use_fused_swiglu = supports_fp8_dual_swiglu_sm120(
+                    seq_len, dit_cfg::kFfnDim, dit_cfg::kDim, act_fp8, blk.fc1.fp8.data, mlp_fp8);
+                if (use_fused_swiglu && use_delayed_scales) {
+                  // Fused sm_120a TMA DualSwiGLU -> FP8 (delayed scale): eliminates 4.22 GB fc1_out completely!
+                  fp8_dual_swiglu_delayed_sm120(seq_len, dit_cfg::kFfnDim, dit_cfg::kDim, act_fp8, fc1_scale_ptr,
+                                                blk.fc1.fp8.data, blk.fc1.fp8.scale, blk.fc1.bias, mlp_fp8,
+                                                l_scales + 2, l_amax + 2, 448.0f * 0.80f, stream);
+                  swiglu_scale_ptr = l_scales + 2;
+                } else if (use_fused_swiglu) {
+                  // Step 0 calibration: fused DualSwiGLU -> BF16 [S, 14336] + exact scale (halves peak vs fc1_out!).
+                  auto* mlp_bf16 = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(seq_len) * dit_cfg::kFfnDim);
+                  fp8_dual_swiglu_bf16_sm120(seq_len, dit_cfg::kFfnDim, dit_cfg::kDim, act_fp8, fc1_scale_ptr,
+                                             blk.fc1.fp8.data, blk.fc1.fp8.scale, blk.fc1.bias, mlp_bf16,
+                                             swiglu_exact_scale, stream);
+                  quantize_bf16_to_fp8_prescaled_sm120(mlp_bf16, mlp_fp8, swiglu_exact_scale,
+                                                       static_cast<int64_t>(seq_len) * dit_cfg::kFfnDim, stream);
+                  seed_delayed_fp8_scale(swiglu_exact_scale, l_scales + 2, kDelayedHeadroom, stream);
+                  swiglu_scale_ptr = swiglu_exact_scale;
+                } else {
+                  auto* fc1_out =
+                      arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(seq_len) * dit_cfg::kFfnGateUpDim);
+                  blas.gemm_fp8_tn(seq_len, dit_cfg::kFfnGateUpDim, dit_cfg::kDim, act_fp8, fc1_scale_ptr,
+                                   blk.fc1.fp8.data, blk.fc1.fp8.scale, fc1_out, blk.fc1.bias, stream);
+                  if (use_delayed_scales) {
+                    swiglu_to_fp8_delayed(fc1_out, mlp_fp8, l_scales + 2, l_amax + 2, seq_len, dit_cfg::kFfnDim,
+                                          stream);
+                    swiglu_scale_ptr = l_scales + 2;
+                  } else {
+                    swiglu_to_fp8(fc1_out, mlp_fp8, act_scale, seq_len, dit_cfg::kFfnDim, stream);
+                    seed_delayed_fp8_scale(act_scale, l_scales + 2, kDelayedHeadroom, stream);
+                  }
+                }
               } else {
+                auto* fc1_out = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(seq_len) * dit_cfg::kFfnGateUpDim);
                 auto* act_bf16 = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(seq_len) * dit_cfg::kDim);
                 rmsnorm_adaln_modulate_bf16(d_h, blk.norm2_w, adaln_chunks, d_combined_idx, /*chunk_offset=*/3,
                                             /*num_chunks_per_group=*/6, act_bf16, seq_len, dit_cfg::kDim,
                                             dit_cfg::kNormEps, stream);
                 blas.gemm_bf16_tn(seq_len, dit_cfg::kFfnGateUpDim, dit_cfg::kDim, act_bf16, blk.fc1.bf16.data, fc1_out,
                                   blk.fc1.bias, stream);
-              }
-              if (use_delayed_scales) {
-                swiglu_to_fp8_delayed(fc1_out, mlp_fp8, l_scales + 2, l_amax + 2, seq_len, dit_cfg::kFfnDim, stream);
-                swiglu_scale_ptr = l_scales + 2;
-              } else {
-                swiglu_to_fp8(fc1_out, mlp_fp8, act_scale, seq_len, dit_cfg::kFfnDim, stream);
-                seed_delayed_fp8_scale(act_scale, l_scales + 2, kDelayedHeadroom, stream);
+                if (use_delayed_scales) {
+                  swiglu_to_fp8_delayed(fc1_out, mlp_fp8, l_scales + 2, l_amax + 2, seq_len, dit_cfg::kFfnDim, stream);
+                  swiglu_scale_ptr = l_scales + 2;
+                } else {
+                  swiglu_to_fp8(fc1_out, mlp_fp8, act_scale, seq_len, dit_cfg::kFfnDim, stream);
+                  seed_delayed_fp8_scale(act_scale, l_scales + 2, kDelayedHeadroom, stream);
+                }
               }
             }
-            auto* proj_out = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(seq_len) * dit_cfg::kDim);
-            blas.gemm_fp8_tn(seq_len, dit_cfg::kDim, dit_cfg::kFfnDim, mlp_fp8, swiglu_scale_ptr, blk.fc2.fp8.data,
-                             blk.fc2.fp8.scale, proj_out, blk.fc2.bias, stream);
 
             const bool next_skips_msa = (attn_cache_mode == 2) && (attn_cache_layers > 0) &&
                                         ((layer + 1) >= kAttnCacheStart) && ((layer + 1) < attn_cache_end);
             const bool fuse_mlp_to_next_msa = use_delayed_scales && w.has_adaln_cache &&
                                               (layer + 1 < dit_cfg::kNumLayers) && !next_skips_msa &&
                                               w.blocks[static_cast<std::size_t>(layer + 1)].qkv_proj.is_fp8;
-            if (fuse_mlp_to_next_msa) {
-              const auto& next_blk = w.blocks[static_cast<std::size_t>(layer + 1)];
-              const __nv_bfloat16* adaln_next =
-                  ws.d_step_adaln_blocks.data<__nv_bfloat16>() +
-                  static_cast<std::size_t>(layer + 1) * kMaxCachedStepT * dit_cfg::kAdalnBlockOut;
-              float* next_l_scales = d_del_scales + (layer + 1) * 3;
-              float* next_l_amax = d_del_amax + (layer + 1) * 3;
-              residual_gate_add_rmsnorm_adaln_fp8_delayed(
-                  d_h, proj_out, adaln_chunks, /*gate_chunk_offset=*/5, next_blk.norm1_w, adaln_next,
-                  /*next_chunk_offset=*/0, d_combined_idx, shared_act_fp8, next_l_scales + 0, next_l_amax + 0,
-                  seq_len, dit_cfg::kDim, dit_cfg::kNormEps, stream);
-              qkv_act_ready = true;
+            const bool use_fused_fc2 =
+                !fuse_mlp_to_next_msa &&
+                supports_fp8_gemm_fused_epilogue_sm120(seq_len, dit_cfg::kDim, dit_cfg::kFfnDim, mlp_fp8,
+                                                       blk.fc2.fp8.data, d_h);
+            if (use_fused_fc2) {
+              fp8_gemm_adaln_gate_add_sm120(seq_len, dit_cfg::kDim, dit_cfg::kFfnDim, mlp_fp8, swiglu_scale_ptr,
+                                            blk.fc2.fp8.data, blk.fc2.fp8.scale, blk.fc2.bias, adaln_chunks,
+                                            d_combined_idx, /*gate_chunk_offset=*/5, d_h, stream);
             } else {
-              residual_adaln_gate_add_bf16(d_h, proj_out, adaln_chunks, d_combined_idx, /*gate_chunk_offset=*/5,
-                                           seq_len, dit_cfg::kDim, stream);
+              auto* proj_out = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(seq_len) * dit_cfg::kDim);
+              blas.gemm_fp8_tn(seq_len, dit_cfg::kDim, dit_cfg::kFfnDim, mlp_fp8, swiglu_scale_ptr, blk.fc2.fp8.data,
+                               blk.fc2.fp8.scale, proj_out, blk.fc2.bias, stream);
+              if (fuse_mlp_to_next_msa) {
+                const auto& next_blk = w.blocks[static_cast<std::size_t>(layer + 1)];
+                const __nv_bfloat16* adaln_next =
+                    ws.d_step_adaln_blocks.data<__nv_bfloat16>() +
+                    static_cast<std::size_t>(layer + 1) * kMaxCachedStepT * dit_cfg::kAdalnBlockOut;
+                float* next_l_scales = d_del_scales + (layer + 1) * 3;
+                float* next_l_amax = d_del_amax + (layer + 1) * 3;
+                residual_gate_add_rmsnorm_adaln_fp8_delayed(
+                    d_h, proj_out, adaln_chunks, /*gate_chunk_offset=*/5, next_blk.norm1_w, adaln_next,
+                    /*next_chunk_offset=*/0, d_combined_idx, shared_act_fp8, next_l_scales + 0, next_l_amax + 0,
+                    seq_len, dit_cfg::kDim, dit_cfg::kNormEps, stream);
+                qkv_act_ready = true;
+              } else {
+                residual_adaln_gate_add_bf16(d_h, proj_out, adaln_chunks, d_combined_idx, /*gate_chunk_offset=*/5,
+                                             seq_len, dit_cfg::kDim, stream);
+              }
             }
           } else {
             auto* mlp_bf16 = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(seq_len) * dit_cfg::kFfnDim);
@@ -1228,8 +1374,15 @@ struct MiniMaxH3DiT::Impl {
         (req.attn_mode == AttnMode::Spark)
             ? (static_cast<std::size_t>(dit_cfg::kNumHeads) * num_k_blocks * num_k_blocks * sizeof(float))
             : 0;
+    const auto& blk0_check = active->blocks[0];
+    const bool compact_arena_path =
+        !active->blocks_head_interleaved_qkv && blk0_check.qkv_proj.is_fp8 && blk0_check.fc1.is_fp8 &&
+        ((g.seq_len & 63) == 0) &&
+        supports_fp8_dual_swiglu_sm120(g.seq_len, dit_cfg::kFfnDim, dit_cfg::kDim, nullptr, blk0_check.fc1.fp8.data,
+                                       nullptr);
+    const std::size_t bytes_per_tok = compact_arena_path ? 52000ULL : 92000ULL;
     const std::size_t min_arena_bytes = align_up(
-        std::max<std::size_t>(512ULL << 20, static_cast<std::size_t>(g.seq_len) * 92000ULL +
+        std::max<std::size_t>(512ULL << 20, static_cast<std::size_t>(g.seq_len) * bytes_per_tok +
                                                 std::max(single_mask_bytes, spark_scores_bytes) + (128ULL << 20)),
         1ULL << 20);
     if (arena.capacity() < min_arena_bytes) {
@@ -1339,23 +1492,56 @@ struct MiniMaxH3DiT::Impl {
     // Run condition_proj + 2-layer token_refiner ONCE per render before the denoising loop!
     run_token_refiner(req, blas, arena, stream);
 
-    // Pre-autotune the 4 unique DiT FP8 GEMM shapes outside CUDA Graph capture so cuBLASLt benchmarks
-    // all 16 heuristics and caches the fastest tactic before Step 0 captures a CUDA Graph.
+    // Pre-autotune unique DiT FP8 GEMM shapes outside CUDA Graph capture so cuBLASLt benchmarks
+    // heuristics and caches the fastest tactic before Step 0 captures a CUDA Graph.
+    // Note: when sm_120a fused DualSwiGLU handles fc1, skip fc1 so we neither waste tune time nor
+    // allocate a 4.22 GB temporary [seq_len, 28672] output buffer in the scratch arena!
     if (req.use_cuda_graph && g.seq_len > 0) {
       const auto& blk0 = active->blocks[0];
-      const LinearWeight* lws[4] = {&blk0.qkv_proj, &blk0.out_proj, &blk0.fc1, &blk0.fc2};
+      const bool fused_fc1 =
+          blk0.fc1.is_fp8 &&
+          supports_fp8_dual_swiglu_sm120(g.seq_len, dit_cfg::kFfnDim, dit_cfg::kDim, nullptr, blk0.fc1.fp8.data,
+                                         nullptr);
+      const bool split_qkv = !active->blocks_head_interleaved_qkv && blk0.qkv_proj.is_fp8 && ((g.seq_len & 63) == 0);
       static constexpr float kOne = 1.0f;
       bool ran_warmup = false;
-      for (const LinearWeight* lw : lws) {
-        if (!lw->is_fp8 || blas.has_cached_fp8_tn(g.seq_len, lw->N, lw->K, lw->bias != nullptr)) continue;
+      auto tune_shape = [&](int M, int N, int K, const __nv_fp8_e4m3* W, const float* W_scale,
+                            const __nv_bfloat16* bias) {
+        if (M <= 0 || blas.has_cached_fp8_tn(M, N, K, bias != nullptr)) return;
         Arena::Scope tune_scope(arena);
-        auto* a_tmp = arena.alloc<__nv_fp8_e4m3>(static_cast<std::size_t>(g.seq_len) * lw->K);
-        auto* c_tmp = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(g.seq_len) * lw->N);
+        auto* a_tmp = arena.alloc<__nv_fp8_e4m3>(static_cast<std::size_t>(M) * K);
+        auto* c_tmp = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(M) * N);
         auto* s_tmp = arena.alloc<float>(1);
-        H3CUDA_CUDA_CHECK(cudaMemsetAsync(a_tmp, 0, static_cast<std::size_t>(g.seq_len) * lw->K, stream));
+        H3CUDA_CUDA_CHECK(cudaMemsetAsync(a_tmp, 0, static_cast<std::size_t>(M) * K, stream));
         H3CUDA_CUDA_CHECK(cudaMemcpyAsync(s_tmp, &kOne, sizeof(float), cudaMemcpyHostToDevice, stream));
-        blas.gemm_fp8_tn(g.seq_len, lw->N, lw->K, a_tmp, s_tmp, lw->fp8.data, lw->fp8.scale, c_tmp, lw->bias, stream);
+        blas.gemm_fp8_tn(M, N, K, a_tmp, s_tmp, W, W_scale, c_tmp, bias, stream);
         ran_warmup = true;
+      };
+      if (split_qkv) {
+        // Split V [seq_len, 7168] + L2-hot Q/K chunks [min(seq_len, kQkvChunkM), 7168] (+ tail chunk if any).
+        tune_shape(g.seq_len, dit_cfg::kInnerDim, dit_cfg::kDim, blk0.qkv_proj.fp8.data, blk0.qkv_proj.fp8.scale,
+                   blk0.qkv_proj.bias);
+        const int main_cm = std::min(g.seq_len, kQkvChunkM);
+        tune_shape(main_cm, dit_cfg::kInnerDim, dit_cfg::kDim, blk0.qkv_proj.fp8.data, blk0.qkv_proj.fp8.scale,
+                   blk0.qkv_proj.bias);
+        const int tail_cm = g.seq_len % kQkvChunkM;
+        if (tail_cm > 0 && tail_cm != main_cm) {
+          tune_shape(tail_cm, dit_cfg::kInnerDim, dit_cfg::kDim, blk0.qkv_proj.fp8.data, blk0.qkv_proj.fp8.scale,
+                     blk0.qkv_proj.bias);
+        }
+      } else if (blk0.qkv_proj.is_fp8) {
+        tune_shape(g.seq_len, blk0.qkv_proj.N, blk0.qkv_proj.K, blk0.qkv_proj.fp8.data, blk0.qkv_proj.fp8.scale,
+                   blk0.qkv_proj.bias);
+      }
+      if (blk0.out_proj.is_fp8) {
+        tune_shape(g.seq_len, blk0.out_proj.N, blk0.out_proj.K, blk0.out_proj.fp8.data, blk0.out_proj.fp8.scale,
+                   blk0.out_proj.bias);
+      }
+      if (!fused_fc1 && blk0.fc1.is_fp8) {
+        tune_shape(g.seq_len, blk0.fc1.N, blk0.fc1.K, blk0.fc1.fp8.data, blk0.fc1.fp8.scale, blk0.fc1.bias);
+      }
+      if (blk0.fc2.is_fp8) {
+        tune_shape(g.seq_len, blk0.fc2.N, blk0.fc2.K, blk0.fc2.fp8.data, blk0.fc2.fp8.scale, blk0.fc2.bias);
       }
       if (ran_warmup) {
         H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));

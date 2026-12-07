@@ -1756,6 +1756,77 @@ void add_f32(float* dst, const float* a, const float* b, int64_t numel, cudaStre
   H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
+__device__ __forceinline__ uint8_t clamp_u8_range(int v, int lo, int hi) {
+  return static_cast<uint8_t>(max(lo, min(hi, v)));
+}
+
+__device__ __forceinline__ void load_denorm_rgb_px(const __nv_bfloat16* px, float& r, float& g, float& b) {
+  r = static_cast<float>(denorm_ch_to_u8(__bfloat162float(px[0]), 0.229f, 0.485f));
+  g = static_cast<float>(denorm_ch_to_u8(__bfloat162float(px[1]), 0.224f, 0.456f));
+  b = static_cast<float>(denorm_ch_to_u8(__bfloat162float(px[2]), 0.225f, 0.406f));
+}
+
+__device__ __forceinline__ uint8_t rgb_to_y_bt601(float r, float g, float b) {
+  const float y = 16.0f + (65.738f * r + 129.057f * g + 25.064f * b) * (1.0f / 256.0f);
+  return clamp_u8_range(__float2int_rn(y), 16, 235);
+}
+
+// Direct GPU ImageNet denorm + BT.601 limited-range RGB -> planar YUV420p (matches ffmpeg swscale default).
+// Grid: ((W/2 + 15)/16, (H/2 + 15)/16, num_frames), Block: (16, 16). Requires even H and W.
+__global__ __launch_bounds__(256) void imagenet_denorm_bf16_to_yuv420p_kernel(
+    const __nv_bfloat16* __restrict__ frames_bf16, uint8_t* __restrict__ out_yuv420p,
+    int num_frames, int H, int W) {
+  const int cx = static_cast<int>(blockIdx.x) * blockDim.x + threadIdx.x;
+  const int cy = static_cast<int>(blockIdx.y) * blockDim.y + threadIdx.y;
+  const int f = static_cast<int>(blockIdx.z);
+  const int cw = W >> 1;
+  const int ch = H >> 1;
+  if (f >= num_frames || cx >= cw || cy >= ch) return;
+
+  const int y0 = cy << 1;
+  const int x0 = cx << 1;
+  const int64_t frame_rgb_stride = static_cast<int64_t>(H) * W * 3;
+  const __nv_bfloat16* row0 = frames_bf16 + static_cast<int64_t>(f) * frame_rgb_stride +
+                              (static_cast<int64_t>(y0) * W + x0) * 3;
+  const __nv_bfloat16* row1 = row0 + static_cast<int64_t>(W) * 3;
+
+  float r00, g00, b00, r01, g01, b01, r10, g10, b10, r11, g11, b11;
+  load_denorm_rgb_px(row0 + 0, r00, g00, b00);
+  load_denorm_rgb_px(row0 + 3, r01, g01, b01);
+  load_denorm_rgb_px(row1 + 0, r10, g10, b10);
+  load_denorm_rgb_px(row1 + 3, r11, g11, b11);
+
+  constexpr float kInv256 = 1.0f / 256.0f;
+  const int64_t y_plane_bytes = static_cast<int64_t>(H) * W;
+  const int64_t uv_plane_bytes = static_cast<int64_t>(ch) * cw;
+  const int64_t frame_yuv_bytes = y_plane_bytes + 2 * uv_plane_bytes;
+  uint8_t* frame_dst = out_yuv420p + static_cast<int64_t>(f) * frame_yuv_bytes;
+
+  *reinterpret_cast<uchar2*>(frame_dst + static_cast<int64_t>(y0) * W + x0) =
+      make_uchar2(rgb_to_y_bt601(r00, g00, b00), rgb_to_y_bt601(r01, g01, b01));
+  *reinterpret_cast<uchar2*>(frame_dst + static_cast<int64_t>(y0 + 1) * W + x0) =
+      make_uchar2(rgb_to_y_bt601(r10, g10, b10), rgb_to_y_bt601(r11, g11, b11));
+
+  const float r_avg = 0.25f * (r00 + r01 + r10 + r11);
+  const float g_avg = 0.25f * (g00 + g01 + g10 + g11);
+  const float b_avg = 0.25f * (b00 + b01 + b10 + b11);
+  const float u_f = 128.0f + (-37.945f * r_avg - 74.494f * g_avg + 112.439f * b_avg) * kInv256;
+  const float v_f = 128.0f + (112.439f * r_avg - 94.154f * g_avg - 18.285f * b_avg) * kInv256;
+
+  const int64_t uv_idx = static_cast<int64_t>(cy) * cw + cx;
+  frame_dst[y_plane_bytes + uv_idx] = clamp_u8_range(__float2int_rn(u_f), 16, 240);
+  frame_dst[y_plane_bytes + uv_plane_bytes + uv_idx] = clamp_u8_range(__float2int_rn(v_f), 16, 240);
+}
+
+void imagenet_denorm_bf16_to_yuv420p(const __nv_bfloat16* frames_bf16, uint8_t* out_yuv420p,
+                                     int num_frames, int H, int W, cudaStream_t stream) {
+  if (num_frames <= 0 || H <= 0 || W <= 0) return;
+  const dim3 block(16, 16);
+  const dim3 grid(((W >> 1) + 15) / 16, ((H >> 1) + 15) / 16, num_frames);
+  imagenet_denorm_bf16_to_yuv420p_kernel<<<grid, block, 0, stream>>>(frames_bf16, out_yuv420p, num_frames, H, W);
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
+}
+
 void unpatchify_denorm_latents_f32(const float* patch_latents, float* z_thwc, int latent_t, int T_padded,
                                    int H_lat, int W_lat, cudaStream_t stream) {
   const int64_t total = static_cast<int64_t>(T_padded) * H_lat * W_lat * 24;

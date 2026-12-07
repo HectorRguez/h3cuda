@@ -16,6 +16,7 @@ find_package(Threads REQUIRED)
 add_library(h3cuda_core STATIC
   core/safetensors.cpp
   core/fp8_gemm.cu
+  core/fp8_fused_sm120.cu
   core/ops.cu
   core/baker.cpp
 )

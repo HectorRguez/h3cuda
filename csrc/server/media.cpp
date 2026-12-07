@@ -391,7 +391,7 @@ void AsyncMp4Writer::cleanup_wav() noexcept {
 
 void AsyncMp4Writer::start(const std::filesystem::path& out_mp4, int width, int height, int fps, int crf,
                            const std::string& pix_fmt, const std::filesystem::path& audio_wav_path,
-                           bool delete_audio_wav_on_finish) {
+                           bool delete_audio_wav_on_finish, const std::string& input_pix_fmt) {
   if (started_) throw std::runtime_error("AsyncMp4Writer already started");
   if (out_mp4.has_parent_path()) {
     std::filesystem::create_directories(out_mp4.parent_path());
@@ -399,6 +399,13 @@ void AsyncMp4Writer::start(const std::filesystem::path& out_mp4, int width, int 
 
   width_ = width;
   height_ = height;
+  if (input_pix_fmt == "yuv420p") {
+    bytes_per_frame_ = static_cast<std::size_t>(width) * height * 3 / 2;
+  } else if (input_pix_fmt == "rgb24") {
+    bytes_per_frame_ = static_cast<std::size_t>(width) * height * 3;
+  } else {
+    throw std::runtime_error("AsyncMp4Writer: unsupported input_pix_fmt '" + input_pix_fmt + "'");
+  }
   audio_wav_path_ = audio_wav_path;
   delete_audio_wav_ = delete_audio_wav_on_finish;
   eof_ = false;
@@ -413,7 +420,7 @@ void AsyncMp4Writer::start(const std::filesystem::path& out_mp4, int width, int 
   std::vector<std::string> args = {
       "ffmpeg",    "-y",         "-v",
       "error",     "-f",         "rawvideo",
-      "-pix_fmt",  "rgb24",      "-s",
+      "-pix_fmt",  input_pix_fmt, "-s",
       std::to_string(width) + "x" + std::to_string(height),
       "-r",        std::to_string(fps),
       "-i",        "pipe:0",
@@ -451,14 +458,14 @@ void AsyncMp4Writer::start(const std::filesystem::path& out_mp4, int width, int 
   worker_ = std::thread(&AsyncMp4Writer::writer_loop, this);
 }
 
-void AsyncMp4Writer::push_frames(const uint8_t* rgb, int num_frames) {
+void AsyncMp4Writer::push_frames(const uint8_t* frame_bytes, int num_frames) {
   if (!started_ || finished_) {
     throw std::runtime_error("AsyncMp4Writer::push_frames called on inactive writer");
   }
   if (num_frames <= 0) return;
 
-  const std::size_t nbytes = static_cast<std::size_t>(num_frames) * width_ * height_ * 3;
-  std::vector<uint8_t> chunk(rgb, rgb + nbytes);
+  const std::size_t nbytes = static_cast<std::size_t>(num_frames) * bytes_per_frame_;
+  std::vector<uint8_t> chunk(frame_bytes, frame_bytes + nbytes);
 
   std::unique_lock<std::mutex> lk(mu_);
   cv_not_full_.wait(lk, [&] { return queue_.size() < kMaxQueuedChunks || worker_err_ != nullptr; });
