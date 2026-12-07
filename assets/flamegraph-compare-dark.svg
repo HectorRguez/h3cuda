@@ -9,7 +9,7 @@
   <rect x="656.2" y="7" width="11" height="11" rx="2.5" fill="#bc8cff" />
   <text x="671.2" y="16.5" font-size="10.5" fill="#8b949e">36L Video VAE</text>
   <rect x="762.8000000000001" y="7" width="11" height="11" rx="2.5" fill="#e3b341" />
-  <text x="777.8000000000001" y="16.5" font-size="10.5" fill="#8b949e">Audio/MP4</text>
+  <text x="777.8000000000001" y="16.5" font-size="10.5" fill="#8b949e">Audio/Mux</text>
   <line x1="186.0" y1="36" x2="186.0" y2="192" stroke="#21262d" stroke-width="1" />
   <text x="186.0" y="210" font-size="10.5" fill="#8b949e" text-anchor="middle">0 s</text>
   <line x1="301.2" y1="36" x2="301.2" y2="192" stroke="#21262d" stroke-width="1" />
@@ -23,27 +23,23 @@
   <line x1="762.2" y1="36" x2="762.2" y2="192" stroke="#21262d" stroke-width="1" />
   <text x="762.2" y="210" font-size="10.5" fill="#8b949e" text-anchor="middle">100 s</text>
   <text x="0" y="66" font-size="12.5" font-weight="700" fill="#3fb950">RTX PRO 6000 · h3cuda</text>
-  <rect x="186.0" y="47" width="2.0" height="32" rx="4" fill="#58a6ff" />
-  <rect x="189.5" y="47" width="340.2" height="32" rx="4" fill="#3fb950" />
-  <text x="360.3" y="67" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">33B Video Model · 59.3 s</text>
-  <rect x="531.1" y="47" width="40.0" height="32" rx="4" fill="#bc8cff" />
-  <text x="551.9" y="67" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">7.2 s</text>
-  <rect x="572.6" y="47" width="1.5" height="32" rx="4" fill="#e3b341" />
-  <text x="583.6" y="67" font-size="12" font-weight="700" fill="#3fb950">67.4 s</text>
+  <rect x="186.0" y="47" width="1.5" height="32" rx="4" fill="#58a6ff" />
+  <rect x="189.0" y="47" width="340.2" height="32" rx="4" fill="#3fb950" />
+  <text x="359.8" y="67" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">33B Video Model · 59.3 s</text>
+  <rect x="530.7" y="47" width="40.0" height="32" rx="4" fill="#bc8cff" />
+  <text x="551.4" y="67" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">7.2 s</text>
+  <rect x="572.2" y="47" width="1.5" height="32" rx="4" fill="#e3b341" />
+  <text x="583.2" y="67" font-size="12" font-weight="700" fill="#3fb950">67.4 s</text>
   <text x="0" y="116" font-size="12.5" font-weight="700" fill="#e6edf3">B200 · vLLM-Omni</text>
-  <rect x="186.0" y="97" width="10.6" height="32" rx="4" fill="#58a6ff" />
-  <rect x="198.1" y="97" width="313.7" height="32" rx="4" fill="#58a6ff" />
-  <text x="355.7" y="117" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">33B Video Model · 54.7 s</text>
-  <rect x="513.3" y="97" width="60.7" height="32" rx="4" fill="#bc8cff" />
-  <text x="544.4" y="117" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">10.8 s</text>
-  <rect x="575.5" y="97" width="5.4" height="32" rx="4" fill="#e3b341" />
+  <rect x="186.0" y="97" width="394.9" height="32" rx="4" fill="#58a6ff" />
+  <text x="384.2" y="117" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">End-to-End Warm Render · 68.8 s</text>
   <text x="590.4" y="117" font-size="12" font-weight="700" fill="#e6edf3">68.8 s</text>
   <text x="0" y="166" font-size="12.5" font-weight="700" fill="#e6edf3">RTX PRO 6000 · tela</text>
-  <rect x="186.0" y="147" width="3.1" height="32" rx="4" fill="#58a6ff" />
-  <rect x="190.6" y="147" width="522.8" height="32" rx="4" fill="#f0883e" />
-  <text x="452.8" y="167" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">33B Video Model · 91.0 s</text>
-  <rect x="714.9" y="147" width="37.1" height="32" rx="4" fill="#bc8cff" />
-  <text x="734.2" y="167" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">6.7 s</text>
-  <rect x="753.5" y="147" width="1.5" height="32" rx="4" fill="#e3b341" />
+  <rect x="186.0" y="147" width="1.5" height="32" rx="4" fill="#58a6ff" />
+  <rect x="189.0" y="147" width="522.8" height="32" rx="4" fill="#f0883e" />
+  <text x="451.2" y="167" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">33B Video Model · 91.0 s</text>
+  <rect x="713.3" y="147" width="32.5" height="32" rx="4" fill="#bc8cff" />
+  <text x="730.3" y="167" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">5.9 s</text>
+  <rect x="747.3" y="147" width="7.7" height="32" rx="4" fill="#e3b341" />
   <text x="764.5" y="167" font-size="12" font-weight="700" fill="#e6edf3">98.9 s</text>
 </svg>

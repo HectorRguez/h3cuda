@@ -6,9 +6,9 @@ Serving MiniMax-H3 with the official `vLLM-Omni` stack requires an expensive B20
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=19" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=19" />
-    <img alt="10-second 768p MiniMax-H3 generation time comparing h3cuda on RTX PRO 6000 against B200 vLLM-Omni, RTX PRO 6000 tela, and L40S tela." src="assets/gpu-benchmarks-light.svg?v=19" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=20" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=20" />
+    <img alt="10-second 768p MiniMax-H3 generation time comparing h3cuda on RTX PRO 6000 against B200 vLLM-Omni, RTX PRO 6000 tela, and L40S tela." src="assets/gpu-benchmarks-light.svg?v=20" width="100%" />
   </picture>
 </p>
 
@@ -121,9 +121,9 @@ Want the uncached 8-of-8 pass instead? Pass `--step-skips 0 --attn-cache-skips 0
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/flamegraph-compare-dark.svg?v=15" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/flamegraph-compare-light.svg?v=15" />
-    <img alt="Stage-by-stage latency breakdown comparing h3cuda, B200 vLLM-Omni, and tela for a 10-second lip-sync clip." src="assets/flamegraph-compare-light.svg?v=15" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/flamegraph-compare-dark.svg?v=16" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/flamegraph-compare-light.svg?v=16" />
+    <img alt="Stage-by-stage latency breakdown comparing h3cuda, B200 vLLM-Omni, and tela for a 10-second lip-sync clip." src="assets/flamegraph-compare-light.svg?v=16" width="100%" />
   </picture>
 </p>
 
