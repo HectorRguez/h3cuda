@@ -1,85 +1,20 @@
 # h3cuda
 
-**The cheapest way to self-host 8-step MiniMax-H3: a standalone, pure-MIT, PyTorch-less C++20/CUDA inference engine built from the ground up for single-GPU NVIDIA RTX Blackwell (`sm_120a`).**
+**The cheapest way to self-host 8-step MiniMax-H3: a standalone, MIT-licensed C++/CUDA engine built for a single NVIDIA RTX PRO 6000 Blackwell GPU.**
 
-Serving MiniMax-H3 on `vLLM-Omni` requires an NVIDIA B200 (`150 GB` GPU memory, `20+ GB` PyTorch container) and takes **140 s** to cold-boot. Existing native C++ runtimes like `tela` remove PyTorch but rely custom repacked INT8 weights, and defaults tuned for smaller consumer cards that leave RTX PRO 6000 Blackwell hardware underutilized.
-
-`h3cuda` loads official HuggingFace `MiniMaxAI/MiniMax-H3` checkpoints directly in native Blackwell **FP8 (`E4M3`)** with one fast, high-fidelity schedule baked in out of the box:
-
-- The cheapest and fastest way to self-host 8-step MiniMax-H3 on a single RTX PRO 6000: **`67.4 s`** warm 10 s `Ref2VA` (`1.4 s` faster than B200's `68.8 s` and `31.5 s` faster than default `tela`'s `98.9 s`), **`64.3 s`** warm 10 s `T2V` (`24.1 s` faster than default `tela`'s `88.4 s`), **`~19 s`** cold boot on a `2 CPU / 4 GiB RAM` container (`> 7×` faster than B200), and **`$0.066` per 10 s clip** versus **`$0.160`** on B200 (`2.4×` cheaper).
-- **Single high-fidelity default baked in:** Combines 2 full-attention warmup steps, 20% Spark block-sparse attention with VRAM mask reuse, non-consecutive `6/8` Taylor step skipping, and a VRAM-backed FP8 interior-layer attention cache (`29.6–35.4 dB PSNR` / `0.902–0.987 SSIM` vs exact `8/8`, while keeping the full 36-layer Video VAE intact).
-- **Precomputed Exact AdaLN & `< 1 ms` model hot-swapping:** Precomputing the fixed timestep modulation projections shrinks each 33B DiT checkpoint from `34 GB` to **`21.2 GB`**, keeping both `FL2VA` and `Ref2VA` DiTs, Qwen3-VL 32B, the full 36-layer Video VAE, and the VRAM FP8 attention cache resident in `96 GB` simultaneously for **`< 1 ms`** switching with `9.6 GiB` VRAM still free.
-- **Pure MIT license, official weights, and ComfyUI support:** Compiles in `~12 s` into a `~8 MB` native Blackwell binary (`h3cuda`), ships a lean `~1.1 GB` GHCR image, and drops straight into `ComfyUI/custom_nodes/`.
+Serving MiniMax-H3 with the official `vLLM-Omni` stack requires an expensive B200 GPU and over two minutes just to boot. `h3cuda` removes PyTorch completely, loads the official HuggingFace weights directly in Blackwell FP8, and generates a 10-second `768p` audio-video clip slightly faster than a B200 at less than half the cost on a single RTX PRO 6000.
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=18" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=18" />
-    <img alt="Figure 1: 10s 1344x768 MiniMax-H3 Ref2VA warm and cold time-to-clip comparing default B200 vLLM-Omni, L40S tela, RTX PRO 6000 tela, and standalone RTX PRO 6000 h3cuda." src="assets/gpu-benchmarks-light.svg?v=18" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=19" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=19" />
+    <img alt="10-second 768p MiniMax-H3 generation time comparing h3cuda on RTX PRO 6000 against B200 vLLM-Omni, RTX PRO 6000 tela, and L40S tela." src="assets/gpu-benchmarks-light.svg?v=19" width="100%" />
   </picture>
 </p>
 
-<sub>Figure 1: Warm steady-state and cold-start wall time for a 10 s `1344×768` 24 fps `Ref2VA` clip on the full 36-layer Video VAE (default out-of-the-box setup for each engine). `h3cuda` finishes warm `Ref2VA` in `67.4 s` (`1.4 s` faster than B200 `vLLM-Omni`, `31.5 s` faster than default `tela`) and cold start-to-clip in `98.0 s` (`> 2×` faster than B200's `209.0 s`).</sub>
+## Cost Comparison
 
-## Contents
-
-- [1. Architecture](#1-architecture)
-- [2. Built for Single-GPU Blackwell](#2-built-for-single-gpu-blackwell)
-- [3. Default Schedule and Attention](#3-default-schedule-and-attention)
-- [4. Performance Breakdown](#4-performance-breakdown)
-- [5. Cost Comparison](#5-cost-comparison)
-- [Quickstart](#quickstart) · [ComfyUI Nodes](#comfyui-nodes) · [Samples](#samples)
-
-## 1. Architecture
-
-MiniMax-H3 generates joint video and audio in one unified pipeline across Text-to-Video (`T2V`), First-Frame-to-Video (`I2V`/`FL2VA`), and Reference-to-Video lip-sync (`Ref2VA`). As shown in Figure 2, prompts are encoded once by Qwen3-VL 32B (native FP8, first 50 layers) while reference images and 32 kHz audio guides pass through the 3D CNN video encoder and FP32 DAC audio encoder. The 33B joint DiT then runs the baked-in Blackwell FP8 LightX2V v1.1 schedule before the full 36-layer ViT3D video decoder and FP32 BigVGAN audio decoder stream frames directly into FFmpeg.
-
-<p>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.svg?v=12" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/architecture-light.svg?v=12" />
-    <img alt="Figure 2: Standalone h3cuda MiniMax-H3 Blackwell FP8 pipeline mapped onto CPU and RTX PRO 6000 GPU." src="assets/architecture-light.svg?v=12" width="100%" />
-  </picture>
-</p>
-
-<sub>Figure 2: End-to-end execution of the standalone `h3cuda` engine on a single RTX PRO 6000 Blackwell GPU (`2 CPU / 4 GiB RAM` host).</sub>
-
-## 2. Built for Single-GPU Blackwell
-
-Rather than patching a consumer-GPU runtime or requiring a multi-GPU cluster, `h3cuda` (`csrc/`) is engineered around the exact memory and compute profile of a single `96 GB` RTX PRO 6000 Blackwell card:
-
-- **Direct HuggingFace FP8 baking (`h3cuda bake`):** Reads official `MiniMaxAI/MiniMax-H3` checkpoints and `lightx2v/Minimax-h3-Turbo` v1.1 LoRAs directly, merges all 312 LoRA adapters in FP32 on the GPU, and exports native Blackwell `E4M3` FP8 weights — no third-party repacked checkpoints needed.
-- **Exact precomputed AdaLN (`−12.8 GB` per DiT):** MiniMax-H3's per-block timestep modulation layers account for `13B` parameters (`12.2 GiB`) per DiT checkpoint, even though they depend only on the fixed 8-step schedule. Precomputing those modulation rows in FP32 during `h3cuda bake` shrinks each DiT from `34.0 GB` to **`21.2 GB`** with zero quality loss, boots in `~19 s` on `2 CPU / 4 GiB RAM`, and lets both `FL2VA` and `Ref2VA` stay resident in `96 GB` VRAM simultaneously (**`< 1 ms`** hot-swap, `9.6 GiB` VRAM headroom to spare even with the FP8 attention cache active).
-- **Zero-PyTorch native kernels:** Hardware 2D TMA (`CUtensorMap` + `mbarrier`) Blackwell `mma.m16n8k32` FP8 FlashAttention with zero-shuffle `P@V` and 0 register spills across all kernels (3 CTAs/SM for both dense and 20% Spark block-sparse), fused QKV-split/QK-Norm/3D-RoPE-to-FP8 kernels for both DiT (`D=128`) and Video VAE (`D=64`), pre-graph autotuned `cuBLASLt` FP8 GEMMs (`~900 TFLOPS` peak), fused 1-pass residual-add + RMSNorm + AdaLN-to-FP8 kernels, full CUDA Graph replay across every evaluated step, and a BF16-residual batched (`B=14`) CUDA-Graph 36-layer Video VAE decoder with async pinned-memory FFmpeg streaming.
-
-## 3. Default Schedule and Attention
-
-Out of the box — with zero flags — `h3cuda` runs a single tuned setup designed to maximize visual fidelity while beating B200 wall time on a single RTX PRO 6000:
-
-- **2 full-attention warmup steps (Steps 0–1):** Keeps global composition, typography, and motion trajectories exact before any sparsity or caching activates.
-- **20% Spark block-sparse attention with VRAM mask reuse:** Computes the top-20% block routing mask once on Step 2 and reuses it from `334 MB` VRAM across subsequent sparse steps (`--spark-topk 0.20`).
-- **Non-consecutive `6/8` Taylor step skipping (`--step-skips 2`):** Evaluates Steps `0, 1, 2, 4, 6, 7` and extrapolates Steps `3` and `5` from cached DiT velocity states.
-- **VRAM FP8 interior-layer attention cache (`--attn-cache-skips 1`):** Caches interior DiT layers (`10..44`) from Step `4` into spare VRAM in `E4M3` FP8 and reuses them on Step `6` while keeping all 54 MLPs, AdaLN, outer layers (`0..9`, `45..53`), and final Step `7` completely live.
-
-Across our validation suite (`1344×768`, 24 fps, full 36-layer Video VAE), this default achieves **`29.6–35.4 dB PSNR` / `0.902–0.987 SSIM`** relative to exact zero-skip `8/8`. If you ever want the uncached `8/8` reference pass (`81.2 s` T2V / `85.1 s` Ref2VA — still `13.8 s` faster than default `tela`), pass `--step-skips 0 --attn-cache-skips 0`.
-
-## 4. Performance Breakdown
-
-Figure 3 compares measured end-to-end stage latency for a 10 s `1344×768` `Ref2VA` clip on RTX PRO 6000 (full 36-layer Video VAE) between default `tela`, standalone `h3cuda`, and B200 `vLLM-Omni`.
-
-<p>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/flamegraph-compare-dark.svg?v=14" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/flamegraph-compare-light.svg?v=14" />
-    <img alt="Figure 3: Measured 10s Ref2VA stage breakdown on RTX PRO 6000 comparing default tela against standalone h3cuda and B200 vLLM-Omni." src="assets/flamegraph-compare-light.svg?v=14" width="100%" />
-  </picture>
-</p>
-
-<sub>Figure 3: Measured wall-time breakdown on RTX PRO 6000 for a 10 s `1344×768` `Ref2VA` clip (default setup, full 36-layer Video VAE). `h3cuda` finishes the 33B DiT in `59.3 s` (`−31.7 s` vs default `tela`'s `91.0 s`), decodes the 36-layer Video VAE in `7.2 s`, hits `67.4 s` total (`1.4 s` faster than B200 `vLLM-Omni`), and switches `FL2VA ↔ Ref2VA` in `< 1 ms`.</sub>
-
-## 5. Cost Comparison
-
-| Setup (`1344×768`, 10 s `Ref2VA` clip, default) | 10 s Time | $/sec of video | $/10 s clip |
+| Setup (`1344×768`, 10 s lip-sync clip, default) | 10 s Time | $/sec of video | $/10 s clip |
 |---|---:|---:|---:|
 | **RTX PRO 6000 · `h3cuda`** | 67.4 s | **$0.0066** | **$0.066** |
 | RTX PRO 6000 · `tela` | 98.9 s | $0.0100 | $0.100 |
@@ -89,19 +24,129 @@ Figure 3 compares measured end-to-end stage latency for a 10 s `1344×768` `Ref2
 | Hosted MiniMax H3 (`fal.ai`) | — | $0.0600 | $0.600 |
 | Hosted MiniMax H3 (`OpenRouter` / MiniMax API) | — | $0.0800 | $0.800 |
 
-<sub>Table 1: Worst-case (`Ref2VA`, 10 s `1344×768`, default out-of-the-box setup, full 36-layer Video VAE) self-hosted cost using on-demand Modal all-in hourly rates (`$3.52/hr` RTX PRO 6000 `2c/4G` for `h3cuda`, `$3.64/hr` RTX PRO 6000 `4c/8G` for `tela`, `$2.23/hr` L40S `4c/8G`, `$8.38/hr` B200 `8c/64G`) versus published pay-as-you-go `768p` hosted API output rates. Passing `--step-skips 0 --attn-cache-skips 0` runs exact `8/8` on `h3cuda` (`85.1 s`, `$0.083/clip`).</sub>
+<sub>Measured out of the box with default settings and the full 36-layer Video VAE, priced at on-demand Modal rates ($3.52/hr RTX PRO 6000 for <code>h3cuda</code>, $3.64/hr RTX PRO 6000 for <code>tela</code>, $2.23/hr L40S, $8.38/hr B200) vs published 768p hosted API pricing.</sub>
+
+## Samples
+
+Every comparison below runs the **default out-of-the-box setup** for each engine on identical prompts, seed `42`, and input references: **B200 `vLLM-Omni`** (left), **RTX PRO 6000 `tela`** (center), and **RTX PRO 6000 `h3cuda`** (right).
+
+### Text-to-Video: Vintage U47 Studio Microphone
+
+> *"Symmetrical close-up centered on a silver U47 studio condenser microphone against dark charcoal. Warm key light sweeps slowly across the fine woven steel wire mesh and brushed 'U47' badge."*
+
+![3-way comparison of U47 studio microphone wire mesh across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/mic_10s_3way_preview.webp?v=1)
+
+- **1080p Comparison Video:** [mic_10s_3way_compare.mp4](assets/samples/mic_10s_3way_compare.mp4)
+- **Raw Clips:** [B200 `vLLM-Omni`](assets/samples/mic_10s_b200_vllm_omni.mp4) · [RTX 6000 `tela`](assets/samples/mic_10s_tela_default.mp4) · [RTX 6000 `h3cuda`](assets/samples/mic_10s_rtx6000_fp8.mp4)
+
+### Image-to-Video: Hohmann Orbital Transfer
+
+> *"Static technical animation of the Hohmann orbital transfer schematic. The white spacecraft glides smoothly along the cyan arc toward the Moon while every gridline and label stays razor-sharp."*
+
+![3-way comparison of Hohmann orbital transfer fine text and motion across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/orbital_5s_3way_preview.webp?v=4)
+
+- **1080p Comparison Video:** [orbital_5s_3way_compare.mp4](assets/samples/orbital_5s_3way_compare.mp4)
+- **Raw Clips:** [B200 `vLLM-Omni`](assets/samples/orbital_5s_b200_vllm_omni.mp4) · [RTX 6000 `tela`](assets/samples/orbital_5s_tela_default.mp4) · [RTX 6000 `h3cuda`](assets/samples/orbital_5s_rtx6000_fp8.mp4)
+
+### Reference Lip-Sync: Studio Portrait
+
+> *"Static documentary medium close-up of the woman speaking calmly to camera in her sunlit studio. Preserve natural skin micro-pores, faint freckles, crisp eyelashes, and backlit hair wisps."*
+
+![3-way comparison of studio portrait lip-sync skin texture across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/portrait_10s_3way_preview.webp?v=1)
+
+- **1080p Comparison Video (with Audio):** [portrait_10s_3way_compare.mp4](assets/samples/portrait_10s_3way_compare.mp4)
+- **Raw Clips:** [B200 `vLLM-Omni`](assets/samples/portrait_10s_b200_vllm_omni.mp4) · [RTX 6000 `tela`](assets/samples/portrait_10s_tela_default.mp4) · [RTX 6000 `h3cuda`](assets/samples/portrait_10s_rtx6000_fp8.mp4)
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/visual-parity-dark.svg?v=13" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/visual-parity-light.svg?v=13" />
+    <img alt="Matched detail crops comparing B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda across woven microphone mesh, orbital telemetry typography, and portrait skin texture." src="assets/visual-parity-light.svg?v=13" width="100%" />
+  </picture>
+</p>
+
+## How It Works
+
+MiniMax-H3 is a large joint video-and-audio model: it pairs a 32B text/vision encoder (`Qwen3-VL`) with two separate 33B video diffusion models (one for Text/Image-to-Video and one for Reference Lip-Sync) plus a 36-layer video decoder and an audio decoder.
+
+`h3cuda` makes this entire system fast and affordable on a single 96 GB GPU through three straightforward ideas.
+
+### 1. Fit Both 33B Video Models Inside 96 GB
+
+Normally, holding the text encoder and both 33B video models in GPU memory at once takes over 100 GB, forcing you to either rent a B200 or repeatedly unload and reload models from disk whenever you switch between text-to-video and lip-sync.
+
+Inside MiniMax-H3, however, **13B of each 33B model's parameters (`12.8 GB`) exist solely to turn the current step number into per-layer scale and shift vectors (AdaLN).** Because an 8-step turbo model always runs the exact same 8 step numbers on every clip, those layers always output the exact same numbers.
+
+During one-time weight setup (`h3cuda prepare-weights`), `h3cuda` evaluates those layers once in full precision and saves the tiny lookup table instead. That shrinks each 33B model from `34 GB` to `21.2 GB` with **zero mathematical approximation**, keeping both models resident in 96 GB VRAM simultaneously for instant (`< 1 ms`) task switching and `~19 s` cold boot.
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/memory-layout-dark.svg?v=1" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/memory-layout-light.svg?v=1" />
+    <img alt="GPU memory layout showing how precomputing fixed timestep tables shrinks each 33B model from 34 GB to 21.2 GB so both models fit inside 96 GB VRAM with 9.6 GB free." src="assets/memory-layout-light.svg?v=1" width="100%" />
+  </picture>
+</p>
+
+### 2. Cut Denoising Time Without Blurring Fine Detail
+
+In an 8-step diffusion model, not every step needs the same amount of work:
+
+- **Steps 0 and 1 stay 100% dense:** Full attention across every token locks down global composition, small text, and motion paths before any shortcut turns on.
+- **Step 2 builds one sparse routing map:** From Step 2 onward, only the top 20% most relevant token blocks attend to each other. That block map is computed once and reused from GPU memory (`334 MB`).
+- **Steps 3 and 5 are skipped (never two in a row):** Instead of running the 33B model again, `h3cuda` extrapolates the next velocity state directly from previous steps.
+- **Step 6 reuses middle-layer attention from Step 4:** The deep middle layers (`10–44`) change slowly late in denoising, so Step 4 saves their attention outputs in spare VRAM (FP8) and Step 6 reuses them while keeping outer layers, MLPs, and the final Step 7 polish completely live.
+- **The 36-layer Video VAE stays intact:** We never prune or aggressively quantize the video decoder, which keeps subtle skin pores, eyelashes, and thin typography crisp instead of waxy.
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/schedule-timeline-dark.svg?v=1" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/schedule-timeline-light.svg?v=1" />
+    <img alt="8-step denoising timeline showing dense warmup on steps 0-1, reusable 20% sparse map from step 2, skipped steps 3 and 5, middle-layer attention reuse from step 4 to step 6, and final live polish on step 7." src="assets/schedule-timeline-light.svg?v=1" width="100%" />
+  </picture>
+</p>
+
+Want the uncached 8-of-8 pass instead? Pass `--step-skips 0 --attn-cache-skips 0`.
+
+### 3. Drop PyTorch and Drive Blackwell Directly
+
+`h3cuda` is a clean-room, MIT-licensed C++/CUDA engine with zero Python or PyTorch in the inference loop. It compiles into a single `~8 MB` binary, runs comfortably on a minimal `2 CPU / 4 GB RAM` container, merges official HuggingFace weights and Turbo LoRAs directly into native Blackwell FP8, and streams finished frames straight into FFmpeg.
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.svg?v=13" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/architecture-light.svg?v=13" />
+    <img alt="Five-stage pipeline diagram showing inputs, Qwen3-VL text encoding, 33B FP8 video-audio generation, 36-layer video VAE and 32 kHz audio decoding, and streaming MP4 output on a single RTX PRO 6000." src="assets/architecture-light.svg?v=13" width="100%" />
+  </picture>
+</p>
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/flamegraph-compare-dark.svg?v=15" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/flamegraph-compare-light.svg?v=15" />
+    <img alt="Stage-by-stage latency breakdown comparing h3cuda, B200 vLLM-Omni, and tela for a 10-second lip-sync clip." src="assets/flamegraph-compare-light.svg?v=15" width="100%" />
+  </picture>
+</p>
+
+<details>
+<summary>Under the hood: Blackwell kernels &amp; validation numbers</summary>
+
+- **Native Blackwell FP8 (`sm_120a`) attention:** Custom 2D TMA (`CUtensorMap` + `mbarrier`) FP8 FlashAttention kernels with zero register spills for both dense and 20% Spark block-sparse passes.
+- **Fused DiT &amp; VAE ops:** Fused QKV-split/QK-Norm/3D-RoPE-to-FP8, single-pass residual-add + RMSNorm + AdaLN-to-FP8, pre-graph autotuned `cuBLASLt` FP8 GEMMs, full CUDA Graph replay across every evaluated step, and a batched (`B=14`) BF16-residual Video VAE decoder with async pinned-memory FFmpeg output.
+- **Validation fidelity:** Across our `1344×768` 24 fps validation suite, the default schedule measures `29.6–35.4 dB PSNR` / `0.902–0.987 SSIM` against the uncached `8/8` pass (`81.2 s` T2V / `85.1 s` lip-sync).
+
+</details>
 
 ## Quickstart
 
-Pull the prebuilt standalone Blackwell image from GHCR and mount a persistent `/models` volume:
+Pull the prebuilt Blackwell Docker image from GHCR and mount a persistent `/models` volume:
 
 ```bash
-# 1. Download official MiniMaxAI/MiniMax-H3 + LightX2V v1.1 LoRAs and bake native FP8 weights onto /models
+# 1. Download official MiniMax-H3 + Turbo LoRA weights and prepare native FP8 checkpoints (one-time)
 docker run --rm --gpus all -v "$(pwd)/models:/models" -v "$(pwd)/cache:/cache" \
   ghcr.io/hectorrguez/h3cuda:sm120 \
   prepare-weights --models-dir /models
 
-# 2. Launch the h3cuda HTTP server (single high-fidelity fast default, <1 ms fl2va <-> ref2va hot-swap)
+# 2. Start the HTTP server (supports instant <1 ms switching between T2V/I2V and Lip-Sync)
 docker run --rm --gpus all -p 8765:8765 \
   -v "$(pwd)/models:/models" -v "$(pwd)/cache:/cache" -v "$(pwd)/outputs:/outputs" \
   ghcr.io/hectorrguez/h3cuda:sm120 \
@@ -109,8 +154,6 @@ docker run --rm --gpus all -p 8765:8765 \
 ```
 
 ### Python API
-
-Embed `H3Server` in any `2 CPU / 4 GiB RAM` GPU worker:
 
 ```python
 from pathlib import Path
@@ -122,7 +165,7 @@ with H3Server(ServerConfig(
     partition="fl2va",
 )) as server:
     result = server.render(
-        prompt="Slow cinematic push-in across a sunlit brass watchmaker workbench",
+        prompt="Symmetrical close-up of a silver studio microphone with warm key light sweeping across the wire mesh",
         out=Path("/outputs/clip.mp4"),
         seconds=10.0,
         seed=42,
@@ -131,51 +174,11 @@ with H3Server(ServerConfig(
 
 ### ComfyUI Nodes
 
-Clone this repository directly into your ComfyUI `custom_nodes` directory:
+Clone directly into your ComfyUI `custom_nodes` directory and restart ComfyUI:
 
 ```bash
 cd ComfyUI/custom_nodes
 git clone https://github.com/HectorRguez/h3cuda.git
 ```
 
-Restart ComfyUI to register three native nodes under **MiniMax-H3 Blackwell**:
-- **MiniMax-H3 Blackwell (T2V)** — Text-to-Video (`IMAGE` frames + `video_path`)
-- **MiniMax-H3 Blackwell (I2V / FL2VA)** — First-frame Image-to-Video
-- **MiniMax-H3 Blackwell (Ref2VA Lip-Sync)** — Reference image + audio lip-sync (`IMAGE` + `AUDIO` + `video_path`)
-
-Point each node's `server_url` (default `http://127.0.0.1:8765`) at a running `h3cuda` server instance or Docker container.
-
-## Samples
-
-Standard **16:9 (`1920×1080`, 24 fps)** 3-way side-by-side comparisons with live synchronized detail zooms across three high-detail stress tests (identical prompts, seed `42`, reference inputs, **default out-of-the-box setup** for every engine, and full 36-layer Video VAE) comparing **B200 `vLLM-Omni`**, **RTX PRO 6000 `tela`**, and standalone **RTX PRO 6000 `h3cuda`**:
-
-### 10 s Text-to-Video (Wire-Mesh Screen over Swiss Tourbillon Watch · Live 2× Zoom)
-
-![3-way 10s wire-mesh Swiss tourbillon watch comparison with live 2x zoom](assets/samples/wiremesh_10s_3way_preview.webp?v=3)
-
-- **1080p 3-Way Comparison Video:** [wiremesh_10s_3way_compare.mp4](assets/samples/wiremesh_10s_3way_compare.mp4)
-- **Full `1344×768` Raw Clips:** [B200 `vLLM-Omni` (`68.0 s`)](assets/samples/wiremesh_10s_b200_vllm_omni.mp4) · [RTX PRO 6000 `tela` (`88.4 s`)](assets/samples/wiremesh_10s_tela_default.mp4) · [RTX PRO 6000 `h3cuda` (`64.3 s`)](assets/samples/wiremesh_10s_rtx6000_fp8.mp4)
-
-### 5 s Image-to-Video (Hohmann Orbital Transfer · Live 2× Typography & Motion Zoom)
-
-![3-way 5s Hohmann orbital transfer comparison with live 2x zoom](assets/samples/orbital_5s_3way_preview.webp?v=3)
-
-- **1080p 3-Way Comparison Video:** [orbital_5s_3way_compare.mp4](assets/samples/orbital_5s_3way_compare.mp4)
-- **Full `1344×768` Raw Clips:** [B200 `vLLM-Omni` (`26.6 s`)](assets/samples/orbital_5s_b200_vllm_omni.mp4) · [RTX PRO 6000 `tela` (`39.0 s`)](assets/samples/orbital_5s_tela_default.mp4) · [RTX PRO 6000 `h3cuda` (`27.7 s`)](assets/samples/orbital_5s_rtx6000_fp8.mp4)
-
-### 10 s Reference-to-Video (Master Horologist Lip-Sync · Matched Face-Scale Skin Texture & Lip-Sync Zoom)
-
-![3-way 10s master horologist lip-sync comparison with matched face-scale zoom](assets/samples/craftsman_10s_3way_preview.webp?v=3)
-
-- **1080p 3-Way Comparison Video (with 32 kHz English Audio):** [craftsman_10s_3way_compare.mp4](assets/samples/craftsman_10s_3way_compare.mp4)
-- **Full `1344×768` Raw Clips:** [B200 `vLLM-Omni` (`66.4 s`)](assets/samples/craftsman_10s_b200_vllm_omni.mp4) · [RTX PRO 6000 `tela` (`99.5 s`)](assets/samples/craftsman_10s_tela_default.mp4) · [RTX PRO 6000 `h3cuda` (`67.8 s`)](assets/samples/craftsman_10s_rtx6000_fp8.mp4)
-
-Figure 4 shows static 3-way detail crops taken directly from the three comparisons above on the full 36-layer Video VAE.
-
-<p>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/visual-parity-dark.svg?v=12" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/visual-parity-light.svg?v=12" />
-    <img alt="Figure 4: 3-way detail crops comparing default B200 vLLM-Omni, RTX PRO 6000 tela, and standalone RTX PRO 6000 h3cuda across wire-mesh tourbillon watch T2V, orbital telemetry I2V, and weathered horologist Ref2VA lip-sync." src="assets/visual-parity-light.svg?v=12" width="100%" />
-  </picture>
-</p>
+This adds three nodes under **MiniMax-H3 Blackwell** (**T2V**, **I2V / FL2VA**, and **Ref2VA Lip-Sync**). Point each node's `server_url` (default `http://127.0.0.1:8765`) at your running `h3cuda` server.

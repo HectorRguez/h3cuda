@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 336" width="896" height="336" role="img" aria-label="Comparison of GPU memory footprint between official vLLM-Omni on B200, standard FP8, and h3cuda with precomputed AdaLN fitting both models inside 96 GB VRAM with 9.6 GB free.">
+  <title>Memory layout: how h3cuda fits both 33B MiniMax-H3 models inside 96 GB VRAM</title>
+  <style>text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; }</style>
+  <text x="0" y="18" font-size="14" font-weight="700" fill="#1f2328">How Both 33B Video Models Fit Inside a Single 96 GB GPU</text>
+  <text x="0" y="36" font-size="11.5" fill="#57606a">Precomputing fixed timestep tables shrinks each model by 12.8 GB with zero quality loss, enabling instant (&lt; 1 ms) task switching.</text>
+  <line x1="706.0" y1="54" x2="706.0" y2="278" stroke="#cf222e" stroke-width="1.5" stroke-dasharray="5,4" />
+  <rect x="644.0" y="46" width="124" height="20" rx="4" fill="#ffebe9" stroke="#cf222e" stroke-width="1" />
+  <text x="706.0" y="60" font-size="10.5" font-weight="700" fill="#cf222e" text-anchor="middle">96 GB RTX PRO 6000</text>
+  <text x="0" y="98" font-size="12.5" font-weight="700" fill="#1f2328">Official vLLM-Omni</text>
+  <text x="0" y="114" font-size="10.5" fill="#57606a">PyTorch · Needs B200</text>
+  <rect x="186.0" y="82" width="658.8" height="38" rx="5" fill="#eef1f4" stroke="#6e7781" stroke-width="1.3" />
+  <text x="515.4" y="105" font-size="10.5" font-weight="700" fill="#6e7781" text-anchor="middle">PyTorch + BF16/FP8 Model + Buffers (~150 GB)</text>
+  <text x="0" y="168" font-size="12.5" font-weight="700" fill="#1f2328">Standard FP8</text>
+  <text x="0" y="184" font-size="10.5" fill="#57606a">Without AdaLN precompute</text>
+  <rect x="186.0" y="152" width="171.3" height="38" rx="5" fill="#ddf4ff" stroke="#0969da" stroke-width="1.3" />
+  <text x="271.7" y="175" font-size="10.5" font-weight="700" fill="#0969da" text-anchor="middle">Text 32 GB</text>
+  <rect x="359.3" y="152" width="182.2" height="38" rx="5" fill="#fff1e5" stroke="#bc4c00" stroke-width="1.3" />
+  <text x="450.4" y="175" font-size="10.5" font-weight="700" fill="#bc4c00" text-anchor="middle">T2V/I2V 34 GB</text>
+  <rect x="543.5" y="152" width="182.2" height="38" rx="5" fill="#fbefff" stroke="#8250df" stroke-width="1.3" />
+  <text x="634.6" y="175" font-size="10.5" font-weight="700" fill="#8250df" text-anchor="middle">Lip-Sync 34 GB</text>
+  <rect x="727.7" y="152" width="46.8" height="38" rx="5" fill="#dff7f4" stroke="#0d7d74" stroke-width="1.3" />
+  <text x="751.0" y="175" font-size="10.5" font-weight="700" fill="#0d7d74" text-anchor="middle">VAE</text>
+  <text x="784.4" y="168" font-size="11" font-weight="700" fill="#cf222e">109 GB</text>
+  <text x="784.4" y="183" font-size="10" fill="#cf222e">Doesn't fit both</text>
+  <text x="0" y="238" font-size="12.5" font-weight="700" fill="#1a7f37">h3cuda (Ours)</text>
+  <text x="0" y="254" font-size="10.5" fill="#57606a">Precomputed AdaLN</text>
+  <rect x="186.0" y="222" width="171.3" height="38" rx="5" fill="#ddf4ff" stroke="#0969da" stroke-width="1.3" />
+  <text x="271.7" y="245" font-size="10.5" font-weight="700" fill="#0969da" text-anchor="middle">Text 32 GB</text>
+  <rect x="359.3" y="222" width="112.8" height="38" rx="5" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.3" />
+  <text x="415.8" y="245" font-size="10.5" font-weight="700" fill="#1a7f37" text-anchor="middle">T2V/I2V 21.2</text>
+  <rect x="474.2" y="222" width="112.8" height="38" rx="5" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.3" />
+  <text x="530.6" y="245" font-size="10.5" font-weight="700" fill="#1a7f37" text-anchor="middle">Lip-Sync 21.2</text>
+  <rect x="589.0" y="222" width="63.0" height="38" rx="5" fill="#dff7f4" stroke="#0d7d74" stroke-width="1.3" />
+  <text x="620.5" y="245" font-size="10.5" font-weight="700" fill="#0d7d74" text-anchor="middle">VAE 12</text>
+  <rect x="655.0" y="222" width="50.0" height="38" rx="5" fill="none" stroke="#1a7f37" stroke-width="1.2" stroke-dasharray="4,3" />
+  <text x="716.0" y="238" font-size="11.5" font-weight="700" fill="#1a7f37">86.4 GB used</text>
+  <text x="716.0" y="253" font-size="10.5" fill="#57606a">9.6 GB free · &lt;1 ms swap</text>
+  <rect x="0" y="286" width="896" height="44" rx="7" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1" />
+  <text x="14" y="305" font-size="11.5" font-weight="700" fill="#1f2328">Why this works:</text>
+  <text x="114" y="305" font-size="11.5" fill="#57606a">In an 8-step turbo model, the 13B timestep-modulation weights always receive the exact same 8 step numbers.</text>
+  <text x="14" y="322" font-size="11.5" fill="#57606a">Precomputing their outputs once during setup removes 12.8 GB per model with zero approximation — keeping both models resident in VRAM.</text>
+</svg>

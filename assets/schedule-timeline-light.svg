@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 268" width="896" height="268" role="img" aria-label="8-step timeline showing dense warmup on steps 0-1, 20% sparse block map computed once on step 2 and reused, Taylor extrapolation skips on steps 3 and 5, middle-layer attention reuse from step 4 to step 6, and full final polish on step 7.">
+  <title>h3cuda 8-step denoising schedule diagram</title>
+  <style>text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; }</style>
+  <text x="0" y="18" font-size="14" font-weight="700" fill="#1f2328">How the 8-Step Schedule Cuts Denoising Time Without Losing Sharpness</text>
+  <text x="0" y="36" font-size="11.5" fill="#57606a">Only 6 steps run the 33B model (never two skips in a row), early layout stays 100% dense, and the full 36-layer Video VAE stays untouched.</text>
+  <rect x="0.0" y="60" width="105.0" height="112" rx="8" fill="#ddf4ff" stroke="#0969da" stroke-width="1.5" />
+  <text x="52.5" y="80" font-size="10.5" font-weight="700" fill="#0969da" text-anchor="middle">STEP 0</text>
+  <line x1="10.0" y1="88" x2="95.0" y2="88" stroke="#0969da" stroke-opacity="0.3" stroke-width="1" />
+  <text x="52.5" y="108" font-size="12" font-weight="700" fill="#1f2328" text-anchor="middle">Full Attn</text>
+  <text x="52.5" y="125" font-size="10.5" font-weight="600" fill="#0969da" text-anchor="middle">100% dense</text>
+  <text x="52.5" y="147" font-size="10" fill="#57606a" text-anchor="middle">Locks layout</text>
+  <text x="52.5" y="161" font-size="10" fill="#57606a" text-anchor="middle">&amp; text</text>
+  <rect x="113.0" y="60" width="105.0" height="112" rx="8" fill="#ddf4ff" stroke="#0969da" stroke-width="1.5" />
+  <text x="165.5" y="80" font-size="10.5" font-weight="700" fill="#0969da" text-anchor="middle">STEP 1</text>
+  <line x1="123.0" y1="88" x2="208.0" y2="88" stroke="#0969da" stroke-opacity="0.3" stroke-width="1" />
+  <text x="165.5" y="108" font-size="12" font-weight="700" fill="#1f2328" text-anchor="middle">Full Attn</text>
+  <text x="165.5" y="125" font-size="10.5" font-weight="600" fill="#0969da" text-anchor="middle">100% dense</text>
+  <text x="165.5" y="147" font-size="10" fill="#57606a" text-anchor="middle">Locks motion</text>
+  <text x="165.5" y="161" font-size="10" fill="#57606a" text-anchor="middle">&amp; edges</text>
+  <rect x="226.0" y="60" width="105.0" height="112" rx="8" fill="#dff7f4" stroke="#0d7d74" stroke-width="1.5" />
+  <text x="278.5" y="80" font-size="10.5" font-weight="700" fill="#0d7d74" text-anchor="middle">STEP 2</text>
+  <line x1="236.0" y1="88" x2="321.0" y2="88" stroke="#0d7d74" stroke-opacity="0.3" stroke-width="1" />
+  <text x="278.5" y="108" font-size="12" font-weight="700" fill="#1f2328" text-anchor="middle">Sparse 20%</text>
+  <text x="278.5" y="125" font-size="10.5" font-weight="600" fill="#0d7d74" text-anchor="middle">Saves map</text>
+  <text x="278.5" y="147" font-size="10" fill="#57606a" text-anchor="middle">Computes top-20%</text>
+  <text x="278.5" y="161" font-size="10" fill="#57606a" text-anchor="middle">block map once</text>
+  <rect x="339.0" y="60" width="105.0" height="112" rx="8" fill="#eef1f4" stroke="#6e7781" stroke-width="1.5" stroke-dasharray="5,3" />
+  <text x="391.5" y="80" font-size="10.5" font-weight="700" fill="#6e7781" text-anchor="middle">STEP 3</text>
+  <line x1="349.0" y1="88" x2="434.0" y2="88" stroke="#6e7781" stroke-opacity="0.3" stroke-width="1" />
+  <text x="391.5" y="108" font-size="12" font-weight="700" fill="#1f2328" text-anchor="middle">Skipped</text>
+  <text x="391.5" y="125" font-size="10.5" font-weight="600" fill="#6e7781" text-anchor="middle">0 ms DiT</text>
+  <text x="391.5" y="147" font-size="10" fill="#57606a" text-anchor="middle">Taylor extrap.</text>
+  <text x="391.5" y="161" font-size="10" fill="#57606a" text-anchor="middle">from Steps 1–2</text>
+  <rect x="452.0" y="60" width="105.0" height="112" rx="8" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.5" />
+  <text x="504.5" y="80" font-size="10.5" font-weight="700" fill="#1a7f37" text-anchor="middle">STEP 4</text>
+  <line x1="462.0" y1="88" x2="547.0" y2="88" stroke="#1a7f37" stroke-opacity="0.3" stroke-width="1" />
+  <text x="504.5" y="108" font-size="12" font-weight="700" fill="#1f2328" text-anchor="middle">Sparse 20%</text>
+  <text x="504.5" y="125" font-size="10.5" font-weight="600" fill="#1a7f37" text-anchor="middle">Saves L10–44</text>
+  <text x="504.5" y="147" font-size="10" fill="#57606a" text-anchor="middle">Caches middle</text>
+  <text x="504.5" y="161" font-size="10" fill="#57606a" text-anchor="middle">layers in VRAM</text>
+  <rect x="565.0" y="60" width="105.0" height="112" rx="8" fill="#eef1f4" stroke="#6e7781" stroke-width="1.5" stroke-dasharray="5,3" />
+  <text x="617.5" y="80" font-size="10.5" font-weight="700" fill="#6e7781" text-anchor="middle">STEP 5</text>
+  <line x1="575.0" y1="88" x2="660.0" y2="88" stroke="#6e7781" stroke-opacity="0.3" stroke-width="1" />
+  <text x="617.5" y="108" font-size="12" font-weight="700" fill="#1f2328" text-anchor="middle">Skipped</text>
+  <text x="617.5" y="125" font-size="10.5" font-weight="600" fill="#6e7781" text-anchor="middle">0 ms DiT</text>
+  <text x="617.5" y="147" font-size="10" fill="#57606a" text-anchor="middle">Taylor extrap.</text>
+  <text x="617.5" y="161" font-size="10" fill="#57606a" text-anchor="middle">from Steps 2 &amp; 4</text>
+  <rect x="678.0" y="60" width="105.0" height="112" rx="8" fill="#fff8c5" stroke="#9a6700" stroke-width="1.5" />
+  <text x="730.5" y="80" font-size="10.5" font-weight="700" fill="#9a6700" text-anchor="middle">STEP 6</text>
+  <line x1="688.0" y1="88" x2="773.0" y2="88" stroke="#9a6700" stroke-opacity="0.3" stroke-width="1" />
+  <text x="730.5" y="108" font-size="12" font-weight="700" fill="#1f2328" text-anchor="middle">Cached Attn</text>
+  <text x="730.5" y="125" font-size="10.5" font-weight="600" fill="#9a6700" text-anchor="middle">Reuses L10–44</text>
+  <text x="730.5" y="147" font-size="10" fill="#57606a" text-anchor="middle">Outer layers +</text>
+  <text x="730.5" y="161" font-size="10" fill="#57606a" text-anchor="middle">all MLPs live</text>
+  <rect x="791.0" y="60" width="105.0" height="112" rx="8" fill="#ddf4ff" stroke="#0969da" stroke-width="1.5" />
+  <text x="843.5" y="80" font-size="10.5" font-weight="700" fill="#0969da" text-anchor="middle">STEP 7</text>
+  <line x1="801.0" y1="88" x2="886.0" y2="88" stroke="#0969da" stroke-opacity="0.3" stroke-width="1" />
+  <text x="843.5" y="108" font-size="12" font-weight="700" fill="#1f2328" text-anchor="middle">Final Polish</text>
+  <text x="843.5" y="125" font-size="10.5" font-weight="600" fill="#0969da" text-anchor="middle">Sparse 20%</text>
+  <text x="843.5" y="147" font-size="10" fill="#57606a" text-anchor="middle">Full live pass</text>
+  <text x="843.5" y="161" font-size="10" fill="#57606a" text-anchor="middle">→ 36L VAE</text>
+  <path d="M 278.5 174 L 278.5 190 L 843.5 190 L 843.5 176" fill="none" stroke="#0d7d74" stroke-width="1.6" />
+  <line x1="494.5" y1="190" x2="494.5" y2="176" stroke="#0d7d74" stroke-width="1.6" />
+  <line x1="740.5" y1="190" x2="740.5" y2="176" stroke="#0d7d74" stroke-width="1.6" />
+  <polygon points="494.5,174 490.5,181 498.5,181" fill="#0d7d74" />
+  <polygon points="740.5,174 736.5,181 744.5,181" fill="#0d7d74" />
+  <polygon points="843.5,174 839.5,181 847.5,181" fill="#0d7d74" />
+  <rect x="317.5" y="181" width="182" height="18" rx="4" fill="#ffffff" stroke="#0d7d74" stroke-width="1" />
+  <text x="408.5" y="193.5" font-size="10" font-weight="700" fill="#0d7d74" text-anchor="middle">Reuses 20% sparse map (334 MB)</text>
+  <path d="M 518.5 174 L 518.5 218 L 716.5 218 L 716.5 176" fill="none" stroke="#9a6700" stroke-width="1.6" />
+  <polygon points="716.5,174 712.5,181 720.5,181" fill="#9a6700" />
+  <rect x="515.5" y="209" width="204" height="18" rx="4" fill="#ffffff" stroke="#9a6700" stroke-width="1" />
+  <text x="617.5" y="221.5" font-size="10" font-weight="700" fill="#9a6700" text-anchor="middle">Reuses middle-layer attention (FP8)</text>
+  <rect x="0" y="236" width="896" height="28" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1" />
+  <text x="14" y="254" font-size="11" fill="#57606a"><tspan font-weight="700" fill="#1f2328">Result:</tspan> 59.3 s denoising vs 91.0 s on default tela (−31.7 s) while matching B200 sharpness. Need zero-skip 8/8? Pass --step-skips 0 --attn-cache-skips 0.</text>
+</svg>
