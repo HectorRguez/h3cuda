@@ -6,9 +6,9 @@ Serving MiniMax-H3 with the official `vLLM-Omni` stack requires an expensive B20
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=20" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=20" />
-    <img alt="10-second 768p MiniMax-H3 generation time comparing h3cuda on RTX PRO 6000 against B200 vLLM-Omni, RTX PRO 6000 tela, and L40S tela." src="assets/gpu-benchmarks-light.svg?v=20" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=21" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=21" />
+    <img alt="10-second 768p MiniMax-H3 generation time comparing L40S tela, RTX PRO 6000 tela, B200 vLLM-Omni, and h3cuda on RTX PRO 6000." src="assets/gpu-benchmarks-light.svg?v=21" width="100%" />
   </picture>
 </p>
 
@@ -17,40 +17,40 @@ Serving MiniMax-H3 with the official `vLLM-Omni` stack requires an expensive B20
 | Setup (`1344×768`, 10 s lip-sync clip, default) | 10 s Time | $/sec of video | $/10 s clip |
 |---|---:|---:|---:|
 | **RTX PRO 6000 · `h3cuda`** | 67.4 s | **$0.0066** | **$0.066** |
-| RTX PRO 6000 · `tela` | 98.9 s | $0.0100 | $0.100 |
+| RTX PRO 6000 · `tela` | 96.1 s | $0.0097 | $0.097 |
 | L40S · `tela` | 174.8 s | $0.0108 | $0.108 |
 | B200 · `vLLM-Omni` | 68.8 s | $0.0160 | $0.160 |
 | Hosted MiniMax H3 Turbo (`fal.ai`) | — | $0.0400 | $0.400 |
 
-<sub>Measured out of the box with default settings and the full 36-layer Video VAE, priced at on-demand Modal rates ($3.52/hr RTX PRO 6000 for <code>h3cuda</code>, $3.64/hr RTX PRO 6000 for <code>tela</code>, $2.23/hr L40S, $8.38/hr B200) vs the cheapest published 768p hosted API baseline (H3 Turbo on <code>fal.ai</code>).</sub>
+<sub>Measured out of the box with default settings and the full 36-layer Video VAE (latest <code>tela v0.5.1</code>), priced at on-demand Modal rates ($3.52/hr RTX PRO 6000 for <code>h3cuda</code>, $3.64/hr RTX PRO 6000 for <code>tela</code>, $2.23/hr L40S, $8.38/hr B200) vs the cheapest published 768p hosted API baseline (H3 Turbo on <code>fal.ai</code>).</sub>
 
 ## Samples
 
-Every comparison below runs the **default out-of-the-box setup** for each engine on identical prompts, seed `42`, and input references: **B200 `vLLM-Omni`** (left), **RTX PRO 6000 `tela`** (center), and **RTX PRO 6000 `h3cuda`** (right).
+Every comparison below runs the **default out-of-the-box setup** for each engine on identical prompts, seed `42`, and input references: **B200 `vLLM-Omni`** (left), **RTX PRO 6000 `tela` (`v0.5.1`)** (center), and **RTX PRO 6000 `h3cuda`** (right).
 
 ### Text-to-Video: Kyoto Rainy Alley
 
-![3-way comparison of rainy Kyoto alley across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/kyoto_10s_3way_preview.webp?v=1)
+![3-way comparison of rainy Kyoto alley across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/kyoto_10s_3way_preview.webp?v=2)
 
-All three engines handle this baseline scene cleanly: `h3cuda` tracks B200 `vLLM-Omni` in wet cobblestone sheen, warm lantern color, and smooth camera motion, while `tela` holds similar overall quality with slightly softer reflections.
+All three engines render this baseline scene cleanly at matched scale: `h3cuda` tracks B200 `vLLM-Omni` in wet cobblestone sheen, warm paper lanterns, and smooth dolly motion, while `tela` holds similar overall quality with slightly softer reflections.
 
 ### Image-to-Video: Hohmann Orbital Transfer
 
-![3-way comparison of Hohmann orbital transfer fine text and motion across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/orbital_5s_3way_preview.webp?v=6)
+![3-way comparison of Hohmann orbital transfer fine text and motion across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/orbital_5s_3way_preview.webp?v=7)
 
-B200 `vLLM-Omni` and `h3cuda` keep the orbital diagram geometry and `"v = 6.84 km/s · e = 0.985"` text readable through the final frame. `tela` shoots a spurious cyan streak upward from the spacecraft and its formula text begins drifting around 3.2 s before garbling in the last second.
+B200 `vLLM-Omni` and `h3cuda` keep the orbital diagram geometry and `"v = 6.84 km/s · e = 0.965"` readable through the final frame (B200 keeps `"VEHICLE"` slightly cleaner than `h3cuda`). `tela` shoots a thin cyan streak upward from the spacecraft and the trailing `"0.965"` drifts in the final second where the streak crosses it.
 
 ### Reference Lip-Sync: Studio Pop-Filter Mesh
 
-![3-way comparison of studio pop-filter wire mesh lip-sync across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/popfilter_5s_3way_preview.webp?v=2)
+![3-way comparison of studio pop-filter wire mesh lip-sync across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/popfilter_5s_3way_preview.webp?v=3)
 
-Moving lips and teeth behind a fine woven steel mesh stress-test quantization: B200 `vLLM-Omni` and `h3cuda` keep a clean single mesh with natural lip sync (`h3cuda` also preserves the input studio framing), whereas `tela` zooms in aggressively, hallucinates a double pop-filter rim with distorted eyes pressed onto it, and smears her lips and teeth into a gray blur.
+B200 `vLLM-Omni` and `h3cuda` keep a clean single steel pop-filter ring with natural lip sync behind the woven mesh (`h3cuda` also preserves the wider input studio framing). `tela` zooms in closer and hallucinates a second inner pop-filter hoop across her face, though her eyes and lips remain clean.
 
 ### Reference Lip-Sync: Master Horologist
 
-![3-way comparison of master horologist lip-sync across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/craftsman_10s_3way_preview.webp?v=4)
+![3-way comparison of master horologist lip-sync across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/craftsman_10s_3way_preview.webp?v=5)
 
-B200 `vLLM-Omni` and `h3cuda` preserve the original medium close-up and antique workshop background while keeping skin pores, wrinkles, beard strands, and brass spectacles sharp. `tela` drops the workshop framing and zooms tightly onto his face.
+All three engines keep skin pores, wrinkles, beard strands, and brass spectacles sharp. B200 `vLLM-Omni` and `h3cuda` preserve the original medium close-up and antique workshop background, while `tela` zooms tightly onto his face.
 
 ## How It Works
 
@@ -62,7 +62,7 @@ MiniMax-H3 is a large joint video-and-audio model: it pairs a 32B text/vision en
 
 Serving MiniMax-H3 through `vLLM-Omni` wraps every stage in PyTorch and Python orchestration, taking over two minutes just to boot and requiring an expensive B200 GPU.
 
-`tela` also removes PyTorch into a standalone C++/CUDA engine, which makes it great on 6–24 GB consumer GPUs, but its default stack leans on **INT8 (`convrot`) quantization** across the text encoder, 33B video model, and Video VAE, folds BF16 LoRAs back into INT8, and automatically **turns off CUDA Graphs at 10-second `768p` token counts** (`cuda_graph=OFF`). On a 96 GB RTX PRO 6000, that leaves both image fidelity and throughput on the table (`98.9 s` warm).
+`tela` also removes PyTorch into a standalone C++/CUDA engine, which makes it great on 6–24 GB consumer GPUs, but its default stack leans on **INT8 (`convrot`) quantization** across the text encoder, 33B video model, and Video VAE, folds BF16 LoRAs back into INT8, and automatically **turns off CUDA Graphs at 10-second `768p` token counts** (`cuda_graph=OFF`). On a 96 GB RTX PRO 6000, that leaves both image fidelity and throughput on the table (`96.1 s` warm).
 
 `h3cuda` is built from scratch specifically for a single **96 GB RTX PRO 6000 Blackwell**:
 
@@ -80,9 +80,9 @@ Serving MiniMax-H3 through `vLLM-Omni` wraps every stage in PyTorch and Python o
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/flamegraph-compare-dark.svg?v=16" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/flamegraph-compare-light.svg?v=16" />
-    <img alt="Stage-by-stage latency breakdown comparing h3cuda, B200 vLLM-Omni, and tela for a 10-second lip-sync clip." src="assets/flamegraph-compare-light.svg?v=16" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/flamegraph-compare-dark.svg?v=17" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/flamegraph-compare-light.svg?v=17" />
+    <img alt="Stage-by-stage latency breakdown comparing h3cuda, B200 vLLM-Omni, and tela for a 10-second lip-sync clip." src="assets/flamegraph-compare-light.svg?v=17" width="100%" />
   </picture>
 </p>
 

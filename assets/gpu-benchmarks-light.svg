@@ -1,43 +1,57 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 266" width="896" height="266" role="img" aria-label="Warm render and cold start-to-clip time comparison showing h3cuda on RTX PRO 6000 at 67.4 s warm / 98.0 s cold vs B200 vLLM-Omni at 68.8 s warm / 209.0 s cold, RTX PRO 6000 tela at 98.9 s warm / 124.0 s cold, and L40S tela at 174.8 s warm / 204.7 s cold.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 296" width="896" height="296" role="img" aria-label="Warm render and boot-plus-render time comparison showing L40S tela at 174.8 s / 204.7 s, RTX PRO 6000 tela at 96.1 s / 119.1 s, B200 vLLM-Omni at 68.8 s / 209.0 s, and h3cuda on RTX PRO 6000 at 67.4 s / 98.0 s.">
   <title>10-second 768p MiniMax-H3 generation time comparison</title>
   <style>text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; }</style>
-  <text x="0" y="18" font-size="14" font-weight="700" fill="#1f2328">10-Second 768p Audio-Video Generation Time (Lower Is Better)</text>
-  <rect x="650" y="7" width="12" height="12" rx="3" fill="#1a7f37" />
-  <text x="667" y="17" font-size="11" fill="#1f2328">Warm render</text>
-  <rect x="752" y="7" width="12" height="12" rx="3" fill="#6e7781" fill-opacity="0.35" stroke="#6e7781" stroke-width="1" />
-  <text x="769" y="17" font-size="11" fill="#57606a">Cold start-to-clip</text>
-  <line x1="222.0" y1="36" x2="222.0" y2="236" stroke="#eaeef2" stroke-width="1" />
-  <text x="222.0" y="254" font-size="10.5" fill="#57606a" text-anchor="middle">0 s</text>
-  <line x1="351.5" y1="36" x2="351.5" y2="236" stroke="#eaeef2" stroke-width="1" />
-  <text x="351.5" y="254" font-size="10.5" fill="#57606a" text-anchor="middle">50 s</text>
-  <line x1="481.1" y1="36" x2="481.1" y2="236" stroke="#eaeef2" stroke-width="1" />
-  <text x="481.1" y="254" font-size="10.5" fill="#57606a" text-anchor="middle">100 s</text>
-  <line x1="610.6" y1="36" x2="610.6" y2="236" stroke="#eaeef2" stroke-width="1" />
-  <text x="610.6" y="254" font-size="10.5" fill="#57606a" text-anchor="middle">150 s</text>
-  <line x1="740.2" y1="36" x2="740.2" y2="236" stroke="#eaeef2" stroke-width="1" />
-  <text x="740.2" y="254" font-size="10.5" fill="#57606a" text-anchor="middle">200 s</text>
-  <text x="0" y="59" font-size="12.5" font-weight="700" fill="#1a7f37">RTX PRO 6000 · h3cuda</text>
-  <text x="0" y="74" font-size="10.5" fill="#57606a">Ours · Single GPU</text>
-  <rect x="222" y="48" width="253.9" height="28" rx="5" fill="#6e7781" fill-opacity="0.22" stroke="#d0d7de" stroke-width="1" />
-  <rect x="222" y="48" width="174.6" height="28" rx="5" fill="#1a7f37" />
-  <text x="388.6" y="66" font-size="11.5" font-weight="700" fill="#ffffff" text-anchor="end">67.4 s</text>
-  <text x="483.9" y="66" font-size="11" font-weight="600" fill="#57606a">98.0 s cold</text>
-  <text x="0" y="107" font-size="12.5" font-weight="700" fill="#1f2328">B200 · vLLM-Omni</text>
-  <text x="0" y="122" font-size="10.5" fill="#57606a">Official PyTorch</text>
-  <rect x="222" y="96" width="541.5" height="28" rx="5" fill="#6e7781" fill-opacity="0.22" stroke="#d0d7de" stroke-width="1" />
-  <rect x="222" y="96" width="178.3" height="28" rx="5" fill="#0969da" />
-  <text x="392.3" y="114" font-size="11.5" font-weight="700" fill="#ffffff" text-anchor="end">68.8 s</text>
-  <text x="771.5" y="114" font-size="11" font-weight="600" fill="#57606a">209.0 s cold</text>
-  <text x="0" y="155" font-size="12.5" font-weight="700" fill="#1f2328">RTX PRO 6000 · tela</text>
-  <text x="0" y="170" font-size="10.5" fill="#57606a">Default C++ (INT8)</text>
-  <rect x="222" y="144" width="321.3" height="28" rx="5" fill="#6e7781" fill-opacity="0.22" stroke="#d0d7de" stroke-width="1" />
-  <rect x="222" y="144" width="256.2" height="28" rx="5" fill="#bc4c00" />
-  <text x="470.2" y="162" font-size="11.5" font-weight="700" fill="#ffffff" text-anchor="end">98.9 s</text>
-  <text x="551.3" y="162" font-size="11" font-weight="600" fill="#57606a">124.0 s cold</text>
-  <text x="0" y="203" font-size="12.5" font-weight="700" fill="#1f2328">L40S · tela</text>
-  <text x="0" y="218" font-size="10.5" fill="#57606a">Default C++ (INT8)</text>
-  <rect x="222" y="192" width="530.4" height="28" rx="5" fill="#6e7781" fill-opacity="0.22" stroke="#d0d7de" stroke-width="1" />
-  <rect x="222" y="192" width="452.9" height="28" rx="5" fill="#bc4c00" />
-  <text x="666.9" y="210" font-size="11.5" font-weight="700" fill="#ffffff" text-anchor="end">174.8 s</text>
-  <text x="760.4" y="210" font-size="11" font-weight="600" fill="#57606a">204.7 s cold</text>
+  <text x="0" y="20" font-size="14.5" font-weight="700" fill="#1f2328">10-Second 768p Audio-Video Generation Time</text>
+  <rect x="646" y="8" width="13" height="13" rx="3.5" fill="#239a3b" />
+  <text x="665" y="19" font-size="11.5" font-weight="500" fill="#1f2328">Warm render</text>
+  <rect x="758" y="8" width="13" height="13" rx="3.5" fill="#eaeef2" stroke="#c6cdd5" stroke-width="1.2" />
+  <text x="777" y="19" font-size="11.5" fill="#57606a">Boot + render</text>
+  <line x1="246.0" y1="42" x2="246.0" y2="266" stroke="#eaeef2" stroke-width="1" />
+  <text x="246.0" y="284" font-size="11" fill="#6e7781" text-anchor="middle">0 s</text>
+  <line x1="369.6" y1="42" x2="369.6" y2="266" stroke="#eaeef2" stroke-width="1" />
+  <text x="369.6" y="284" font-size="11" fill="#6e7781" text-anchor="middle">50 s</text>
+  <line x1="493.1" y1="42" x2="493.1" y2="266" stroke="#eaeef2" stroke-width="1" />
+  <text x="493.1" y="284" font-size="11" fill="#6e7781" text-anchor="middle">100 s</text>
+  <line x1="616.7" y1="42" x2="616.7" y2="266" stroke="#eaeef2" stroke-width="1" />
+  <text x="616.7" y="284" font-size="11" fill="#6e7781" text-anchor="middle">150 s</text>
+  <line x1="740.2" y1="42" x2="740.2" y2="266" stroke="#eaeef2" stroke-width="1" />
+  <text x="740.2" y="284" font-size="11" fill="#6e7781" text-anchor="middle">200 s</text>
+  <rect x="0" y="53" width="28" height="28" rx="7" fill="#f0f3f6" stroke="#c6cdd5" stroke-width="1.2" />
+  <rect x="7" y="61" width="14" height="2.4" rx="1.2" fill="#57606a" />
+  <rect x="7" y="66" width="10" height="2.4" rx="1.2" fill="#57606a" />
+  <rect x="7" y="71" width="12" height="2.4" rx="1.2" fill="#57606a" />
+  <text x="38" y="65" font-size="13" font-weight="700" fill="#57606a">L40S · tela</text>
+  <text x="38" y="81" font-size="10.5" fill="#6e7781">Default C++ · INT8 · 30 s boot</text>
+  <rect x="246" y="52" width="505.8" height="32" rx="6" fill="#eaeef2" stroke="#c6cdd5" stroke-width="1.1" />
+  <rect x="246" y="52" width="432.0" height="32" rx="6" fill="#6e7781" />
+  <text x="668.0" y="72.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="end">174.8 s</text>
+  <text x="761.8" y="72.5" font-size="11.5" font-weight="500" fill="#57606a">204.7 s</text>
+  <rect x="0" y="107" width="28" height="28" rx="7" fill="#f0f3f6" stroke="#e6b39c" stroke-width="1.2" />
+  <circle cx="10.5" cy="117.5" r="2.2" fill="none" stroke="#c95d34" stroke-width="1.4" />
+  <circle cx="17.5" cy="124.5" r="2.2" fill="none" stroke="#c95d34" stroke-width="1.4" />
+  <path d="M 12.2,119.2 L 15.8,122.8" stroke="#c95d34" stroke-width="1.4" />
+  <text x="38" y="119" font-size="13" font-weight="700" fill="#57606a">RTX PRO 6000 · tela</text>
+  <text x="38" y="135" font-size="10.5" fill="#6e7781">Default C++ · INT8 · 23 s boot</text>
+  <rect x="246" y="106" width="294.3" height="32" rx="6" fill="#eaeef2" stroke="#c6cdd5" stroke-width="1.1" />
+  <rect x="246" y="106" width="237.5" height="32" rx="6" fill="#c95d34" />
+  <text x="473.5" y="126.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="end">96.1 s</text>
+  <text x="550.3" y="126.5" font-size="11.5" font-weight="500" fill="#57606a">119.1 s</text>
+  <rect x="0" y="161" width="28" height="28" rx="7" fill="#f0f3f6" stroke="#e6b39c" stroke-width="1.2" />
+  <circle cx="10.5" cy="171.5" r="2.2" fill="none" stroke="#c95d34" stroke-width="1.4" />
+  <circle cx="17.5" cy="178.5" r="2.2" fill="none" stroke="#c95d34" stroke-width="1.4" />
+  <path d="M 12.2,173.2 L 15.8,176.8" stroke="#c95d34" stroke-width="1.4" />
+  <text x="38" y="173" font-size="13" font-weight="700" fill="#57606a">B200 · vLLM-Omni</text>
+  <text x="38" y="189" font-size="10.5" fill="#6e7781">Official PyTorch · 140 s boot</text>
+  <rect x="246" y="160" width="516.5" height="32" rx="6" fill="#eaeef2" stroke="#c6cdd5" stroke-width="1.1" />
+  <rect x="246" y="160" width="170.0" height="32" rx="6" fill="#c95d34" />
+  <text x="406.0" y="180.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="end">68.8 s</text>
+  <text x="772.5" y="180.5" font-size="11.5" font-weight="500" fill="#57606a">209.0 s</text>
+  <rect x="0" y="215" width="28" height="28" rx="7" fill="#dafbe1" stroke="#239a3b" stroke-width="1.2" />
+  <polygon points="15.5,221 9.5,230.5 14,230.5 12.5,237.5 18.5,228 14,228" fill="#239a3b" />
+  <text x="38" y="227" font-size="13" font-weight="700" fill="#1f2328">RTX PRO 6000 · h3cuda</text>
+  <text x="38" y="243" font-size="10.5" fill="#6e7781">Ours · 8 MB binary · zero PyTorch</text>
+  <rect x="246" y="214" width="242.2" height="32" rx="6" fill="#eaeef2" stroke="#c6cdd5" stroke-width="1.1" />
+  <rect x="246" y="214" width="166.6" height="32" rx="6" fill="#239a3b" />
+  <text x="402.6" y="234.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="end">67.4 s</text>
+  <text x="498.2" y="234.5" font-size="11.5" font-weight="500" fill="#57606a">98.0 s</text>
 </svg>

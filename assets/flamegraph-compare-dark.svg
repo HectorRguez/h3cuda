@@ -35,11 +35,11 @@
   <text x="384.2" y="117" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">End-to-End Warm Render · 68.8 s</text>
   <text x="590.4" y="117" font-size="12" font-weight="700" fill="#e6edf3">68.8 s</text>
   <text x="0" y="166" font-size="12.5" font-weight="700" fill="#e6edf3">RTX PRO 6000 · tela</text>
-  <rect x="186.0" y="147" width="1.5" height="32" rx="4" fill="#58a6ff" />
-  <rect x="189.0" y="147" width="522.8" height="32" rx="4" fill="#f0883e" />
-  <text x="451.2" y="167" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">33B Video Model · 91.0 s</text>
-  <rect x="713.3" y="147" width="32.5" height="32" rx="4" fill="#bc8cff" />
-  <text x="730.3" y="167" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">5.9 s</text>
-  <rect x="747.3" y="147" width="7.7" height="32" rx="4" fill="#e3b341" />
-  <text x="764.5" y="167" font-size="12" font-weight="700" fill="#e6edf3">98.9 s</text>
+  <rect x="186.0" y="147" width="2.0" height="32" rx="4" fill="#58a6ff" />
+  <rect x="189.5" y="147" width="509.0" height="32" rx="4" fill="#f0883e" />
+  <text x="444.7" y="167" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">33B Video Model · 88.6 s</text>
+  <rect x="700.0" y="147" width="33.1" height="32" rx="4" fill="#bc8cff" />
+  <text x="717.2" y="167" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">6.0 s</text>
+  <rect x="734.5" y="147" width="3.7" height="32" rx="4" fill="#e3b341" />
+  <text x="747.7" y="167" font-size="12" font-weight="700" fill="#e6edf3">96.1 s</text>
 </svg>
