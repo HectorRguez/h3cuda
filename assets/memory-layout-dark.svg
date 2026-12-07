@@ -77,9 +77,13 @@
   <rect x="20.0" y="213.0" width="2.0" height="2.0" fill="#f4f1ea" />
   <text x="38" y="205" font-size="13" font-weight="700" fill="#9da7b3">tela (Default INT8)</text>
   <text x="38" y="221" font-size="10.5" fill="#7d8590">1 model in VRAM · Host-RAM text</text>
-  <rect x="246.0" y="192" width="97.8" height="32" rx="6" fill="#e07b39" />
-  <text x="294.9" y="212" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">1 Model · 21 GB</text>
-  <rect x="345.8" y="192" width="9.9" height="32" rx="6" fill="#2fb3a7" />
+  <defs><clipPath id="clip-mem-dark-tela"><rect x="246.0" y="192" width="111.6" height="32" rx="6" /></clipPath></defs>
+  <g clip-path="url(#clip-mem-dark-tela)">
+    <rect x="246.0" y="192" width="99.8" height="32" fill="#e07b39" />
+    <text x="295.9" y="212" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">1 Model · 21 GB</text>
+    <rect x="345.8" y="192" width="11.9" height="32" fill="#2fb3a7" />
+    <line x1="345.8" y1="192" x2="345.8" y2="224" stroke="#0d1117" stroke-width="1.5" />
+  </g>
   <text x="367.6" y="205" font-size="11.5" font-weight="700" fill="#e07b39">23.5 GB VRAM</text>
   <text x="367.6" y="220" font-size="10.5" fill="#7d8590">21 GB T2V or Lip-Sync + 2.5 GB ring/VAE · 25.6 GB text in RAM</text>
   <rect x="0" y="249.0" width="28" height="28" rx="7" fill="#102818" stroke="#3ec456" stroke-width="1.3" />

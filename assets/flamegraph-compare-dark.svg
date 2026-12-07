@@ -22,73 +22,88 @@
   <text x="683.3" y="230" font-size="11" fill="#7d8590" text-anchor="middle">80 s</text>
   <line x1="792.7" y1="42" x2="792.7" y2="212" stroke="#21262d" stroke-width="1" />
   <text x="792.7" y="230" font-size="11" fill="#7d8590" text-anchor="middle">100 s</text>
-  <rect x="0" y="53.0" width="28" height="28" rx="7" fill="#101215" stroke="#30363d" stroke-width="1.1" />
-  <rect x="10.0" y="59.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="14.0" y="59.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="18.0" y="59.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="20.0" y="59.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="6.0" y="61.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="10.0" y="61.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="14.0" y="61.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="16.0" y="61.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="18.0" y="61.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="20.0" y="61.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="10.0" y="63.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="14.0" y="63.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="18.0" y="63.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="20.0" y="63.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="6.0" y="65.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="10.0" y="65.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="14.0" y="65.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="16.0" y="65.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="18.0" y="65.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="20.0" y="65.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="10.0" y="67.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="14.0" y="67.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="18.0" y="67.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="20.0" y="67.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="6.0" y="69.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="10.0" y="69.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="14.0" y="69.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="16.0" y="69.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="18.0" y="69.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="20.0" y="69.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="10.0" y="71.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="14.0" y="71.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="18.0" y="71.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="20.0" y="71.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="6.0" y="73.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="10.0" y="73.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="14.0" y="73.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="16.0" y="73.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="18.0" y="73.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <rect x="20.0" y="73.0" width="2.0" height="2.0" fill="#f4f1ea" />
-  <text x="38" y="65" font-size="13" font-weight="700" fill="#9da7b3">RTX PRO 6000 · tela</text>
-  <text x="38" y="81" font-size="10.5" fill="#7d8590">Default C++ · INT8</text>
-  <rect x="246.0" y="52" width="3.0" height="32" rx="6" fill="#2fb3a7" />
-  <rect x="250.0" y="52" width="482.3" height="32" rx="6" fill="#e07b39" />
-  <text x="491.2" y="72.5" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">33B Video Model · 88.6 s</text>
-  <rect x="734.3" y="52" width="30.8" height="32" rx="6" fill="#9f7aea" />
-  <text x="749.7" y="72.5" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">6.0 s</text>
-  <rect x="767.1" y="52" width="3.0" height="32" rx="6" fill="#e3b341" />
-  <text x="782.1" y="72.5" font-size="12" font-weight="700" fill="#9da7b3">96.1 s</text>
-  <rect x="0" y="107.0" width="28" height="28" rx="7" fill="#131922" stroke="#30363d" stroke-width="1.1" />
-  <polygon points="5.2,116.2 12.1,116.2 12.1,129.6" fill="#fdb515" />
-  <polygon points="15.8,115.6 22.8,112.0 18.0,129.6 12.1,129.6" fill="#30a2ff" />
-  <text x="38" y="119" font-size="13" font-weight="700" fill="#9da7b3">B200 · vLLM-Omni</text>
-  <text x="38" y="135" font-size="10.5" fill="#7d8590">Official PyTorch</text>
-  <rect x="246.0" y="106" width="374.1" height="32" rx="6" fill="#4d9cf6" />
-  <text x="433.1" y="126.5" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">End-to-End Warm Render · 68.8 s</text>
-  <text x="632.1" y="126.5" font-size="12" font-weight="700" fill="#9da7b3">68.8 s</text>
+  <rect x="0" y="53.0" width="28" height="28" rx="7" fill="#131922" stroke="#30363d" stroke-width="1.1" />
+  <polygon points="5.2,62.2 12.1,62.2 12.1,75.6" fill="#fdb515" />
+  <polygon points="15.8,61.6 22.8,58.0 18.0,75.6 12.1,75.6" fill="#30a2ff" />
+  <text x="38" y="65" font-size="13" font-weight="700" fill="#9da7b3">B200 · vLLM-Omni</text>
+  <text x="38" y="81" font-size="10.5" fill="#7d8590">Official PyTorch</text>
+  <defs><clipPath id="clip-stage-dark-0"><rect x="246.0" y="52" width="376.1" height="32" rx="6" /></clipPath></defs>
+  <g clip-path="url(#clip-stage-dark-0)">
+    <rect x="246.0" y="52" width="376.6" height="32" fill="#4d9cf6" />
+    <text x="434.1" y="72.5" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">End-to-End Warm Render · 68.8 s</text>
+  </g>
+  <text x="632.1" y="72.5" font-size="12" font-weight="700" fill="#9da7b3">68.8 s</text>
+  <rect x="0" y="107.0" width="28" height="28" rx="7" fill="#101215" stroke="#30363d" stroke-width="1.1" />
+  <rect x="10.0" y="113.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="14.0" y="113.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="18.0" y="113.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="20.0" y="113.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="6.0" y="115.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="10.0" y="115.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="14.0" y="115.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="16.0" y="115.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="18.0" y="115.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="20.0" y="115.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="10.0" y="117.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="14.0" y="117.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="18.0" y="117.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="20.0" y="117.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="6.0" y="119.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="10.0" y="119.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="14.0" y="119.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="16.0" y="119.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="18.0" y="119.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="20.0" y="119.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="10.0" y="121.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="14.0" y="121.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="18.0" y="121.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="20.0" y="121.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="6.0" y="123.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="10.0" y="123.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="14.0" y="123.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="16.0" y="123.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="18.0" y="123.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="20.0" y="123.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="10.0" y="125.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="14.0" y="125.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="18.0" y="125.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="20.0" y="125.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="6.0" y="127.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="10.0" y="127.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="14.0" y="127.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="16.0" y="127.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="18.0" y="127.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <rect x="20.0" y="127.0" width="2.0" height="2.0" fill="#f4f1ea" />
+  <text x="38" y="119" font-size="13" font-weight="700" fill="#9da7b3">RTX PRO 6000 · tela</text>
+  <text x="38" y="135" font-size="10.5" fill="#7d8590">Default C++ · INT8</text>
+  <defs><clipPath id="clip-stage-dark-1"><rect x="246.0" y="106" width="525.3" height="32" rx="6" /></clipPath></defs>
+  <g clip-path="url(#clip-stage-dark-1)">
+    <rect x="246.0" y="106" width="6.0" height="32" fill="#2fb3a7" />
+    <rect x="251.5" y="106" width="482.0" height="32" fill="#e07b39" />
+    <line x1="251.5" y1="106" x2="251.5" y2="138" stroke="#0d1117" stroke-width="1.5" />
+    <text x="492.3" y="126.5" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">33B Video Model · 88.6 s</text>
+    <rect x="733.0" y="106" width="33.3" height="32" fill="#9f7aea" />
+    <line x1="733.0" y1="106" x2="733.0" y2="138" stroke="#0d1117" stroke-width="1.5" />
+    <text x="749.4" y="126.5" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">6.0 s</text>
+    <rect x="765.8" y="106" width="6.0" height="32" fill="#e3b341" />
+    <line x1="765.8" y1="106" x2="765.8" y2="138" stroke="#0d1117" stroke-width="1.5" />
+  </g>
+  <text x="781.3" y="126.5" font-size="12" font-weight="700" fill="#9da7b3">96.1 s</text>
   <rect x="0" y="161.0" width="28" height="28" rx="7" fill="#102818" stroke="#3ec456" stroke-width="1.3" />
   <text x="14" y="179.2" font-size="11.5" font-weight="800" fill="#ffffff" text-anchor="middle" letter-spacing="-0.4">H3</text>
   <text x="38" y="173" font-size="13" font-weight="700" fill="#ffffff">RTX PRO 6000 · h3cuda</text>
   <text x="38" y="189" font-size="10.5" fill="#7d8590">Ours · Blackwell FP8</text>
-  <rect x="246.0" y="160" width="3.0" height="32" rx="6" fill="#2fb3a7" />
-  <rect x="250.0" y="160" width="322.2" height="32" rx="6" fill="#3ec456" />
-  <text x="411.1" y="180.5" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">33B Video Model · 59.3 s</text>
-  <rect x="574.2" y="160" width="37.4" height="32" rx="6" fill="#9f7aea" />
-  <text x="592.9" y="180.5" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">7.2 s</text>
-  <rect x="613.5" y="160" width="3.0" height="32" rx="6" fill="#e3b341" />
-  <text x="627.5" y="180.5" font-size="12" font-weight="700" fill="#ffffff">67.4 s</text>
+  <defs><clipPath id="clip-stage-dark-2"><rect x="246.0" y="160" width="368.5" height="32" rx="6" /></clipPath></defs>
+  <g clip-path="url(#clip-stage-dark-2)">
+    <rect x="246.0" y="160" width="6.0" height="32" fill="#2fb3a7" />
+    <rect x="251.5" y="160" width="318.6" height="32" fill="#3ec456" />
+    <line x1="251.5" y1="160" x2="251.5" y2="192" stroke="#0d1117" stroke-width="1.5" />
+    <text x="410.5" y="180.5" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">33B Video Model · 59.3 s</text>
+    <rect x="569.6" y="160" width="39.9" height="32" fill="#9f7aea" />
+    <line x1="569.6" y1="160" x2="569.6" y2="192" stroke="#0d1117" stroke-width="1.5" />
+    <text x="589.3" y="180.5" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">7.2 s</text>
+    <rect x="609.0" y="160" width="6.0" height="32" fill="#e3b341" />
+    <line x1="609.0" y1="160" x2="609.0" y2="192" stroke="#0d1117" stroke-width="1.5" />
+  </g>
+  <text x="624.5" y="180.5" font-size="12" font-weight="700" fill="#ffffff">67.4 s</text>
 </svg>
