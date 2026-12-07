@@ -17,8 +17,7 @@ void print_usage() {
             << "  h3cuda bake   --hf-dir <dir> --out-dir <dir> [--fl2va-lora <p>] [--ref2va-lora <p>]\n"
             << "  h3cuda serve  --models <dir> [--partition <fl2va|ref2va>] [--listen <host:port>]\n"
             << "              [--attention <spark|dense>] [--step-skips <0..3>] [--spark-topk <f>]\n"
-            << "              [--spark-warmup <f>] [--skip-softmax <tau>] [--attn-cache-skips <0..2>]\n"
-            << "              [--cuda-graph <on|off>]\n"
+            << "              [--spark-warmup <f>] [--skip-softmax <tau>] [--cuda-graph <on|off>]\n"
             << "  h3cuda render --models <dir> --prompt <text> --out <mp4> [options...]\n";
 }
 
@@ -111,8 +110,6 @@ bool parse_common_engine_arg(int& i, int argc, char** argv, h3cuda::ServerOption
     opts.spark_reuse_mask = (v == "on" || v == "true" || v == "1");
   } else if (a == "--skip-softmax") {
     opts.skip_softmax_tau = std::max(0.0f, std::stof(require_val(i, argc, argv, a)));
-  } else if (a == "--attn-cache-skips") {
-    opts.attn_cache_skips = std::clamp(std::stoi(require_val(i, argc, argv, a)), 0, 2);
   } else if (a == "--cuda-graph") {
     std::string v = require_val(i, argc, argv, a);
     opts.use_cuda_graph = !(v == "off" || v == "false" || v == "0");
@@ -127,8 +124,9 @@ bool parse_common_engine_arg(int& i, int argc, char** argv, h3cuda::ServerOption
     } else {
       opts.video_shift = std::stof(v);
     }
-  } else if (a == "--quant" || a == "--sampler" || a == "--cfg" || a == "--lora" || a == "--step-cache-alpha") {
-    // Accepted for seamless compatibility with Python H3Server CLI invocations.
+  } else if (a == "--quant" || a == "--sampler" || a == "--cfg" || a == "--lora" || a == "--step-cache-alpha" ||
+             a == "--attn-cache-skips") {
+    // Accepted for seamless compatibility with older CLI invocations.
     (void)require_val(i, argc, argv, a);
   } else {
     return false;

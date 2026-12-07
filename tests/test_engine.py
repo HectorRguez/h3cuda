@@ -24,7 +24,7 @@ def test_server_command_fl2va():
     assert cmd[cmd.index("--spark-topk") + 1] == "0.2"
     assert cmd[cmd.index("--spark-reuse-mask") + 1] == "on"
     assert cmd[cmd.index("--step-skips") + 1] == "2"
-    assert cmd[cmd.index("--attn-cache-skips") + 1] == "1"
+    assert "--attn-cache-skips" not in cmd
     assert cmd[cmd.index("--cuda-graph") + 1] == "on"
     assert "--vae-tileshare" not in cmd
     assert "--radial-warmup" not in cmd
@@ -60,7 +60,7 @@ def test_server_render_seconds_and_frames():
     assert "spark-warmup=0.25" in payload["options"]
     assert "spark-topk=0.2" in payload["options"]
     assert "step-skips=2" in payload["options"]
-    assert "attn-cache-skips=1" in payload["options"]
+    assert all(not opt.startswith("attn-cache-skips=") for opt in payload["options"])
 
     with pytest.raises(ValueError):
         srv.render(prompt="test", out="/tmp/a.mp4", seconds=5.0, frames=124)
@@ -75,7 +75,7 @@ def test_cli_serve_dry_run_and_info(capsys):
     assert "--spark-warmup 0.25" in out
     assert "--spark-topk 0.2" in out
     assert "--step-skips 2" in out
-    assert "--attn-cache-skips 1" in out
+    assert "--attn-cache-skips" not in out
 
     rc_info = main(["info"])
     assert rc_info == 0
@@ -86,12 +86,11 @@ def test_cli_serve_dry_run_and_info(capsys):
 
 
 def test_cli_serve_step_skips_and_dense_override(capsys):
-    rc0 = main(["serve", "--dry-run", "--partition", "fl2va", "--attention", "dense", "--step-skips", "0", "--attn-cache-skips", "0"])
+    rc0 = main(["serve", "--dry-run", "--partition", "fl2va", "--attention", "dense", "--step-skips", "0"])
     assert rc0 == 0
     out0 = capsys.readouterr().out
     assert "--attention dense" in out0
     assert "--step-skips 0" in out0
-    assert "--attn-cache-skips 0" in out0
 
     rc2 = main(["serve", "--dry-run", "--partition", "fl2va", "--step-skips", "2"])
     assert rc2 == 0
@@ -109,14 +108,12 @@ def test_server_render_step_skips_and_attention_override():
     srv.render(prompt="test prompt", out=Path("/outputs/default.mp4"), seconds=10.0)
     payload0 = srv._client.post.call_args.kwargs["json"]
     assert "step-skips=2" in payload0["options"]
-    assert "attn-cache-skips=1" in payload0["options"]
     assert "attention=spark" in payload0["options"]
 
-    srv.render(prompt="test prompt", out=Path("/outputs/exact.mp4"), seconds=10.0, attention="dense", step_skips=0, attn_cache_skips=0)
+    srv.render(prompt="test prompt", out=Path("/outputs/exact.mp4"), seconds=10.0, attention="dense", step_skips=0)
     payload2 = srv._client.post.call_args.kwargs["json"]
     assert "attention=dense" in payload2["options"]
     assert "step-skips=0" in payload2["options"]
-    assert "attn-cache-skips=0" in payload2["options"]
 
 
 def test_server_render_ref2va_without_and_with_lipsync():

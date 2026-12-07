@@ -762,7 +762,6 @@ RenderMetrics RenderEngine::render(const RenderJob& job) {
   req.attn_mode = opts_.attn_mode;
   req.spark_warmup = opts_.spark_warmup;
   req.skip_softmax_tau = opts_.skip_softmax_tau;
-  req.attn_cache_skips = opts_.attn_cache_skips;
   req.spark_cfg.topk_ratio = opts_.spark_topk;
   req.spark_cfg.reuse_mask = opts_.spark_reuse_mask;
   req.use_cuda_graph = opts_.use_cuda_graph;
@@ -789,8 +788,6 @@ RenderMetrics RenderEngine::render(const RenderJob& job) {
       req.spark_cfg.reuse_mask = (vl == "on" || vl == "true" || vl == "1");
     } else if (k == "skip-softmax") {
       req.skip_softmax_tau = std::max(0.0f, std::stof(v));
-    } else if (k == "attn-cache-skips") {
-      req.attn_cache_skips = std::clamp(std::stoi(v), 0, 2);
     } else if (k == "step-cache") {
       if (vl == "off" || vl == "none") req.step_skips = 0;
     } else if (k == "step-skips" || k == "taylor-skips") {

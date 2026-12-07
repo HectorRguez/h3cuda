@@ -23,7 +23,6 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         attention=args.attention,
         cuda_graph=args.cuda_graph,
         step_skips=args.step_skips,
-        attn_cache_skips=args.attn_cache_skips,
     )
     cmd = cfg.build_command()
     if args.dry_run:
@@ -50,7 +49,6 @@ def _cmd_render(args: argparse.Namespace) -> int:
         listen=args.listen,
         attention=args.attention,
         step_skips=args.step_skips,
-        attn_cache_skips=args.attn_cache_skips,
     )
 
     with H3Server(cfg) as srv:
@@ -67,7 +65,6 @@ def _cmd_render(args: argparse.Namespace) -> int:
             audio=args.audio,
             attention=args.attention,
             step_skips=args.step_skips,
-            attn_cache_skips=args.attn_cache_skips,
         )
     print(json.dumps(res, indent=2))
     return 0
@@ -126,13 +123,6 @@ def build_parser() -> argparse.ArgumentParser:
         default=2,
         help="Middle denoising steps to skip (default 2 = 6/8 non-consecutive Taylor, 0 = exact 8/8, 3 = 5/8)",
     )
-    p_srv.add_argument(
-        "--attn-cache-skips",
-        type=int,
-        choices=(0, 1, 2),
-        default=1,
-        help="VRAM-backed FP8 interior-layer attention cache steps (default 1 = Step 4->6, 0 = off)",
-    )
     p_srv.add_argument("--dry-run", action="store_true", help="Print resolved command and exit")
     p_srv.set_defaults(func=_cmd_serve)
 
@@ -167,13 +157,6 @@ def build_parser() -> argparse.ArgumentParser:
         choices=(0, 1, 2, 3),
         default=2,
         help="Middle denoising steps to skip (default 2 = 6/8 non-consecutive Taylor, 0 = exact 8/8, 3 = 5/8)",
-    )
-    p_ren.add_argument(
-        "--attn-cache-skips",
-        type=int,
-        choices=(0, 1, 2),
-        default=1,
-        help="VRAM-backed FP8 interior-layer attention cache steps (default 1 = Step 4->6, 0 = off)",
     )
     p_ren.add_argument("--listen", default="127.0.0.1:8765")
     p_ren.set_defaults(func=_cmd_render)

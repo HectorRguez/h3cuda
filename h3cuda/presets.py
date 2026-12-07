@@ -38,14 +38,13 @@ def frame_count(seconds: float, fps: int = DEFAULT_FPS) -> int:
 
 @dataclass(frozen=True)
 class RenderPreset:
-    """Blackwell FP8 default preset: 2 dense warmup + 20% Spark (cached mask), 6/8 Taylor skips, VRAM attn cache."""
+    """Blackwell FP8 default preset: 2 dense warmup + 20% Spark (cached mask), clean 6/8 Taylor skips."""
 
     attention: AttentionMode = "spark"
     spark_warmup: float = 0.25
     spark_topk: float = 0.20
     spark_reuse_mask: bool = True
     step_skips: int = 2
-    attn_cache_skips: int = 1
 
     def request_options(
         self,
@@ -54,7 +53,6 @@ class RenderPreset:
         checkpoint: str | None = None,
         attention: AttentionMode | None = None,
         step_skips: int | None = None,
-        attn_cache_skips: int | None = None,
     ) -> list[str]:
         """Build per-request `options` list for `POST /render` on the `h3cuda` HTTP server."""
         if mode not in ("broll", "fl2va", "ref2va", "presenter"):
@@ -68,10 +66,6 @@ class RenderPreset:
         if not (0 <= skips <= 3):
             raise ValueError(f"step_skips must be between 0 and 3, got {skips}")
 
-        ac_skips = self.attn_cache_skips if attn_cache_skips is None else attn_cache_skips
-        if not (0 <= ac_skips <= 2):
-            raise ValueError(f"attn_cache_skips must be between 0 and 2, got {ac_skips}")
-
         opts: list[str] = []
         if checkpoint:
             opts.append(f"checkpoint={checkpoint}")
@@ -84,7 +78,6 @@ class RenderPreset:
                 f"spark-reuse-mask={'on' if self.spark_reuse_mask else 'off'}",
             ])
         opts.append(f"step-skips={skips}")
-        opts.append(f"attn-cache-skips={ac_skips}")
         return opts
 
 
@@ -97,7 +90,6 @@ def render_options(
     checkpoint: str | None = None,
     attention: AttentionMode | None = None,
     step_skips: int | None = None,
-    attn_cache_skips: int | None = None,
 ) -> list[str]:
     """Return the default inference options for a render mode."""
     return DEFAULT_PRESET.request_options(
@@ -105,5 +97,4 @@ def render_options(
         checkpoint=checkpoint,
         attention=attention,
         step_skips=step_skips,
-        attn_cache_skips=attn_cache_skips,
     )

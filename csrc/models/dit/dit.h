@@ -40,7 +40,6 @@ struct RenderRequest {
   AttnMode attn_mode = AttnMode::Spark;
   float spark_warmup = 0.25f;       // 2 dense steps out of 8
   float skip_softmax_tau = 0.0f;    // Dense attention skip-softmax threshold (0 = exact)
-  int attn_cache_skips = 1;         // Default 1 = VRAM FP8 interior-layer attention cache (Step 4 -> 6)
   SparkConfig spark_cfg{};
   bool use_cuda_graph = true;
   bool copy_video_latents_to_host = true;  // Set false to keep target video latents GPU-resident into VideoVAE
@@ -105,12 +104,5 @@ class MiniMaxH3DiT {
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };
-
-// Thread-local cross-step attention-cache mode passed from sampler to DiT forward step:
-// 0 = normal, 1 = store interior MSA outputs into VRAM cache, 2 = reuse cached MSA outputs.
-inline int& current_step_attn_cache_mode_slot() noexcept {
-  thread_local int mode = 0;
-  return mode;
-}
 
 }  // namespace h3cuda

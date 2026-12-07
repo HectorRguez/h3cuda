@@ -37,7 +37,6 @@ class ServerConfig:
     cuda_graph: str = "on"
     knots: str = KNOTS_8STEP_SHIFT6
     step_skips: int = DEFAULT_PRESET.step_skips
-    attn_cache_skips: int = DEFAULT_PRESET.attn_cache_skips
     cuda_cache_path: Path | None = None
     extra_args: tuple[str, ...] = ()
 
@@ -53,8 +52,6 @@ class ServerConfig:
             raise ValueError(f"attention must be 'spark' or 'dense', got {self.attention!r}")
         if not (0 <= self.step_skips <= 3):
             raise ValueError(f"step_skips must be between 0 and 3, got {self.step_skips}")
-        if not (0 <= self.attn_cache_skips <= 2):
-            raise ValueError(f"attn_cache_skips must be between 0 and 2, got {self.attn_cache_skips}")
         ckpt = self.resolve_checkpoint()
         cmd = [
             str(self.engine_bin),
@@ -67,7 +64,6 @@ class ServerConfig:
             "--spark-topk", str(DEFAULT_PRESET.spark_topk),
             "--spark-reuse-mask", "on" if DEFAULT_PRESET.spark_reuse_mask else "off",
             "--step-skips", str(self.step_skips),
-            "--attn-cache-skips", str(self.attn_cache_skips),
             "--knots", self.knots,
             "--cuda-graph", self.cuda_graph,
             "--listen", self.listen,
@@ -145,7 +141,6 @@ class H3Server:
         checkpoint: str | None = None,
         attention: AttentionMode | None = None,
         step_skips: int | None = None,
-        attn_cache_skips: int | None = None,
         extra_options: list[str] | None = None,
     ) -> dict[str, Any]:
         if self._client is None:
@@ -163,13 +158,11 @@ class H3Server:
 
         resolved_attn = self.config.attention if attention is None else attention
         resolved_skips = self.config.step_skips if step_skips is None else step_skips
-        resolved_ac = self.config.attn_cache_skips if attn_cache_skips is None else attn_cache_skips
         options = render_options(
             mode=mode,
             checkpoint=target_ckpt,
             attention=resolved_attn,
             step_skips=resolved_skips,
-            attn_cache_skips=resolved_ac,
         )
         if extra_options:
             options.extend(extra_options)

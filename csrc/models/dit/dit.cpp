@@ -31,8 +31,6 @@ constexpr std::size_t kDualPartitionMinTotalVram = 80ULL << 30;  // 80 GiB
 constexpr std::size_t kDualPartitionHeadroom = 4ULL << 30;       // 4 GiB headroom for Arena/runtime
 constexpr std::size_t kMaxCachedGraphsPerPartition = 8;
 constexpr int kMaxCachedStepT = 4;                               // Max unique active timesteps per step (4 groups)
-constexpr int kAttnCacheStart = 10;                              // Interior layer range [10, 45) for opt-in MSA cache
-constexpr int kAttnCacheEnd = 45;
 constexpr int kQkvChunkM = 2560;                                 // 20x128 tokens: W_q(38.5MB)+Q_chunk(36.7MB)+act(13.8MB) = 89MB < 128MiB L2!
 
 int find_adaln_cache_index(const std::vector<float>& table, float t) {
@@ -119,8 +117,6 @@ struct GraphKey {
   int spark_block_size = 64;
   uint32_t spark_topk_bits = 0;
   uint32_t skip_softmax_tau_bits = 0;
-  int attn_cache_mode = 0;
-  int attn_cache_layers = 0;
 
   std::uintptr_t arena_base = 0;
   std::uintptr_t h_ptr = 0;
@@ -142,8 +138,6 @@ struct GraphKey {
   std::uintptr_t step_adaln_final_ptr = 0;
   std::uintptr_t delayed_scales_ptr = 0;
   std::uintptr_t delayed_amax_ptr = 0;
-  std::uintptr_t attn_cache_fp8_ptr = 0;
-  std::uintptr_t attn_cache_scales_ptr = 0;
 
   bool operator==(const GraphKey& o) const noexcept {
     return seq_len == o.seq_len && used_len == o.used_len && text_len == o.text_len &&
@@ -151,8 +145,7 @@ struct GraphKey {
            use_spark == o.use_spark && compute_spark_mask == o.compute_spark_mask &&
            spark_reuse_mask == o.spark_reuse_mask && use_delayed_scales == o.use_delayed_scales &&
            spark_block_size == o.spark_block_size && spark_topk_bits == o.spark_topk_bits &&
-           skip_softmax_tau_bits == o.skip_softmax_tau_bits && attn_cache_mode == o.attn_cache_mode &&
-           attn_cache_layers == o.attn_cache_layers && arena_base == o.arena_base && h_ptr == o.h_ptr &&
+           skip_softmax_tau_bits == o.skip_softmax_tau_bits && arena_base == o.arena_base && h_ptr == o.h_ptr &&
            vid_lat_ptr == o.vid_lat_ptr && aud_lat_ptr == o.aud_lat_ptr && vid_vel_ptr == o.vid_vel_ptr &&
            aud_vel_ptr == o.aud_vel_ptr && text_ptr == o.text_ptr && rope_ptr == o.rope_ptr &&
            t_freq_ptr == o.t_freq_ptr && inv_idx_ptr == o.inv_idx_ptr && comb_idx_ptr == o.comb_idx_ptr &&
@@ -160,8 +153,7 @@ struct GraphKey {
            aud_upd_mask_ptr == o.aud_upd_mask_ptr &&
            spark_mask_ptr == o.spark_mask_ptr && step_adaln_blocks_ptr == o.step_adaln_blocks_ptr &&
            step_adaln_final_ptr == o.step_adaln_final_ptr && delayed_scales_ptr == o.delayed_scales_ptr &&
-           delayed_amax_ptr == o.delayed_amax_ptr && attn_cache_fp8_ptr == o.attn_cache_fp8_ptr &&
-           attn_cache_scales_ptr == o.attn_cache_scales_ptr;
+           delayed_amax_ptr == o.delayed_amax_ptr;
   }
 };
 
@@ -495,8 +487,6 @@ struct WorkspaceBufs {
   DeviceBuffer d_step_adaln_final;   // Optional [kMaxCachedStepT, 10752] BF16 for precomputed AdaLN
   DeviceBuffer d_delayed_scales;     // [50 * 3] FP32 delayed scales (norm1, norm2, swiglu)
   DeviceBuffer d_delayed_amax;       // [50 * 3] FP32 live next-step amax trackers
-  DeviceBuffer d_attn_cache_fp8;     // Optional [num_cached, seq_len, 5376] FP8 for cross-step MSA cache
-  DeviceBuffer d_attn_cache_scales;  // Optional [num_cached] FP32 per-layer scales for cross-step MSA cache
 
   void free_all() noexcept {
     d_h.free();
@@ -518,8 +508,6 @@ struct WorkspaceBufs {
     d_step_adaln_final.free();
     d_delayed_scales.free();
     d_delayed_amax.free();
-    d_attn_cache_fp8.free();
-    d_attn_cache_scales.free();
   }
 };
 
@@ -579,17 +567,6 @@ struct MiniMaxH3DiT::Impl {
     std::size_t free_vram = 0;
     std::size_t total_vram = 0;
     H3CUDA_CUDA_CHECK(cudaMemGetInfo(&free_vram, &total_vram));
-
-    if (active && total_vram >= kDualPartitionMinTotalVram &&
-        free_vram < needed_bytes + kDualPartitionHeadroom &&
-        (ws.d_attn_cache_fp8 || ws.d_attn_cache_scales)) {
-      // Reclaim transient cross-step MSA cache first so dual-partition standby parking succeeds;
-      // sample() will re-allocate d_attn_cache_fp8 cleanly within the remaining free VRAM.
-      H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
-      ws.d_attn_cache_fp8.free();
-      ws.d_attn_cache_scales.free();
-      H3CUDA_CUDA_CHECK(cudaMemGetInfo(&free_vram, &total_vram));
-    }
 
     if (active) {
       const bool can_park_standby =
@@ -700,8 +677,7 @@ struct MiniMaxH3DiT::Impl {
 
   void run_dit_forward_eager(const PackedGrid& g, const SparkConfig& spark_cfg, bool use_spark,
                              bool compute_spark_mask, bool use_delayed_scales, float skip_softmax_tau,
-                             int attn_cache_mode, int attn_cache_layers, std::size_t spark_mask_stride,
-                             BlasEngine& blas, Arena& arena, cudaStream_t stream) {
+                             std::size_t spark_mask_stride, BlasEngine& blas, Arena& arena, cudaStream_t stream) {
     const WeightSet& w = *active;
     const int seq_len = g.seq_len;
     const int used_len = g.used_len;
@@ -807,35 +783,11 @@ struct MiniMaxH3DiT::Impl {
         }
 
         const bool fuse_msa_to_mlp = use_delayed_scales && blk.fc2.is_fp8 && blk.fc1.is_fp8;
-        const int attn_cache_end = kAttnCacheStart + attn_cache_layers;
-        const bool layer_in_cache =
-            (attn_cache_layers > 0) && (layer >= kAttnCacheStart) && (layer < attn_cache_end);
-        const bool store_msa_cache = (attn_cache_mode == 1) && layer_in_cache;
-        const bool reuse_msa_cache = (attn_cache_mode == 2) && layer_in_cache;
 
         // --- MSA sub-block ---
         {
           Arena::Scope msa_scope(arena);
-          if (reuse_msa_cache) {
-            qkv_act_ready = false;
-            auto* proj_out = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(seq_len) * dit_cfg::kDim);
-            const int cache_slot = layer - kAttnCacheStart;
-            const auto* cache_slot_fp8 =
-                ws.d_attn_cache_fp8.data<__nv_fp8_e4m3>() +
-                static_cast<std::size_t>(cache_slot) * static_cast<std::size_t>(seq_len) * dit_cfg::kDim;
-            const float* cache_slot_scale = ws.d_attn_cache_scales.data<float>() + cache_slot;
-            dequant_fp8_to_bf16(cache_slot_fp8, cache_slot_scale, proj_out,
-                                static_cast<int64_t>(seq_len) * dit_cfg::kDim, stream);
-            if (fuse_msa_to_mlp) {
-              residual_gate_add_rmsnorm_adaln_fp8_delayed(
-                  d_h, proj_out, adaln_chunks, /*gate_chunk_offset=*/2, blk.norm2_w, adaln_chunks,
-                  /*next_chunk_offset=*/3, d_combined_idx, shared_act_fp8, l_scales + 1, l_amax + 1, seq_len,
-                  dit_cfg::kDim, dit_cfg::kNormEps, stream);
-            } else {
-              residual_adaln_gate_add_bf16(d_h, proj_out, adaln_chunks, d_combined_idx, /*gate_chunk_offset=*/2,
-                                           seq_len, dit_cfg::kDim, stream);
-            }
-          } else {
+          {
             uint16_t* layer_mask =
                 d_spark_masks ? (d_spark_masks + static_cast<std::size_t>(layer) * spark_mask_stride) : nullptr;
             const bool need_spark_means =
@@ -976,7 +928,7 @@ struct MiniMaxH3DiT::Impl {
                 quantize_bf16_to_fp8_prescaled_sm120(attn_out, attn_fp8, act_scale,
                                                      static_cast<int64_t>(seq_len) * dit_cfg::kInnerDim, stream);
                 const bool use_fused_out =
-                    !store_msa_cache && !fuse_msa_to_mlp &&
+                    !fuse_msa_to_mlp &&
                     supports_fp8_gemm_fused_epilogue_sm120(seq_len, dit_cfg::kDim, dit_cfg::kInnerDim, attn_fp8,
                                                            blk.out_proj.fp8.data, d_h);
                 if (use_fused_out) {
@@ -987,15 +939,6 @@ struct MiniMaxH3DiT::Impl {
                   auto* proj_out = out_arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(seq_len) * dit_cfg::kDim);
                   blas.gemm_fp8_tn(seq_len, dit_cfg::kDim, dit_cfg::kInnerDim, attn_fp8, act_scale,
                                    blk.out_proj.fp8.data, blk.out_proj.fp8.scale, proj_out, blk.out_proj.bias, stream);
-                  if (store_msa_cache) {
-                    const int cache_slot = layer - kAttnCacheStart;
-                    auto* cache_slot_fp8 =
-                        ws.d_attn_cache_fp8.data<__nv_fp8_e4m3>() +
-                        static_cast<std::size_t>(cache_slot) * static_cast<std::size_t>(seq_len) * dit_cfg::kDim;
-                    float* cache_slot_scale = ws.d_attn_cache_scales.data<float>() + cache_slot;
-                    quantize_bf16_to_fp8_tensor(proj_out, cache_slot_fp8, cache_slot_scale,
-                                                static_cast<int64_t>(seq_len) * dit_cfg::kDim, stream);
-                  }
                   if (fuse_msa_to_mlp) {
                     residual_gate_add_rmsnorm_adaln_fp8_delayed(
                         d_h, proj_out, adaln_chunks, /*gate_chunk_offset=*/2, blk.norm2_w, adaln_chunks,
@@ -1010,15 +953,6 @@ struct MiniMaxH3DiT::Impl {
                 auto* proj_out = out_arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(seq_len) * dit_cfg::kDim);
                 blas.gemm_bf16_tn(seq_len, dit_cfg::kDim, dit_cfg::kInnerDim, attn_out, blk.out_proj.bf16.data,
                                   proj_out, blk.out_proj.bias, stream);
-                if (store_msa_cache) {
-                  const int cache_slot = layer - kAttnCacheStart;
-                  auto* cache_slot_fp8 =
-                      ws.d_attn_cache_fp8.data<__nv_fp8_e4m3>() +
-                      static_cast<std::size_t>(cache_slot) * static_cast<std::size_t>(seq_len) * dit_cfg::kDim;
-                  float* cache_slot_scale = ws.d_attn_cache_scales.data<float>() + cache_slot;
-                  quantize_bf16_to_fp8_tensor(proj_out, cache_slot_fp8, cache_slot_scale,
-                                              static_cast<int64_t>(seq_len) * dit_cfg::kDim, stream);
-                }
                 if (fuse_msa_to_mlp) {
                   residual_gate_add_rmsnorm_adaln_fp8_delayed(
                       d_h, proj_out, adaln_chunks, /*gate_chunk_offset=*/2, blk.norm2_w, adaln_chunks,
@@ -1110,10 +1044,8 @@ struct MiniMaxH3DiT::Impl {
               }
             }
 
-            const bool next_skips_msa = (attn_cache_mode == 2) && (attn_cache_layers > 0) &&
-                                        ((layer + 1) >= kAttnCacheStart) && ((layer + 1) < attn_cache_end);
             const bool fuse_mlp_to_next_msa = use_delayed_scales && w.has_adaln_cache &&
-                                              (layer + 1 < dit_cfg::kNumLayers) && !next_skips_msa &&
+                                              (layer + 1 < dit_cfg::kNumLayers) &&
                                               w.blocks[static_cast<std::size_t>(layer + 1)].qkv_proj.is_fp8;
             const bool use_fused_fc2 =
                 !fuse_mlp_to_next_msa &&
@@ -1210,8 +1142,7 @@ struct MiniMaxH3DiT::Impl {
   }
 
   GraphKey make_graph_key(const PackedGrid& g, const SparkConfig& spark_cfg, bool use_spark, bool compute_spark_mask,
-                          bool use_delayed_scales, float skip_softmax_tau, int attn_cache_mode, int attn_cache_layers,
-                          const Arena& arena) const noexcept {
+                          bool use_delayed_scales, float skip_softmax_tau, const Arena& arena) const noexcept {
     GraphKey k{};
     k.seq_len = g.seq_len;
     k.used_len = g.used_len;
@@ -1225,8 +1156,6 @@ struct MiniMaxH3DiT::Impl {
     k.spark_block_size = use_spark ? spark_cfg.block_size : 0;
     k.spark_topk_bits = use_spark ? float_to_bits(spark_cfg.topk_ratio) : 0u;
     k.skip_softmax_tau_bits = !use_spark ? float_to_bits(skip_softmax_tau) : 0u;
-    k.attn_cache_mode = (attn_cache_layers > 0) ? attn_cache_mode : 0;
-    k.attn_cache_layers = (k.attn_cache_mode != 0) ? attn_cache_layers : 0;
 
     k.arena_base = arena.base_addr();
     k.h_ptr = reinterpret_cast<std::uintptr_t>(ws.d_h.data());
@@ -1251,17 +1180,12 @@ struct MiniMaxH3DiT::Impl {
         active->has_adaln_cache ? reinterpret_cast<std::uintptr_t>(ws.d_step_adaln_final.data()) : 0u;
     k.delayed_scales_ptr = reinterpret_cast<std::uintptr_t>(ws.d_delayed_scales.data());
     k.delayed_amax_ptr = reinterpret_cast<std::uintptr_t>(ws.d_delayed_amax.data());
-    k.attn_cache_fp8_ptr =
-        (k.attn_cache_mode != 0) ? reinterpret_cast<std::uintptr_t>(ws.d_attn_cache_fp8.data()) : 0u;
-    k.attn_cache_scales_ptr =
-        (k.attn_cache_mode != 0) ? reinterpret_cast<std::uintptr_t>(ws.d_attn_cache_scales.data()) : 0u;
     return k;
   }
 
   bool run_dit_forward_step(const RenderRequest& req, const PackedSequence& packed, int step_idx, float t_video,
-                            float t_audio, bool use_spark, bool compute_spark_mask, int attn_cache_mode,
-                            int attn_cache_layers, std::size_t spark_mask_stride, BlasEngine& blas, Arena& arena,
-                            cudaStream_t stream) {
+                            float t_audio, bool use_spark, bool compute_spark_mask, std::size_t spark_mask_stride,
+                            BlasEngine& blas, Arena& arena, cudaStream_t stream) {
     const bool lock_audio = (req.audio_mode == AudioMode::LockSource);
     build_step_timesteps(packed, t_video, t_audio, lock_audio, step_ts);
 
@@ -1308,8 +1232,6 @@ struct MiniMaxH3DiT::Impl {
     }();
 
     const bool use_delayed_scales = (step_idx > 0);
-    const int eff_cache_mode = (attn_cache_layers > 0) ? attn_cache_mode : 0;
-    const int eff_cache_layers = (eff_cache_mode != 0) ? attn_cache_layers : 0;
     const float skip_softmax_tau = req.skip_softmax_tau;
 
     auto finish_delayed = [&]() {
@@ -1321,13 +1243,13 @@ struct MiniMaxH3DiT::Impl {
 
     if (!req.use_cuda_graph) {
       run_dit_forward_eager(packed.grid, eff_spark_cfg, use_spark, compute_spark_mask, use_delayed_scales,
-                            skip_softmax_tau, eff_cache_mode, eff_cache_layers, spark_mask_stride, blas, arena, stream);
+                            skip_softmax_tau, spark_mask_stride, blas, arena, stream);
       finish_delayed();
       return false;
     }
 
     const GraphKey key = make_graph_key(packed.grid, eff_spark_cfg, use_spark, compute_spark_mask, use_delayed_scales,
-                                        skip_softmax_tau, eff_cache_mode, eff_cache_layers, arena);
+                                        skip_softmax_tau, arena);
     for (auto& entry : active->graphs) {
       if (entry.key == key && entry.exec) {
         entry.exec.launch(stream);
@@ -1341,8 +1263,7 @@ struct MiniMaxH3DiT::Impl {
       CudaGraphExec exec;
       exec.capture(stream, [&]() {
         run_dit_forward_eager(packed.grid, eff_spark_cfg, use_spark, compute_spark_mask, use_delayed_scales,
-                              skip_softmax_tau, eff_cache_mode, eff_cache_layers, spark_mask_stride, blas, arena,
-                              stream);
+                              skip_softmax_tau, spark_mask_stride, blas, arena, stream);
       });
       exec.launch(stream);
       finish_delayed();
@@ -1354,7 +1275,7 @@ struct MiniMaxH3DiT::Impl {
     } catch (const std::exception& ex) {
       std::fprintf(stderr, "[dit] CUDA Graph capture failed (%s); falling back to eager step\n", ex.what());
       run_dit_forward_eager(packed.grid, eff_spark_cfg, use_spark, compute_spark_mask, use_delayed_scales,
-                            skip_softmax_tau, eff_cache_mode, eff_cache_layers, spark_mask_stride, blas, arena, stream);
+                            skip_softmax_tau, spark_mask_stride, blas, arena, stream);
       finish_delayed();
       return false;
     }
@@ -1448,40 +1369,6 @@ struct MiniMaxH3DiT::Impl {
       }
     }
 
-    // Optional opt-in VRAM-backed cross-step interior MSA cache (only allocated when attn_cache_skips > 0).
-    int attn_cache_layers = 0;
-    if (req.attn_cache_skips > 0 && g.seq_len > 0) {
-      const std::size_t slot_bytes = static_cast<std::size_t>(g.seq_len) * dit_cfg::kDim * sizeof(__nv_fp8_e4m3);
-      int num_cached = std::max(0, kAttnCacheEnd - kAttnCacheStart);
-      const std::size_t full_fp8_bytes = static_cast<std::size_t>(num_cached) * slot_bytes;
-      const std::size_t full_scale_bytes = static_cast<std::size_t>(num_cached) * sizeof(float);
-      if (ws.d_attn_cache_fp8.bytes() >= full_fp8_bytes && ws.d_attn_cache_scales.bytes() >= full_scale_bytes) {
-        attn_cache_layers = num_cached;
-      } else {
-        std::size_t free_vram = 0;
-        std::size_t total_vram = 0;
-        H3CUDA_CUDA_CHECK(cudaMemGetInfo(&free_vram, &total_vram));
-        const std::size_t avail_vram = free_vram + ws.d_attn_cache_fp8.bytes() + ws.d_attn_cache_scales.bytes();
-        constexpr std::size_t kHeadroom = 2ULL << 30;
-        if (avail_vram > kHeadroom) {
-          const std::size_t per_layer = slot_bytes + 16;
-          const int max_layers = static_cast<int>((avail_vram - kHeadroom) / per_layer);
-          num_cached = std::min(num_cached, max_layers);
-        } else {
-          num_cached = 0;
-        }
-        if (num_cached > 0) {
-          ws.d_attn_cache_fp8.alloc(static_cast<std::size_t>(num_cached) * slot_bytes);
-          ws.d_attn_cache_scales.alloc(static_cast<std::size_t>(num_cached) * sizeof(float));
-          attn_cache_layers = num_cached;
-        } else {
-          std::fprintf(stderr,
-                       "[dit] Opt-in attn_cache_skips=%d disabled: insufficient free VRAM (%.2f GiB free)\n",
-                       req.attn_cache_skips, static_cast<double>(free_vram) / (1024.0 * 1024.0 * 1024.0));
-        }
-      }
-    }
-
     // Upload static per-render arrays and initial latents asynchronously (packed stays live across sample()).
     ws.d_rope_table.copy_from_host(packed.rope_table.data(), packed.rope_table.size() * sizeof(__nv_bfloat16), stream);
     if (num_video_rows > 0) {
@@ -1567,9 +1454,8 @@ struct MiniMaxH3DiT::Impl {
 
     auto forward_cb = [&](int step_idx, float t_video, float t_audio, bool use_spark,
                           bool compute_spark_mask) -> bool {
-      const int attn_cache_mode = current_step_attn_cache_mode_slot();
       return run_dit_forward_step(req, packed, step_idx, t_video, t_audio, use_spark, compute_spark_mask,
-                                  attn_cache_mode, attn_cache_layers, spark_mask_stride, blas, arena, stream);
+                                  spark_mask_stride, blas, arena, stream);
     };
 
     return run_euler_flow_sampler(req, packed, step_bufs, forward_cb, stream);
