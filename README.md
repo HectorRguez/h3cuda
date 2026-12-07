@@ -6,7 +6,7 @@ Serving MiniMax-H3 with `vLLM-Omni` requires an expensive B200 GPU and over two 
 
 `h3cuda` removes PyTorch completely, runs official HuggingFace weights directly in native Blackwell FP8 with the full BF16 Video VAE, and delivers **near-full visual parity with `fal.ai`'s post-trained H3 Turbo at 6× lower cost**. 
 
-Compared to `tela`, it runs 30% faster on the same RTX PRO 6000, avoids INT8 fine-detail artifacts, and holds exact reference portrait framing, making it a noticeably stronger self-hosted stack for **lip-synced talking avatars**.
+Compared to `tela`, it runs 30% faster on the same RTX PRO 6000, avoids INT8 fine-detail artifacts, and holds exact reference portrait framing.
 
 <p>
   <picture>
