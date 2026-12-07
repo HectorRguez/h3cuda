@@ -26,13 +26,13 @@ Every comparison below runs the **default out-of-the-box setup** on identical pr
 
 All three render this baseline scene cleanly at matched scale: `h3cuda` tracks hosted `fal.ai` H3 Turbo in wet cobblestone reflections, warm paper lanterns, and smooth dolly motion, while `tela` holds similar overall quality with slightly softer reflections.
 
-### Image-to-Video: Hohmann Orbital Transfer
+### Image-to-Video: Orbital Transfer with tiny font
 
 ![3-way comparison of Hohmann orbital transfer fine text and motion across fal.ai H3 Turbo, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/orbital_5s_3way_preview.webp?v=8)
 
 Hosted `fal.ai` H3 Turbo and `h3cuda` keep the orbital diagram geometry and `"v = 6.84 km/s · e = 0.965"` readable through the final frame (`fal.ai` keeps `"VEHICLE"` slightly cleaner than `h3cuda`). `tela` shoots a thin cyan streak upward from the spacecraft and the trailing `"0.965"` drifts in the final second where the streak crosses it.
 
-### Reference Lip-Sync
+### Reference-to-video with audio
 
 ![3-way comparison of studio pop-filter wire mesh lip-sync across fal.ai H3 Turbo, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/popfilter_5s_3way_preview.webp?v=4)
 
