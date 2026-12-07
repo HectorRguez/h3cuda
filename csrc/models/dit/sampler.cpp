@@ -176,7 +176,7 @@ SampleResult run_euler_flow_sampler(const RenderRequest& req, const PackedSequen
   const std::vector<bool> skip_mask = build_skip_mask(sched.steps, req.step_skips);
 
   const int num_video_rows = packed.grid.cond_rows + packed.grid.video_rows;
-  const int num_audio_rows = packed.grid.audio_rows;
+  const int num_audio_rows = packed.grid.cond_audio_rows + packed.grid.audio_rows;
   const bool lock_audio = (req.audio_mode == AudioMode::LockSource);
 
   int num_dense_warmup = sched.steps;
@@ -260,14 +260,16 @@ SampleResult run_euler_flow_sampler(const RenderRequest& req, const PackedSequen
                                     cudaMemcpyDeviceToHost, stream));
   }
 
-  // Extract final target audio latents.
+  // Extract final target audio latents (slicing off leading cond_audio_rows).
   const std::size_t target_audio_floats = static_cast<std::size_t>(packed.grid.audio_rows) * dit_cfg::kAudioPatchDim;
   result.audio_latents.resize(target_audio_floats);
   if (target_audio_floats > 0) {
     if (lock_audio && packed.locked_audio_latents.size() == target_audio_floats) {
       result.audio_latents = packed.locked_audio_latents;
     } else {
-      H3CUDA_CUDA_CHECK(cudaMemcpyAsync(result.audio_latents.data(), bufs.d_audio_latents,
+      const float* d_target_audio =
+          bufs.d_audio_latents + static_cast<std::size_t>(packed.grid.cond_audio_rows) * dit_cfg::kAudioPatchDim;
+      H3CUDA_CUDA_CHECK(cudaMemcpyAsync(result.audio_latents.data(), d_target_audio,
                                       target_audio_floats * sizeof(float), cudaMemcpyDeviceToHost, stream));
     }
   }

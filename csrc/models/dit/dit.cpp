@@ -700,7 +700,7 @@ struct MiniMaxH3DiT::Impl {
     const int used_len = g.used_len;
     const int text_len = g.text_len;
     const int num_video_rows = g.cond_rows + g.video_rows;
-    const int num_audio_rows = g.audio_rows;
+    const int num_audio_rows = g.cond_audio_rows + g.audio_rows;
     constexpr int M_t = dit_cfg::kFixedTimeBatch;
 
     Arena::Scope step_scope(arena);
@@ -1082,7 +1082,7 @@ struct MiniMaxH3DiT::Impl {
     k.used_len = g.used_len;
     k.text_len = g.text_len;
     k.num_video_rows = g.cond_rows + g.video_rows;
-    k.num_audio_rows = g.audio_rows;
+    k.num_audio_rows = g.cond_audio_rows + g.audio_rows;
     k.use_spark = use_spark;
     k.compute_spark_mask = use_spark ? compute_spark_mask : false;
     k.spark_reuse_mask = use_spark ? spark_cfg.reuse_mask : false;
@@ -1229,7 +1229,7 @@ struct MiniMaxH3DiT::Impl {
     const PackedSequence packed = build_packed_sequence(req, active->rope_inv_freq.data());
     const PackedGrid& g = packed.grid;
     const int num_video_rows = g.cond_rows + g.video_rows;
-    const int num_audio_rows = g.audio_rows;
+    const int num_audio_rows = g.cond_audio_rows + g.audio_rows;
 
     // Size scratch Arena BEFORE any capture so base_addr() stays invariant across all steps.
     const std::size_t spark_mask_u32 =

@@ -26,8 +26,11 @@ def test_comfyui_node_mappings_and_schemas():
     i2v_in = MiniMaxH3BlackwellI2V.INPUT_TYPES()["required"]
     assert "first_frame" in i2v_in
 
-    ref_in = MiniMaxH3BlackwellRef2VA.INPUT_TYPES()["required"]
-    assert "ref_image" in ref_in and "ref_audio" in ref_in
+    ref_schema = MiniMaxH3BlackwellRef2VA.INPUT_TYPES()
+    assert "ref_image" in ref_schema["required"] and "audio_mode" in ref_schema["required"]
+    assert "ref_audio" in ref_schema["optional"]
+    assert "ref_image_2" in ref_schema["optional"]
+    assert "ref_image_3" in ref_schema["optional"]
 
 
 def test_comfyui_root_entrypoint_loads_like_custom_node():
@@ -73,7 +76,25 @@ def test_build_comfy_payload_defaults_and_overrides():
         audio="forced",
     )
     assert p_ref["frames"] == 124
+    assert p_ref["mode"] == "presenter"
     assert p_ref["audio"] == "forced"
     assert p_ref["refs"] == ["/tmp/img.png", "/tmp/a.wav"]
     assert "attention=dense" in p_ref["options"]
     assert "step-skips=2" in p_ref["options"]
+
+    p_ref_gen = build_comfy_payload(
+        prompt="subject in cafe",
+        out_path=Path("/tmp/ref_gen.mp4"),
+        mode="ref2va",
+        seconds=5.0,
+        width=1344,
+        height=768,
+        seed=7,
+        attention="spark",
+        step_skips=2,
+        refs=[Path("/tmp/img.png")],
+        audio="generate",
+    )
+    assert p_ref_gen["mode"] == "ref2va"
+    assert p_ref_gen["audio"] == "generate"
+    assert p_ref_gen["refs"] == ["/tmp/img.png"]

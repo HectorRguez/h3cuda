@@ -160,6 +160,7 @@ int cmd_render(int argc, char** argv) {
   h3cuda::ServerOptions opts;
   h3cuda::RenderJob job;
   bool has_frames = false;
+  bool has_audio = false;
   double seconds = -1.0;
 
   for (int i = 2; i < argc; ++i) {
@@ -197,6 +198,7 @@ int cmd_render(int argc, char** argv) {
       job.seed = std::stoi(require_val(i, argc, argv, a));
     } else if (a == "--audio") {
       job.audio = require_val(i, argc, argv, a);
+      has_audio = true;
     } else if (a == "--crf") {
       job.crf = std::stoi(require_val(i, argc, argv, a));
     } else if (a == "--pix-fmt") {
@@ -221,13 +223,18 @@ int cmd_render(int argc, char** argv) {
   if (!has_frames && seconds > 0.0) {
     job.frames = frames_from_seconds(seconds);
   }
-  if ((job.mode_hint == "presenter" || job.mode_hint == "ref2va") && job.audio == "none" && !job.refs.empty()) {
-    // Auto-enable forced audio if an audio ref was supplied in presenter mode.
+  if (!has_audio && (job.mode_hint == "presenter" || job.mode_hint == "ref2va")) {
+    bool has_audio_ref = false;
     for (const auto& r : job.refs) {
       if (r.ends_with(".wav") || r.ends_with(".mp3") || r.ends_with(".flac") || r.ends_with(".m4a")) {
-        job.audio = "forced";
+        has_audio_ref = true;
         break;
       }
+    }
+    if (job.mode_hint == "presenter" && has_audio_ref) {
+      job.audio = "forced";
+    } else {
+      job.audio = "generate";
     }
   }
 

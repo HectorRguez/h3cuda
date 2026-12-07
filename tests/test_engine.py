@@ -117,3 +117,34 @@ def test_server_render_step_skips_and_attention_override():
     assert "attention=dense" in payload2["options"]
     assert "step-skips=0" in payload2["options"]
     assert "attn-cache-skips=0" in payload2["options"]
+
+
+def test_server_render_ref2va_without_and_with_lipsync():
+    srv = H3Server(ServerConfig(models_dir=Path("/models"), partition="fl2va"))
+    mock_resp = MagicMock()
+    mock_resp.json.return_value = {"status": "ok"}
+    srv._client = MagicMock()
+    srv._client.post.return_value = mock_resp
+
+    # Image-only Ref2VA without lip-sync: auto-swaps to ref2va checkpoint and generates audio by default.
+    srv.render(prompt="subject walks down street", out=Path("/outputs/ref_gen.mp4"), mode="ref2va", seconds=5.0, refs=[Path("/tmp/subj.png")])
+    p1 = srv._client.post.call_args.kwargs["json"]
+    assert p1["mode"] == "ref2va"
+    assert p1["audio"] == "generate"
+    assert p1["refs"] == ["/tmp/subj.png"]
+    assert "checkpoint=/models/dit_ref2va_fp8.safetensors" in p1["options"]
+
+    # Silent image-only Ref2VA: respects explicit audio="none".
+    srv.render(prompt="subject walks", out=Path("/outputs/ref_none.mp4"), mode="ref2va", seconds=5.0, refs=[Path("/tmp/subj.png")], audio="none")
+    p2 = srv._client.post.call_args.kwargs["json"]
+    assert p2["audio"] == "none"
+
+    # Lip-sync presenter mode with audio ref defaults to audio="forced".
+    srv.render(prompt="speaking", out=Path("/outputs/lip.mp4"), mode="presenter", seconds=5.0, refs=[Path("/tmp/subj.png"), Path("/tmp/voice.wav")])
+    p3 = srv._client.post.call_args.kwargs["json"]
+    assert p3["audio"] == "forced"
+
+    # Presenter mode with image-only ref safely falls back to audio="generate".
+    srv.render(prompt="speaking", out=Path("/outputs/no_drv.mp4"), mode="presenter", seconds=5.0, refs=[Path("/tmp/subj.png")])
+    p4 = srv._client.post.call_args.kwargs["json"]
+    assert p4["audio"] == "generate"

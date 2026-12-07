@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from typing import Literal
 
 Partition = Literal["fl2va", "ref2va"]
-RenderMode = Literal["broll", "fl2va", "presenter"]
+RenderMode = Literal["broll", "fl2va", "ref2va", "presenter"]
+AudioMode = Literal["none", "generate", "forced"]
 AttentionMode = Literal["spark", "dense"]
 
 DEFAULT_WIDTH = 1344
@@ -56,7 +57,7 @@ class RenderPreset:
         attn_cache_skips: int | None = None,
     ) -> list[str]:
         """Build per-request `options` list for `POST /render` on the `h3cuda` HTTP server."""
-        if mode not in ("broll", "fl2va", "presenter"):
+        if mode not in ("broll", "fl2va", "ref2va", "presenter"):
             raise ValueError(f"Unsupported render mode: {mode!r}")
 
         attn = self.attention if attention is None else attention

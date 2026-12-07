@@ -156,7 +156,7 @@ class H3Server:
         resolved_frames = frames if frames is not None else frame_count(seconds if seconds is not None else 10.0)
 
         target_ckpt = checkpoint
-        if target_ckpt is None and mode == "presenter" and self.config.partition != "ref2va":
+        if target_ckpt is None and mode in ("ref2va", "presenter") and self.config.partition != "ref2va":
             target_ckpt = str(self.config.resolve_checkpoint("ref2va"))
         elif target_ckpt is None and mode in ("broll", "fl2va") and self.config.partition != "fl2va":
             target_ckpt = str(self.config.resolve_checkpoint("fl2va"))
@@ -174,9 +174,20 @@ class H3Server:
         if extra_options:
             options.extend(extra_options)
 
-        resolved_audio = audio if audio is not None else ("forced" if mode == "presenter" else "none")
+        audio_exts = (".wav", ".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wma", ".aiff", ".aif")
+        has_audio_ref = bool(refs) and any(str(r).lower().endswith(audio_exts) for r in refs)
+        if audio is not None:
+            resolved_audio = audio
+        elif mode == "presenter":
+            resolved_audio = "forced" if has_audio_ref else "generate"
+        elif mode == "ref2va":
+            resolved_audio = "generate"
+        else:
+            resolved_audio = "none"
+
         payload: dict[str, Any] = {
             "prompt": prompt,
+            "mode": mode,
             "size": f"{width}x{height}",
             "frames": resolved_frames,
             "seed": seed,

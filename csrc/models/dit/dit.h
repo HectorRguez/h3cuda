@@ -59,6 +59,14 @@ struct RenderRequest {
   };
   std::vector<VisualCond> visual_conds;
 
+  // Standalone reference audio latents for voice cloning (Ref2VA when audio_mode != LockSource):
+  // each [2 * audio_t, 32] FP32 (channel-major).
+  struct AudioCond {
+    std::vector<float> latents;
+    int audio_t = 0;
+  };
+  std::vector<AudioCond> audio_conds;
+
   // Driving/forced audio latents (LockSource): [2 * drive_t, 32] FP32
   std::vector<float> locked_audio_latents;
   int locked_audio_t = 0;

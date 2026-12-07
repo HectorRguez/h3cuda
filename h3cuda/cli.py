@@ -38,17 +38,20 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 
 def _cmd_render(args: argparse.Namespace) -> int:
     frames = args.frames if args.frames is not None else frame_count(args.seconds)
+    refs: list[str] = list(args.ref_image or [])
+    if args.ref_audio:
+        refs.append(args.ref_audio)
+    use_ref2va = args.mode in ("ref2va", "presenter") or bool(refs)
     cfg = ServerConfig(
         models_dir=Path(args.models_dir),
         cache_dir=Path(args.cache_dir),
         engine_bin=Path(args.engine_bin),
-        partition="ref2va" if args.mode == "presenter" else "fl2va",
+        partition="ref2va" if use_ref2va else "fl2va",
         listen=args.listen,
         attention=args.attention,
         step_skips=args.step_skips,
         attn_cache_skips=args.attn_cache_skips,
     )
-    refs = [p for p in (args.ref_image, args.ref_audio) if p]
 
     with H3Server(cfg) as srv:
         res = srv.render(
@@ -61,6 +64,7 @@ def _cmd_render(args: argparse.Namespace) -> int:
             seed=args.seed,
             first_frame=args.first_frame,
             refs=refs or None,
+            audio=args.audio,
             attention=args.attention,
             step_skips=args.step_skips,
             attn_cache_skips=args.attn_cache_skips,
@@ -136,15 +140,26 @@ def build_parser() -> argparse.ArgumentParser:
     add_common(p_ren)
     p_ren.add_argument("--prompt", required=True)
     p_ren.add_argument("-o", "--out", required=True)
-    p_ren.add_argument("--mode", choices=("broll", "fl2va", "presenter"), default="broll")
+    p_ren.add_argument("--mode", choices=("broll", "fl2va", "ref2va", "presenter"), default="broll")
     p_ren.add_argument("--seconds", type=float, default=10.0)
     p_ren.add_argument("--frames", type=int, default=None)
     p_ren.add_argument("--width", type=int, default=DEFAULT_WIDTH)
     p_ren.add_argument("--height", type=int, default=DEFAULT_HEIGHT)
     p_ren.add_argument("--seed", type=int, default=42)
     p_ren.add_argument("--first-frame", default=None)
-    p_ren.add_argument("--ref-image", default=None)
-    p_ren.add_argument("--ref-audio", default=None)
+    p_ren.add_argument(
+        "--ref-image",
+        action="append",
+        default=[],
+        help="Reference image path for Ref2VA (repeatable for multi-reference scenes)",
+    )
+    p_ren.add_argument("--ref-audio", default=None, help="Optional reference or driving audio path")
+    p_ren.add_argument(
+        "--audio",
+        choices=("none", "generate", "forced"),
+        default=None,
+        help="Audio mode: 'generate' (synthesize speech/SFX, or clone voice if --ref-audio given), 'forced' (lip-sync lock), or 'none'",
+    )
     p_ren.add_argument("--attention", choices=("spark", "dense"), default="spark")
     p_ren.add_argument(
         "--step-skips",

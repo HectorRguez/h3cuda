@@ -83,7 +83,7 @@ def _decode_mp4_to_comfy_image(mp4_path: Path, width: int, height: int) -> Any:
 
 
 def _decode_mp4_audio_to_comfy(mp4_path: Path, sample_rate: int = 32000) -> dict[str, Any]:
-    """Decode stereo audio track from MP4 into a ComfyUI AUDIO dict."""
+    """Decode stereo audio track from MP4 into a ComfyUI AUDIO dict (returns empty stereo buffer if silent)."""
     import numpy as np
     import torch
 
@@ -92,9 +92,12 @@ def _decode_mp4_audio_to_comfy(mp4_path: Path, sample_rate: int = 32000) -> dict
             "ffmpeg", "-v", "error", "-i", str(mp4_path),
             "-vn", "-ac", "2", "-ar", str(sample_rate), "-f", "f32le", "pipe:1",
         ],
-        check=True,
+        check=False,
         stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
     )
+    if proc.returncode != 0 or not proc.stdout:
+        return {"waveform": torch.zeros((1, 2, 0), dtype=torch.float32), "sample_rate": sample_rate}
     samples = np.frombuffer(proc.stdout, dtype=np.float32).reshape(-1, 2).T.copy()
     return {"waveform": torch.from_numpy(samples).unsqueeze(0), "sample_rate": sample_rate}
 
@@ -116,6 +119,7 @@ def build_comfy_payload(
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "prompt": prompt,
+        "mode": mode,
         "size": f"{width}x{height}",
         "frames": frame_count(seconds),
         "seed": int(seed),
@@ -224,7 +228,7 @@ class MiniMaxH3BlackwellI2V:
 
 
 class MiniMaxH3BlackwellRef2VA:
-    """Reference Image + Audio Lip-Sync (Ref2VA) node backed by `h3cuda`."""
+    """Reference-to-Video (Ref2VA) node backed by `h3cuda` — works with or without lip-sync audio."""
 
     CATEGORY = "MiniMax-H3 Blackwell"
     RETURN_TYPES = ("IMAGE", "AUDIO", "STRING")
@@ -233,14 +237,22 @@ class MiniMaxH3BlackwellRef2VA:
 
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:
-        req = {"ref_image": ("IMAGE",), "ref_audio": ("AUDIO",)}
+        req: dict[str, Any] = {
+            "ref_image": ("IMAGE",),
+            "audio_mode": (["generate", "forced", "none"], {"default": "generate"}),
+        }
         req.update(_common_inputs())
-        return {"required": req}
+        opt: dict[str, Any] = {
+            "ref_audio": ("AUDIO",),
+            "ref_image_2": ("IMAGE",),
+            "ref_image_3": ("IMAGE",),
+        }
+        return {"required": req, "optional": opt}
 
     def generate(
         self,
         ref_image: Any,
-        ref_audio: dict[str, Any],
+        audio_mode: str,
         prompt: str,
         seconds: float,
         width: int,
@@ -249,18 +261,38 @@ class MiniMaxH3BlackwellRef2VA:
         attention: str,
         step_skips: int,
         server_url: str,
+        ref_audio: dict[str, Any] | None = None,
+        ref_image_2: Any = None,
+        ref_image_3: Any = None,
     ) -> tuple[Any, dict[str, Any], str]:
+        if audio_mode == "forced" and ref_audio is None:
+            raise ValueError(
+                "audio_mode='forced' (lip-sync) requires ref_audio; use audio_mode='generate' or 'none' for Ref2VA without lip-sync"
+            )
         out_mp4 = _output_mp4_path("h3cuda_ref2va", seed)
         with tempfile.TemporaryDirectory(prefix="h3cuda_comfy_") as tmp:
-            img_path = Path(tmp) / "ref_image.png"
-            wav_path = Path(tmp) / "ref_audio.wav"
-            _save_comfy_image_png(ref_image, img_path)
-            _save_comfy_audio_wav(ref_audio, wav_path)
+            refs: list[Path] = []
+            for idx, img in enumerate((ref_image, ref_image_2, ref_image_3), start=1):
+                if img is not None:
+                    img_path = Path(tmp) / f"ref_image_{idx}.png"
+                    _save_comfy_image_png(img, img_path)
+                    refs.append(img_path)
+            if ref_audio is not None:
+                wav_path = Path(tmp) / "ref_audio.wav"
+                _save_comfy_audio_wav(ref_audio, wav_path)
+                refs.append(wav_path)
             payload = build_comfy_payload(
-                prompt=prompt, out_path=out_mp4, mode="presenter",
-                seconds=seconds, width=width, height=height, seed=seed,
-                attention=attention, step_skips=step_skips,
-                refs=[img_path, wav_path], audio="forced",
+                prompt=prompt,
+                out_path=out_mp4,
+                mode="presenter" if audio_mode == "forced" else "ref2va",
+                seconds=seconds,
+                width=width,
+                height=height,
+                seed=seed,
+                attention=attention,
+                step_skips=step_skips,
+                refs=refs,
+                audio=audio_mode,
             )
             _post_render(server_url, payload)
         return (
@@ -279,5 +311,5 @@ NODE_CLASS_MAPPINGS = {
 NODE_DISPLAY_NAME_MAPPINGS = {
     "MiniMaxH3BlackwellT2V": "MiniMax-H3 Blackwell (T2V)",
     "MiniMaxH3BlackwellI2V": "MiniMax-H3 Blackwell (I2V / FL2VA)",
-    "MiniMaxH3BlackwellRef2VA": "MiniMax-H3 Blackwell (Ref2VA Lip-Sync)",
+    "MiniMaxH3BlackwellRef2VA": "MiniMax-H3 Blackwell (Ref2VA / Lip-Sync)",
 }

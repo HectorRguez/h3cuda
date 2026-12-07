@@ -76,10 +76,12 @@ struct PackedGrid {
 
   int text_len = 0;
   int cond_rows = 0;
+  int cond_audio_rows = 0;
   int used_len = 0;
   int seq_len = 0;
 
   int cond_start = 0;
+  int cond_audio_start = 0;
   int audio_start = 0;
   int video_start = 0;
 };

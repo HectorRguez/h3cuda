@@ -872,7 +872,8 @@ RenderMetrics RenderEngine::render(const RenderJob& job) {
     }
   }
 
-  // Encode driving audio via Audio VAE when LockSource is active.
+  // Encode driving audio via Audio VAE when LockSource is active, or standalone reference audio(s)
+  // for voice-cloning Ref2VA when audio_mode != LockSource.
   AudioStereo32k driving_audio;
   if (req.audio_mode == AudioMode::LockSource) {
     if (driving_audio_path.empty()) {
@@ -885,6 +886,14 @@ RenderMetrics RenderEngine::render(const RenderJob& job) {
     req.locked_audio_latents =
         audio_vae_.encode_stereo(driving_audio.pcm, driving_audio.num_samples, out_t_enc, blas_, arena_, stream_);
     req.locked_audio_t = out_t_enc;
+  } else if (req.mode == TaskMode::Ref2VA && num_standalone_ref_audios > 0) {
+    ensure_audio_vae();
+    for (const auto& ap : ref_audio_paths) {
+      AudioStereo32k ref_aud = load_audio_stereo_32k(ap, /*max_sec=*/15.0);
+      int out_t_enc = 0;
+      auto lat = audio_vae_.encode_stereo(ref_aud.pcm, ref_aud.num_samples, out_t_enc, blas_, arena_, stream_);
+      req.audio_conds.push_back(RenderRequest::AudioCond{std::move(lat), out_t_enc});
+    }
   }
   const auto t_enc1 = Clock::now();
 

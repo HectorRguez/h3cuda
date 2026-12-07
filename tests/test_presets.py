@@ -41,6 +41,10 @@ def test_render_options_variants():
     assert "step-skips=2" in pres
     assert "attn-cache-skips=1" in pres
 
+    ref = render_options("ref2va", checkpoint="/models/dit_ref2va_fp8.safetensors")
+    assert ref[0] == "checkpoint=/models/dit_ref2va_fp8.safetensors"
+    assert "attention=spark" in ref
+
     exact = render_options("broll", step_skips=0, attn_cache_skips=0)
     assert "step-skips=0" in exact
     assert "attn-cache-skips=0" in exact

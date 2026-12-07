@@ -166,9 +166,40 @@ PackedSequence build_packed_sequence(const RenderRequest& req, const float* inv_
     }
   }
 
+  // Resolve standalone reference audio conditioning (Ref2VA voice cloning when audio is NOT locked).
+  // Kept strictly empty in LockSource (lip-sync) mode so target video stays +1 step from <Picture 1>.
+  struct ResolvedAudioCond {
+    const RenderRequest::AudioCond* src = nullptr;
+    int audio_t = 0;
+    int rows = 0;
+  };
+  std::vector<ResolvedAudioCond> audio_conds;
+  int cond_audio_rows = 0;
+  const bool lock_audio = (req.audio_mode == AudioMode::LockSource);
+  if (req.mode == TaskMode::Ref2VA && !lock_audio) {
+    audio_conds.reserve(req.audio_conds.size());
+    for (std::size_t idx = 0; idx < req.audio_conds.size(); ++idx) {
+      const auto& ac = req.audio_conds[idx];
+      if (ac.audio_t <= 0) continue;
+      ResolvedAudioCond rac{};
+      rac.src = &ac;
+      rac.audio_t = ac.audio_t;
+      rac.rows = g.audio_channels * ac.audio_t;
+      const std::size_t expected_floats = static_cast<std::size_t>(rac.rows) * dit_cfg::kAudioPatchDim;
+      if (ac.latents.size() != expected_floats) {
+        throw std::invalid_argument("AudioCond[" + std::to_string(idx) + "] latent float count mismatch: expected " +
+                                    std::to_string(expected_floats) + ", got " + std::to_string(ac.latents.size()));
+      }
+      cond_audio_rows += rac.rows;
+      audio_conds.push_back(rac);
+    }
+  }
+
   g.cond_rows = cond_rows;
+  g.cond_audio_rows = cond_audio_rows;
   g.cond_start = g.text_len;
-  g.audio_start = g.cond_start + g.cond_rows;
+  g.cond_audio_start = g.cond_start + g.cond_rows;
+  g.audio_start = g.cond_audio_start + g.cond_audio_rows;
   g.video_start = g.audio_start + g.audio_rows;
   g.used_len = g.video_start + g.video_rows;
   g.seq_len = static_cast<int>(align_up(static_cast<std::size_t>(g.used_len), dit_cfg::kSeqAlign));
@@ -181,9 +212,14 @@ PackedSequence build_packed_sequence(const RenderRequest& req, const float* inv_
   const int total_img_rows = g.cond_rows + g.video_rows;
   pack.img_pos.resize(static_cast<std::size_t>(total_img_rows));
   pack.update_mask.assign(static_cast<std::size_t>(total_img_rows), 0);
-  pack.audio_pos.resize(static_cast<std::size_t>(g.audio_rows));
-  const bool lock_audio = (req.audio_mode == AudioMode::LockSource);
-  pack.audio_update_mask.assign(static_cast<std::size_t>(g.audio_rows), lock_audio ? uint8_t{0} : uint8_t{1});
+  const int total_audio_rows = g.cond_audio_rows + g.audio_rows;
+  pack.audio_pos.resize(static_cast<std::size_t>(total_audio_rows));
+  pack.audio_update_mask.assign(static_cast<std::size_t>(total_audio_rows), 0);
+  if (!lock_audio) {
+    for (int i = g.cond_audio_rows; i < total_audio_rows; ++i) {
+      pack.audio_update_mask[static_cast<std::size_t>(i)] = 1;
+    }
+  }
 
   // 1. Text slice [0 .. L)
   for (int i = 0; i < g.text_len; ++i) {
@@ -262,14 +298,36 @@ PackedSequence build_packed_sequence(const RenderRequest& req, const float* inv_
     }
   }
 
-  // 3. Target Audio slice [audio_start .. audio_start + audio_rows) (channel-major)
+  // 2b. Standalone Reference Audio slice [cond_audio_start .. cond_audio_start + cond_audio_rows)
+  //     (Ref2VA voice cloning when audio is NOT locked).
   const double w_left = target_w_grid.front();
   const double w_right = target_w_grid.back();
+  int aud_cursor = 0;
+  int aud_seq_cursor = g.cond_audio_start;
+  for (const auto& rac : audio_conds) {
+    for (int ch = 0; ch < g.audio_channels; ++ch) {
+      const double w_ch = (ch == 0) ? w_left : w_right;
+      for (int k = 0; k < rac.audio_t; ++k) {
+        const std::size_t row = static_cast<std::size_t>(aud_seq_cursor);
+        pack.position_ids[row * 3 + 0] = origin + static_cast<double>(k);
+        pack.position_ids[row * 3 + 1] = 0.0;
+        pack.position_ids[row * 3 + 2] = w_ch;
+        pack.token_tags[row] = dit_cfg::kTagAudio;
+        pack.timestep_group[row] = 2;  // 0.999 conditioning anchor (matches precomputed AdaLN table)
+        pack.audio_pos[static_cast<std::size_t>(aud_cursor)] = aud_seq_cursor;
+        ++aud_cursor;
+        ++aud_seq_cursor;
+      }
+    }
+    origin += static_cast<double>(rac.audio_t);
+  }
+
+  // 3. Target Audio slice [audio_start .. audio_start + audio_rows) (channel-major)
   for (int ch = 0; ch < g.audio_channels; ++ch) {
     const double w_ch = (ch == 0) ? w_left : w_right;
     for (int k = 0; k < g.audio_t; ++k) {
-      const int aud_idx = ch * g.audio_t + k;
-      const int row_i = g.audio_start + aud_idx;
+      const int aud_idx = g.cond_audio_rows + ch * g.audio_t + k;
+      const int row_i = g.audio_start + ch * g.audio_t + k;
       const std::size_t row = static_cast<std::size_t>(row_i);
       pack.position_ids[row * 3 + 0] = origin + static_cast<double>(k);
       pack.position_ids[row * 3 + 1] = 0.0;
@@ -357,8 +415,10 @@ PackedSequence build_packed_sequence(const RenderRequest& req, const float* inv_
     }
   }
 
-  // Initial audio latents [2 * audio_t, 32] FP32.
-  pack.init_audio_latents.assign(static_cast<std::size_t>(g.audio_rows) * dit_cfg::kAudioPatchDim, 0.0f);
+  // Initial audio latents [(cond_audio_rows + audio_rows), 32] FP32.
+  pack.init_audio_latents.assign(static_cast<std::size_t>(total_audio_rows) * dit_cfg::kAudioPatchDim, 0.0f);
+  const std::size_t cond_audio_floats = static_cast<std::size_t>(g.cond_audio_rows) * dit_cfg::kAudioPatchDim;
+  const std::size_t target_audio_floats = static_cast<std::size_t>(g.audio_rows) * dit_cfg::kAudioPatchDim;
   if (lock_audio) {
     const int drive_t = req.locked_audio_t;
     const std::size_t expected_drive =
@@ -369,14 +429,28 @@ PackedSequence build_packed_sequence(const RenderRequest& req, const float* inv_
       for (int ch = 0; ch < 2; ++ch) {
         const float* src_ch =
             req.locked_audio_latents.data() + static_cast<std::size_t>(ch) * drive_t * dit_cfg::kAudioPatchDim;
-        float* dst_ch =
-            pack.init_audio_latents.data() + static_cast<std::size_t>(ch) * g.audio_t * dit_cfg::kAudioPatchDim;
+        float* dst_ch = pack.init_audio_latents.data() + cond_audio_floats +
+                        static_cast<std::size_t>(ch) * g.audio_t * dit_cfg::kAudioPatchDim;
         std::memcpy(dst_ch, src_ch, copy_floats * sizeof(float));
       }
     }
-    pack.locked_audio_latents = pack.init_audio_latents;
+    pack.locked_audio_latents.assign(pack.init_audio_latents.begin() + static_cast<std::ptrdiff_t>(cond_audio_floats),
+                                     pack.init_audio_latents.end());
   } else {
-    rng.fill_normal(pack.init_audio_latents.data(), pack.init_audio_latents.size());
+    // Target audio Gaussian noise first (bit-identical to cond_audio_rows==0 when no standalone ref audio).
+    rng.fill_normal(pack.init_audio_latents.data() + cond_audio_floats, target_audio_floats);
+    if (g.cond_audio_rows > 0) {
+      std::size_t aud_cond_offset = 0;
+      for (const auto& rac : audio_conds) {
+        const std::size_t n_floats = static_cast<std::size_t>(rac.rows) * dit_cfg::kAudioPatchDim;
+        const float* clean = rac.src->latents.data();
+        float* dst = pack.init_audio_latents.data() + aud_cond_offset;
+        for (std::size_t k = 0; k < n_floats; ++k) {
+          dst[k] = 0.999f * clean[k] + 0.001f * rng.next_normal();
+        }
+        aud_cond_offset += n_floats;
+      }
+    }
   }
 
   return pack;
