@@ -20,8 +20,6 @@
   <text x="38" y="109" font-size="10.5" fill="#7d8590">PyTorch · Needs B200</text>
   <rect x="246.0" y="80" width="625.0" height="32" rx="6" fill="#4d9cf6" />
   <text x="558.5" y="100" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">PyTorch + BF16/FP8 Weights + Buffers (~150 GB)</text>
-  <rect x="0" y="137.0" width="28" height="28" rx="7" fill="#161b22" stroke="#30363d" stroke-width="1.1" />
-  <text x="14" y="154.8" font-size="10" font-weight="700" fill="#9da7b3" text-anchor="middle">FP8</text>
   <text x="38" y="149" font-size="13" font-weight="700" fill="#9da7b3">Standard FP8</text>
   <text x="38" y="165" font-size="10.5" fill="#7d8590">Without lookup table</text>
   <rect x="246.0" y="136" width="150.0" height="32" rx="6" fill="#4f72a8" />
@@ -86,8 +84,6 @@
   </g>
   <text x="367.6" y="205" font-size="11.5" font-weight="700" fill="#e07b39">23.5 GB VRAM</text>
   <text x="367.6" y="220" font-size="10.5" fill="#7d8590">21 GB T2V or Lip-Sync + 2.5 GB ring/VAE · 25.6 GB text in RAM</text>
-  <rect x="0" y="249.0" width="28" height="28" rx="7" fill="#102818" stroke="#3ec456" stroke-width="1.3" />
-  <text x="14" y="267.2" font-size="11.5" font-weight="800" fill="#ffffff" text-anchor="middle" letter-spacing="-0.4">H3</text>
   <text x="38" y="261" font-size="13" font-weight="700" fill="#ffffff">RTX PRO 6000 · h3cuda</text>
   <text x="38" y="277" font-size="10.5" fill="#7d8590">Exact lookup table · Official FP8</text>
   <rect x="246.0" y="248" width="150.0" height="32" rx="6" fill="#4f72a8" />
