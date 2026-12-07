@@ -30,34 +30,33 @@ Serving MiniMax-H3 with the official `vLLM-Omni` stack requires an expensive B20
 
 Every comparison below runs the **default out-of-the-box setup** for each engine on identical prompts, seed `42`, and input references: **B200 `vLLM-Omni`** (left), **RTX PRO 6000 `tela`** (center), and **RTX PRO 6000 `h3cuda`** (right).
 
-### Text-to-Video: Macro Circuit Board
+### Text-to-Video: Kyoto Rainy Alley
 
-![3-way comparison of macro printed circuit board copper traces across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/pcb_traces_5s_3way_preview.webp?v=1)
+![3-way comparison of rainy Kyoto alley across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/kyoto_10s_3way_preview.webp?v=1)
 
-- **1080p Comparison Video:** [pcb_traces_5s_3way_compare.mp4](assets/samples/pcb_traces_5s_3way_compare.mp4)
-- **Raw Clips:** [B200 `vLLM-Omni`](assets/samples/pcb_traces_5s_b200_vllm_omni.mp4) · [RTX 6000 `tela`](assets/samples/pcb_traces_5s_tela_default.mp4) · [RTX 6000 `h3cuda`](assets/samples/pcb_traces_5s_rtx6000_fp8.mp4)
+- **1080p Comparison Video:** [kyoto_10s_3way_compare.mp4](assets/samples/kyoto_10s_3way_compare.mp4)
+- **Raw Clips:** [B200 `vLLM-Omni`](assets/samples/kyoto_10s_b200_vllm_omni.mp4) · [RTX 6000 `tela`](assets/samples/kyoto_10s_tela_default.mp4) · [RTX 6000 `h3cuda`](assets/samples/kyoto_10s_rtx6000_fp8.mp4)
 
 ### Image-to-Video: Hohmann Orbital Transfer
 
-![3-way comparison of Hohmann orbital transfer fine text and motion across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/orbital_5s_3way_preview.webp?v=5)
+![3-way comparison of Hohmann orbital transfer fine text and motion across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/orbital_5s_3way_preview.webp?v=6)
 
 - **1080p Comparison Video:** [orbital_5s_3way_compare.mp4](assets/samples/orbital_5s_3way_compare.mp4)
 - **Raw Clips:** [B200 `vLLM-Omni`](assets/samples/orbital_5s_b200_vllm_omni.mp4) · [RTX 6000 `tela`](assets/samples/orbital_5s_tela_default.mp4) · [RTX 6000 `h3cuda`](assets/samples/orbital_5s_rtx6000_fp8.mp4)
 
 ### Reference Lip-Sync: Studio Pop-Filter Mesh
 
-![3-way comparison of studio pop-filter wire mesh lip-sync across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/popfilter_5s_3way_preview.webp?v=1)
+![3-way comparison of studio pop-filter wire mesh lip-sync across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/popfilter_5s_3way_preview.webp?v=2)
 
 - **1080p Comparison Video (with Audio):** [popfilter_5s_3way_compare.mp4](assets/samples/popfilter_5s_3way_compare.mp4)
 - **Raw Clips:** [B200 `vLLM-Omni`](assets/samples/popfilter_5s_b200_vllm_omni.mp4) · [RTX 6000 `tela`](assets/samples/popfilter_5s_tela_default.mp4) · [RTX 6000 `h3cuda`](assets/samples/popfilter_5s_rtx6000_fp8.mp4)
 
-<p>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/visual-parity-dark.svg?v=14" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/visual-parity-light.svg?v=14" />
-    <img alt="Matched detail crops comparing B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda across macro circuit board micro-traces, orbital telemetry typography, and studio pop-filter lip-sync." src="assets/visual-parity-light.svg?v=14" width="100%" />
-  </picture>
-</p>
+### Reference Lip-Sync: Master Horologist
+
+![3-way comparison of master horologist lip-sync across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/craftsman_10s_3way_preview.webp?v=4)
+
+- **1080p Comparison Video (with Audio):** [craftsman_10s_3way_compare.mp4](assets/samples/craftsman_10s_3way_compare.mp4)
+- **Raw Clips:** [B200 `vLLM-Omni`](assets/samples/craftsman_10s_b200_vllm_omni.mp4) · [RTX 6000 `tela`](assets/samples/craftsman_10s_tela_default.mp4) · [RTX 6000 `h3cuda`](assets/samples/craftsman_10s_rtx6000_fp8.mp4)
 
 ## How It Works
 
