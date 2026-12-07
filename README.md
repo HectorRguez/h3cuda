@@ -44,13 +44,15 @@ B200 `vLLM-Omni` and `h3cuda` keep the orbital diagram geometry and `"v = 6.84 k
 
 ![3-way comparison of studio pop-filter wire mesh lip-sync across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/popfilter_5s_3way_preview.webp?v=3)
 
-B200 `vLLM-Omni` and `h3cuda` keep a clean single steel pop-filter ring with natural lip sync behind the woven mesh (`h3cuda` also preserves the wider input studio framing). `tela` zooms in closer and hallucinates a second inner pop-filter hoop across her face, though her eyes and lips remain clean.
+B200 `vLLM-Omni` and `h3cuda` keep a clean single steel pop-filter ring with natural lip sync behind the woven mesh (`h3cuda` also preserves the wider studio framing of the input reference, matching hosted `fal.ai` H3 Turbo). `tela` zooms in tightly and hallucinates a second inner pop-filter hoop across her face, though her eyes and lips remain clean.
 
 ### Reference Lip-Sync: Master Horologist
 
 ![3-way comparison of master horologist lip-sync across B200 vLLM-Omni, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/craftsman_10s_3way_preview.webp?v=5)
 
-All three engines keep skin pores, wrinkles, beard strands, and brass spectacles sharp. B200 `vLLM-Omni` and `h3cuda` preserve the original medium close-up and antique workshop background, while `tela` zooms tightly onto his face.
+All three engines keep skin pores, wrinkles, beard strands, and brass spectacles sharp. `h3cuda` preserves the exact centered medium close-up and antique workshop background of the input reference (matching hosted `fal.ai` H3 Turbo), B200 `vLLM-Omni` keeps the workshop while shifting him slightly to the right, and `tela` zooms tightly onto his face.
+
+> **Why `h3cuda` tracks reference pictures more faithfully on lip-sync:** When driving audio is locked to a reference portrait (`Ref2VA`), `h3cuda` pins the audio directly onto the target audio track with zero intervening tokens, so the generated video starts immediately adjacent (`+1` step) to `<Picture 1>` in 3D RoPE space, just like hosted `fal.ai` H3 Turbo. By contrast, `tela` still prepends `200–405` standalone reference-audio tokens between the reference image and the target video (`pack.cpp`), pushing the target video hundreds of temporal RoPE steps away from `<Picture 1>` and weakening spatial framing lock (causing the tight zoom-in on both portraits). Because `Ref2VA` does not pixel-lock frame 0, B200 `vLLM-Omni` shows normal framing variance (a mild rightward shift on the watchmaker and tighter portrait crop on the pop filter) while preserving fine detail cleanly.
 
 ## How It Works
 
