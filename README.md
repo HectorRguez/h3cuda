@@ -2,11 +2,9 @@
 
 **The cleanest way to self-host 8-step MiniMax-H3 at full visual parity with H3 Turbo: a standalone, MIT-licensed C++/CUDA engine built for a single NVIDIA RTX PRO 6000 Blackwell GPU.**
 
-Serving MiniMax-H3 with `vLLM-Omni` requires an expensive B200 GPU, takes over two minutes to boot, and quantizes attention to FP8—softening tiny text. Consumer INT8 engines like `tela` rely on community INT8 weights, offload the text encoder to host RAM, and lose reference framing on audio-driven portraits.
+Serving MiniMax-H3 with `vLLM-Omni` requires an expensive B200 GPU, takes over two minutes to boot, and quantizes attention to FP8—softening tiny text. Consumer INT8 engines like `tela` rely on community INT8 weights, offload the text encoder to host RAM, and quality does not match standard APIs on our qualitative tests.
 
-`h3cuda` removes PyTorch completely, runs official HuggingFace weights directly with **zero-quantization BF16 DiT attention**, a **100% native BF16 36-layer Video VAE**, and native Blackwell FP8 DiT/text weights, delivering **full visual parity with `fal.ai`'s post-trained H3 Turbo at 4.2× lower cost**.
-
-Compared to `tela` on the same RTX PRO 6000, it runs faster on 5 s I2V (`37.3 s` vs `41.1 s`) and 10 s T2V (`91.5 s` vs `96.1 s`), boots in `9.1 s` with both 33B models resident simultaneously (`< 1 ms` partition swap, `2 CPU / 4 GB RAM` host), eliminates fine-text artifacts, and holds exact reference portrait framing.
+`h3cuda` runs official HuggingFace weights directly with **zero-quantization BF16 DiT attention**, a **100% native BF16 36-layer Video VAE**, and native Blackwell FP8 DiT/text weights, delivering **full visual parity with `fal.ai`'s H3 Turbo at 4.2× lower cost**.
 
 <p>
   <picture>
