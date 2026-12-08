@@ -27,7 +27,7 @@ struct TensorMeta {
   }
 };
 
-// High-throughput SafeTensors reader supporting single files or sharded directories (`*.index.json`).
+// SafeTensors reader supporting single files or sharded directories (`*.index.json`).
 // Uses O_DIRECT (when cold in page cache) + multi-threaded pread + double-buffered 4 KiB-aligned pinned DMA.
 class SafeTensorsReader {
  public:
@@ -54,8 +54,6 @@ class SafeTensorsReader {
   std::vector<std::string> keys() const;
   std::string metadata(const std::string& key) const;
 
-  // Copy tensor directly to device buffer (exact bytes, no conversion).
-  void load_to_device(const std::string& name, void* dst, cudaStream_t stream = nullptr) const;
   // Offset-sorted, coalesced, multi-threaded O_DIRECT/pread + double-buffered pinned H2D batch upload.
   void load_batch_to_device(const std::vector<DeviceCopyItem>& items, cudaStream_t stream = nullptr,
                             int io_threads = 4) const;

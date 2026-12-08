@@ -1,20 +1,17 @@
 services:
   h3cuda:
+    image: ghcr.io/hectorrguez/h3cuda:sm120
     build:
       context: .
       args:
         CUDA_ARCH: 120a-real
     ports:
-      - "8765:8765"
+      - "127.0.0.1:8765:8765"
     volumes:
       - ./models:/models
       - ./cache:/cache
       - ./outputs:/outputs
-    environment:
-      H3CUDA_MODELS: /models
-      H3CUDA_CACHE: /cache
-      CUDA_CACHE_PATH: /cache/nv_compute_cache_sm120
-    command: ["serve", "--listen", "0.0.0.0:8765", "--partition", "fl2va"]
+    command: ["serve", "--listen", "0.0.0.0:8765"]
     deploy:
       resources:
         reservations:

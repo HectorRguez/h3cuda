@@ -5,14 +5,8 @@
 namespace h3cuda {
 
 // Quantize BF16 tensor [M, K] -> FP8 E4M3 [M, K] with single per-tensor device float scale (amax / 448.0f).
-// scratch_amax: 1 device float (will be zeroed internally).
 void quantize_bf16_to_fp8_tensor(const __nv_bfloat16* x, __nv_fp8_e4m3* out, float* out_scale, int64_t numel,
                                  cudaStream_t stream);
-
-// 1-pass BF16 -> FP8 E4M3 quantization when device per-tensor scale_ptr is already known
-// (e.g. from attention epilogue out_amax / 448.0f).
-void quantize_bf16_to_fp8_with_known_scale(const __nv_bfloat16* x, __nv_fp8_e4m3* out, const float* scale_ptr,
-                                           int64_t numel, cudaStream_t stream);
 
 // Quantize FP32 tensor [numel] -> FP8 E4M3 with per-tensor scale.
 void quantize_f32_to_fp8_tensor(const float* x, __nv_fp8_e4m3* out, float* out_scale, int64_t numel,
@@ -22,7 +16,7 @@ void quantize_f32_to_fp8_tensor(const float* x, __nv_fp8_e4m3* out, float* out_s
 void rmsnorm_bf16(const __nv_bfloat16* x, const __nv_bfloat16* weight, __nv_bfloat16* out, int M, int D, float eps,
                   cudaStream_t stream);
 
-// Fused RMSNorm(x, w, eps) * (1 + scale[idx]) + shift[idx] -> BF16 out [M, D] AND dynamic FP8 quant + scale!
+// Fused RMSNorm(x, w, eps) * (1 + scale[idx]) + shift[idx] -> dynamic FP8 quant + scale.
 // adaln_chunks: [num_groups, 6 * D] BF16 (shift_msa, scale_msa, gate_msa, shift_mlp, scale_mlp, gate_mlp).
 // chunk_offset: 0 for MSA (shift=0, scale=1), 3 for MLP (shift=3, scale=4).
 // combined_indices: [M] int32 indexing into [0 .. num_groups-1].
@@ -112,10 +106,6 @@ void rmsnorm_adaln_gather_f32(const __nv_bfloat16* x, const __nv_bfloat16* norm_
 
 // In-place row mask: zeros rows of `buf` [num_rows, D] where mask[row] == 0.
 void mask_rows_f32_inplace(float* buf, const uint8_t* mask, int num_rows, int D, cudaStream_t stream);
-
-// Gather rows with optional float/uint8 mask: dst[i, :] = src[pos[i], :] * (mask ? mask[i] : 1.0f) (FP32).
-void gather_rows_masked_f32(const float* src, const int32_t* pos, const uint8_t* mask, float* dst, int num_rows, int D,
-                            cudaStream_t stream);
 
 // Euler flow step (FP32): x[i] += (sigma_curr - sigma_next) * v[i] (only where update_mask[row] != 0).
 void euler_flow_step_f32(float* x, const float* v, const uint8_t* update_mask, float dt_sigma, int num_rows, int D,

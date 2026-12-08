@@ -7,7 +7,7 @@
 
 namespace h3cuda {
 
-// Clean-room Blackwell sm_120a TMA FP8 fused GEMM kernels (zero external deps, 100% CUDA Graph safe).
+// Blackwell sm_120a TMA FP8 fused GEMM kernels (CUDA Graph safe).
 // Requirements:
 //   - K % 64 == 0, H % 64 == 0 (for DualSwiGLU), N % 128 == 0 (for AdaLN gate residual add)
 //   - All device pointers 16-byte aligned (guaranteed by Arena / DeviceBuffer).

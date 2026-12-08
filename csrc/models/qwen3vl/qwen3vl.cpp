@@ -18,8 +18,6 @@
 namespace h3cuda {
 
 namespace qwen3vl_kernels {
-void embed_lookup_bf16(const __nv_bfloat16* table, const int32_t* token_ids, __nv_bfloat16* out, int seq_len,
-                       int hidden_size, cudaStream_t stream);
 void scatter_add_rows_bf16(const __nv_bfloat16* src, const int32_t* dst_indices, __nv_bfloat16* dst, int num_rows,
                            int D, cudaStream_t stream);
 void qwen3_qk_norm_mrope_bf16(__nv_bfloat16* q, __nv_bfloat16* k, const __nv_bfloat16* q_norm_w,
@@ -31,11 +29,6 @@ void swiglu_split_bf16(const __nv_bfloat16* gate, const __nv_bfloat16* up, __nv_
                        cudaStream_t stream);
 void layernorm_bf16(const __nv_bfloat16* x, const __nv_bfloat16* weight, const __nv_bfloat16* bias, __nv_bfloat16* out,
                     int M, int D, float eps, cudaStream_t stream);
-void vision_qkv_split_rope_bf16(const __nv_bfloat16* qkv, const float* cos_table, const float* sin_table,
-                                __nv_bfloat16* q_out, __nv_bfloat16* k_out, __nv_bfloat16* v_out, int S, int H, int D,
-                                cudaStream_t stream);
-void vision_attn_bf16(const __nv_bfloat16* Q, const __nv_bfloat16* K, const __nv_bfloat16* V, __nv_bfloat16* O, int S,
-                      int H, int D, cudaStream_t stream);
 void vision_qkv_split_rope_bhsd_bf16(const __nv_bfloat16* qkv, const float* cos_table, const float* sin_table,
                                      __nv_bfloat16* q_bhsd, __nv_bfloat16* k_bhsd, __nv_bfloat16* v_t_bhds, int S,
                                      int S_pad, int H, int D, cudaStream_t stream);
@@ -421,7 +414,7 @@ void run_vision_merger(const VisionMerger& m, const __nv_bfloat16* x_patches, __
   auto* fc1_out = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(num_merged) * kVisMergedDim);
 
   if (m.postshuffle_norm) {
-    // Patches are already in 2x2 merge-grouped order -> [num_merged, 4608] directly!
+    // Patches are already in 2x2 merge-grouped order -> [num_merged, 4608].
     qwen3vl_kernels::layernorm_bf16(x_patches, m.norm_w, m.norm_b, buf_4608, num_merged, kVisMergedDim, kVisNormEps,
                                     stream);
   } else {
@@ -771,8 +764,6 @@ struct Qwen3VLEncoder::Impl {
   VisionTower visual;
 
   PrefixKvCache prefix_kv;
-  bool prefix_kv_enabled = true;
-  bool last_used_prefix_kv = false;
 
   std::vector<__nv_bfloat16> gather_embeddings_host(const std::vector<int32_t>& token_ids, int start_idx,
                                                     int count) const {
@@ -821,21 +812,6 @@ struct Qwen3VLEncoder::Impl {
 Qwen3VLEncoder::Qwen3VLEncoder() = default;
 Qwen3VLEncoder::~Qwen3VLEncoder() = default;
 
-void Qwen3VLEncoder::set_prefix_kv_cache_enabled(bool enabled) noexcept {
-  if (impl_) {
-    impl_->prefix_kv_enabled = enabled;
-    if (!enabled) impl_->prefix_kv.clear();
-  }
-}
-
-void Qwen3VLEncoder::clear_prefix_kv_cache() noexcept {
-  if (impl_) impl_->prefix_kv.clear();
-}
-
-bool Qwen3VLEncoder::last_encode_used_prefix_kv_cache() const noexcept {
-  return impl_ ? impl_->last_used_prefix_kv : false;
-}
-
 void Qwen3VLEncoder::free_vram() noexcept {
   impl_.reset();
   loaded_ = false;
@@ -851,7 +827,7 @@ void Qwen3VLEncoder::load(const std::filesystem::path& weights_path, const std::
   SafeTensorsReader reader;
   reader.open(weights_path);
 
-  // 1. Keep embed_tokens host-resident via SafeTensorsReader::read_slice_to_host (saves 1.56 GiB VRAM + H2D!).
+  // Keep embed_tokens host-resident via SafeTensorsReader::read_slice_to_host (saves 1.56 GiB VRAM).
   std::string emb_key =
       find_key(reader, {"model.language_model.embed_tokens.weight", "model.embed_tokens.weight", "embed_tokens.weight",
                         "language_model.model.embed_tokens.weight"});
@@ -996,7 +972,7 @@ TextEncodeResult Qwen3VLEncoder::encode(const std::string& prompt, const std::st
 
   const bool use_vision = (mode == "fl2va" || mode == "ref2va" || mode == "presenter") && !ref_images.empty();
   const bool is_ref2va_audio_prefix = (mode == "ref2va" || mode == "presenter");
-  const bool can_use_prefix_cache = impl_->prefix_kv_enabled && use_vision && !ref_images.empty();
+  const bool can_use_prefix_cache = use_vision && !ref_images.empty();
 
   constexpr int kHalfHead = kLmHeadDim / 2;  // 64
   double inv_freq[kHalfHead];
@@ -1055,11 +1031,8 @@ TextEncodeResult Qwen3VLEncoder::encode(const std::string& prompt, const std::st
     residual_add_bf16(hidden_dev, proj_out, static_cast<int64_t>(M) * kLmHidden, stream);
   };
 
-  // =========================================================================
-  // FAST PATH (P10): Vision-Prefix KV Cache HIT — skip ViT + prefix prefill!
-  // =========================================================================
+  // Vision-prefix KV cache hit: skip ViT and prefix prefill.
   if (prefix_hit) {
-    impl_->last_used_prefix_kv = true;
     const auto& cache = impl_->prefix_kv;
     const int P = cache.prefix_len;
 
@@ -1148,12 +1121,7 @@ TextEncodeResult Qwen3VLEncoder::encode(const std::string& prompt, const std::st
     return out;
   }
 
-  // =========================================================================
-  // FULL PREFILL PATH (T2V or Vision-Prefix Cache MISS)
-  // =========================================================================
-  impl_->last_used_prefix_kv = false;
-
-  // 1. Run Vision Tower on all reference images (for fl2va / ref2va).
+  // Full prefill (T2V or vision-prefix cache miss).
   std::vector<EncodedVisionImage> encoded_imgs;
   if (use_vision) {
     encoded_imgs.reserve(ref_images.size());
@@ -1273,7 +1241,7 @@ TextEncodeResult Qwen3VLEncoder::encode(const std::string& prompt, const std::st
     }
   }
 
-  // 4. Gather host embeddings + allocate working tensors on Arena and run LM layers 0..49!
+  // Gather host embeddings, allocate working tensors on Arena, and run LM layers 0..49.
   auto emb_host = impl_->gather_embeddings_host(token_ids, 0, S);
 
   Arena::Scope sc(arena);

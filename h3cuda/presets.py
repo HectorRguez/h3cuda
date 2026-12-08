@@ -1,4 +1,4 @@
-"""Default MiniMax-H3 Blackwell FP8 inference preset and schedule constants (native `h3cuda` engine)."""
+"""Default MiniMax-H3 Blackwell FP8 inference preset and schedule constants."""
 from __future__ import annotations
 
 import math
@@ -7,7 +7,6 @@ from typing import Literal
 
 Partition = Literal["fl2va", "ref2va"]
 RenderMode = Literal["broll", "fl2va", "ref2va", "presenter"]
-AudioMode = Literal["none", "generate", "forced"]
 AttentionMode = Literal["spark", "dense"]
 
 DEFAULT_WIDTH = 1344
@@ -38,7 +37,7 @@ def frame_count(seconds: float, fps: int = DEFAULT_FPS) -> int:
 
 @dataclass(frozen=True)
 class RenderPreset:
-    """Blackwell preset: BF16 Attention + 100% BF16 Video VAE, 1 dense warmup + 25% pinned-prefix Spark, clean 6/8 skips."""
+    """Blackwell preset: BF16 DiT attention, BF16 Video VAE, 1 dense warmup + 25% pinned-prefix Spark, 6/8 skips."""
 
     attention: AttentionMode = "spark"
     spark_warmup: float = 0.125

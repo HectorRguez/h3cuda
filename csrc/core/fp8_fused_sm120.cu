@@ -18,7 +18,7 @@ constexpr int kBM = 128;
 constexpr int kBK = 64;
 constexpr int kStages = 3;
 constexpr int kThreads = 128;  // 4 warps (2x2 warp grid)
-constexpr int kSmemBytes = kStages * (kBM * kBK + 128 * kBK) + 32;  // 49184 B (dynamic SMEM -> 2 CTAs/SM on sm_120a!)
+constexpr int kSmemBytes = kStages * (kBM * kBK + 128 * kBK) + 32;  // 49184 B dynamic SMEM (2 CTAs/SM on sm_120a)
 constexpr float kFp8MinScale = 1e-12f;
 constexpr float kFp8InvMax = 1.0f / 448.0f;
 
@@ -43,13 +43,11 @@ __device__ __forceinline__ void swizzle_tile_coord(int grid_m, int grid_n, int& 
   bn = local / group_m;
 }
 
-// -----------------------------------------------------------------------------
-// Clean-Room Blackwell sm_120a TMA FP8 DualSwiGLU GEMM
+// Blackwell sm_120a TMA FP8 DualSwiGLU GEMM
 //   Tile: BM=128, BN_HALF=64 (64 gate + 64 up = 128 total N), BK=64
 //   Warps: 4 (2x2): wm in {0,1} -> 64 M-rows; wn in {0,1} -> 32 gate + 32 up cols
-//   Pipeline: 3-stage 2D TMA with 64B hardware swizzle (48.02 KiB SMEM -> 2 CTAs/SM!)
-//   Epilogue: In-register SwiGLU (ZERO cross-warp SMEM sync!) + coalesced 128-bit stores
-// -----------------------------------------------------------------------------
+//   Pipeline: 3-stage 2D TMA with 64B hardware swizzle (48.02 KiB SMEM, 2 CTAs/SM)
+//   Epilogue: in-register SwiGLU (no cross-warp SMEM sync) + coalesced 128-bit stores
 template <bool OUTPUT_FP8, bool HAS_BIAS>
 __global__ void __launch_bounds__(kThreads, 2)
 fp8_dual_swiglu_sm120_kernel(
@@ -78,7 +76,7 @@ fp8_dual_swiglu_sm120_kernel(
   const int groupID = lane >> 2;
   const int tid_in_group = lane & 3;
 
-  // 3 stages x (8 KB A + 4 KB Bg + 4 KB Bu) + 32 B mbar = 49,184 B dynamic SMEM (2 CTAs/SM on sm_120a!)
+  // 3 stages x (8 KB A + 4 KB Bg + 4 KB Bu) + 32 B mbar = 49,184 B dynamic SMEM (2 CTAs/SM on sm_120a).
   extern __shared__ uint8_t dyn_smem[];
   uint8_t* smem_A_base = dyn_smem;
   uint8_t* smem_Bg_base = smem_A_base + kStages * (kBM * kBK);
@@ -125,7 +123,7 @@ fp8_dual_swiglu_sm120_kernel(
     }
   }
 
-  // Precompute 64B-swizzled ldmatrix base offsets (invariant across K-tiles!)
+  // Precompute 64B-swizzled ldmatrix base offsets (invariant across K-tiles).
   const uint32_t a_base_off = static_cast<uint32_t>(swizzle_64B(wm * 64 + (lane & 15), (lane >> 4) << 4));
   const int b_lane_row = ((lane >> 4) << 3) + (lane & 7);
   const int b_lane_col = ((lane >> 3) & 1) << 4;
@@ -221,7 +219,7 @@ fp8_dual_swiglu_sm120_kernel(
     }
   }
 
-  // --- Epilogue: In-register SwiGLU -> coalesced 128-bit FP8 or BF16 store (reusing smem_A[0]!) ---
+  // Epilogue: in-register SwiGLU -> coalesced 128-bit FP8 or BF16 store (reusing smem_A[0]).
   const float scale_ab = __ldg(a_scale) * __ldg(w_scale);
   float inv_out_scale = 1.0f;
   float amax_thresh = 0.0f;
@@ -388,11 +386,9 @@ fp8_dual_swiglu_sm120_kernel(
 #endif
 }
 
-// -----------------------------------------------------------------------------
-// Clean-Room Blackwell sm_120a TMA FP8 GEMM + Fused AdaLN-Gated Residual Add
-//   Tile: BM=128, BN=128, BK=64, 3-stage TMA (48 KiB SMEM -> 2 CTAs/SM, 0 spills!)
+// Blackwell sm_120a TMA FP8 GEMM + Fused AdaLN-Gated Residual Add
+//   Tile: BM=128, BN=128, BK=64, 3-stage TMA (48 KiB SMEM, 2 CTAs/SM)
 //   Warps: 4 (2x2): wm in {0,1} -> 64 M-rows; wn in {0,1} -> 64 N-cols
-// -----------------------------------------------------------------------------
 template <bool HAS_BIAS>
 __global__ void __launch_bounds__(kThreads, 2)
 fp8_gemm_residual_add_sm120_kernel(
@@ -420,7 +416,7 @@ fp8_gemm_residual_add_sm120_kernel(
   const int groupID = lane >> 2;
   const int tid_in_group = lane & 3;
 
-  // 3 stages x (8 KB A + 8 KB B) + 32 B mbar = 49,184 B dynamic SMEM -> 2 CTAs/SM!
+  // 3 stages x (8 KB A + 8 KB B) + 32 B mbar = 49,184 B dynamic SMEM (2 CTAs/SM).
   extern __shared__ uint8_t dyn_smem[];
   uint8_t* smem_A_base = dyn_smem;
   uint8_t* smem_B_base = smem_A_base + kStages * (kBM * kBK);
@@ -541,7 +537,7 @@ fp8_gemm_residual_add_sm120_kernel(
   // Re-use smem_A_base (24 KB): 4 warps x 16 rows x 64 bf16 (128 B) = 8192 B
   __nv_bfloat16* epi_warp = reinterpret_cast<__nv_bfloat16*>(smem_A_base + wid * (16 * 128));
   const int r_quarter = lane >> 3;     // 0..3 (4 rows/step x 4 steps = 16 rows)
-  const int c_u4 = (lane & 7) * 8;     // 0, 8, ..., 56 bf16 (8 lanes x 8 bf16 = 64 cols!)
+  const int c_u4 = (lane & 7) * 8;     // 0, 8, ..., 56 bf16 (8 lanes x 8 bf16 = 64 cols)
 
   #pragma unroll
   for (int mi = 0; mi < 4; ++mi) {
@@ -556,7 +552,7 @@ fp8_gemm_residual_add_sm120_kernel(
         v0 += bias0[ni]; v1 += bias1[ni];
         v2 += bias0[ni]; v3 += bias1[ni];
       }
-      // Exact BF16 rounding of GEMM output matches baseline `proj_out` BF16 intermediate bit-for-bit!
+      // Round GEMM output to BF16 to match separate `proj_out` BF16 intermediate.
       *reinterpret_cast<__nv_bfloat162*>(epi_warp + groupID * 64 + c_loc) = __floats2bfloat162_rn(v0, v1);
       *reinterpret_cast<__nv_bfloat162*>(epi_warp + (groupID + 8) * 64 + c_loc) = __floats2bfloat162_rn(v2, v3);
     }

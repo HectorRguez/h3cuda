@@ -259,8 +259,7 @@ class CudaGraphExec {
 
 struct FP8Weight {
   __nv_fp8_e4m3* data = nullptr;  // [N, K] row-major (col-major KxN for cuBLASLt TN)
-  float* scale = nullptr;          // [1] device float (per-tensor scale) OR [N] per-channel scale
-  bool per_channel = false;
+  float* scale = nullptr;          // [1] device float (per-tensor scale)
   int N = 0;
   int K = 0;
 };

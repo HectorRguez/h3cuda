@@ -1,4 +1,4 @@
-"""Download official MiniMaxAI/MiniMax-H3 + LightX2V Turbo LoRAs and bake native Blackwell FP8 weights (zero PyTorch)."""
+"""Download MiniMaxAI/MiniMax-H3 + LightX2V Turbo LoRAs and bake FP8 weights."""
 from __future__ import annotations
 
 import os

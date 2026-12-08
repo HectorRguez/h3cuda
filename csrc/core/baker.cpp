@@ -583,7 +583,7 @@ std::vector<float> build_adaln_t_values() {
     raw.push_back(std::clamp(1.0f - sa, 0.0f, 1.0f));
   }
 
-  // Standard uniform 8-step shift=6/3 schedule (when --knots is not passed).
+  // Standard uniform 8-step shift=6/3 schedule.
   for (int k = 0; k < 8; ++k) {
     const double u = 1.0 - static_cast<double>(k) / 8.0;
     const float sv = (k == 0) ? 1.0f : static_cast<float>(apply_flow_shift(u, 6.0));
@@ -1025,9 +1025,7 @@ void bake_qwen3vl(const std::filesystem::path& hf_dir, const std::filesystem::pa
                bag.specs.size(), fp8_count, discarded, sec);
 }
 
-// ---------------------------------------------------------------------------
-// Stage 4: Video VAE (FP32 Encoder/IO + Native BF16 36L ViT3D Decoder — zero forced quantization)
-// ---------------------------------------------------------------------------
+// Stage 4: Video VAE (FP32 Encoder/IO + BF16 36-layer ViT3D Decoder)
 bool is_video_vae_bf16_weight(const std::string& name, const TensorMeta& m) {
   if (m.shape.size() != 2) return false;
   int blk_idx = -1;

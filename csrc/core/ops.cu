@@ -2135,24 +2135,6 @@ __global__ void mask_rows_f32_inplace_kernel(float* __restrict__ buf, const uint
   }
 }
 
-__global__ void gather_rows_masked_f32_kernel(const float* __restrict__ src, const int32_t* __restrict__ pos,
-                                              const uint8_t* __restrict__ mask, float* __restrict__ dst, int D) {
-  const int64_t i = blockIdx.x;
-  const bool keep = (mask == nullptr) || (mask[i] != 0);
-  const int32_t p = pos[i];
-  float* drow = dst + i * D;
-  if (!keep || p < 0) {
-    for (int d = threadIdx.x; d < D; d += blockDim.x) {
-      drow[d] = 0.0f;
-    }
-    return;
-  }
-  const float* srow = src + static_cast<int64_t>(p) * D;
-  for (int d = threadIdx.x; d < D; d += blockDim.x) {
-    drow[d] = srow[d];
-  }
-}
-
 __global__ void euler_flow_step_f32_kernel(float* __restrict__ x, const float* __restrict__ v,
                                            const uint8_t* __restrict__ update_mask, float dt_sigma, int num_rows,
                                            int D) {
@@ -2217,16 +2199,6 @@ void quantize_bf16_to_fp8_tensor(const __nv_bfloat16* x, __nv_fp8_e4m3* out, flo
   const bool aligned8 = is_ptr_aligned(x, 16) && is_ptr_aligned(out, 8);
   const int quant_blocks = choose_grid_1d(aligned8 ? ((numel + 7) >> 3) : ((numel + 3) >> 2), kThreads, 2048);
   bf16_quant_fp8_kernel<<<quant_blocks, kThreads, 0, stream>>>(x, out, out_scale, numel);
-  H3CUDA_CUDA_CHECK(cudaGetLastError());
-}
-
-void quantize_bf16_to_fp8_with_known_scale(const __nv_bfloat16* x, __nv_fp8_e4m3* out, const float* scale_ptr,
-                                           int64_t numel, cudaStream_t stream) {
-  if (numel <= 0) return;
-  constexpr int kThreads = 256;
-  const bool aligned8 = is_ptr_aligned(x, 16) && is_ptr_aligned(out, 8);
-  const int quant_blocks = choose_grid_1d(aligned8 ? ((numel + 7) >> 3) : ((numel + 3) >> 2), kThreads, 2048);
-  bf16_quant_fp8_kernel<<<quant_blocks, kThreads, 0, stream>>>(x, out, scale_ptr, numel);
   H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -2666,14 +2638,6 @@ void mask_rows_f32_inplace(float* buf, const uint8_t* mask, int num_rows, int D,
   constexpr int kThreads = 256;
   const int blocks = choose_grid_1d(static_cast<int64_t>(num_rows) * D, kThreads, 4096);
   mask_rows_f32_inplace_kernel<<<blocks, kThreads, 0, stream>>>(buf, mask, num_rows, D);
-  H3CUDA_CUDA_CHECK(cudaGetLastError());
-}
-
-void gather_rows_masked_f32(const float* src, const int32_t* pos, const uint8_t* mask, float* dst, int num_rows, int D,
-                            cudaStream_t stream) {
-  if (num_rows <= 0 || D <= 0) return;
-  const int threads = choose_row_threads(D);
-  gather_rows_masked_f32_kernel<<<num_rows, threads, 0, stream>>>(src, pos, mask, dst, D);
   H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 

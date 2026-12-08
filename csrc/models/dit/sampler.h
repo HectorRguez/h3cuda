@@ -19,8 +19,7 @@ struct SigmaSchedule {
 //   sigma = shift * u / (1 + (shift - 1) * u),  u = linspace(1, 0, steps + 1).
 SigmaSchedule build_sigma_schedule(const RenderRequest& req);
 
-// Build boolean step-skip mask of length `steps`.
-// Default step_skips == 0 returns all false (evaluates all 8/8 steps with zero skips).
+// Build boolean step-skip mask of length `steps` (step_skips == 0 evaluates all steps; default is 2 on 8-step).
 std::vector<bool> build_skip_mask(int steps, int step_skips);
 
 // Non-owning device pointers into MiniMaxH3DiT's persistent render workspace.

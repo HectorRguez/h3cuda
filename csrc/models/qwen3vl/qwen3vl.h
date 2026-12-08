@@ -23,12 +23,9 @@ struct TextEncodeResult {
   int seq_len = 0;
 };
 
-// Native Blackwell FP8 Qwen3-VL 32B Prompt + Vision Encoder (first 50 LM layers + 27-layer ViT + DeepStack).
+// FP8 Qwen3-VL 32B prompt + vision encoder (first 50 LM layers + 27-layer ViT + DeepStack).
 class Qwen3VLEncoder {
  public:
-  static constexpr int kHiddenSize = 5120;
-  static constexpr int kSelectedLayer = 50;
-
   Qwen3VLEncoder();
   ~Qwen3VLEncoder();
 
@@ -41,11 +38,6 @@ class Qwen3VLEncoder {
   TextEncodeResult encode(const std::string& prompt, const std::string& mode,
                           const std::vector<RefImageRGB>& ref_images, int num_ref_audios, BlasEngine& blas,
                           Arena& arena, cudaStream_t stream);
-
-  // Enables/disables the 50-layer vision-prefix KV cache (enabled by default; toggleable for parity tests).
-  void set_prefix_kv_cache_enabled(bool enabled) noexcept;
-  void clear_prefix_kv_cache() noexcept;
-  bool last_encode_used_prefix_kv_cache() const noexcept;
 
   void free_vram() noexcept;
 

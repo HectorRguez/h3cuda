@@ -93,13 +93,13 @@ class DeterministicGaussianRng {
   float spare_ = 0.0f;
 };
 
-}  // namespace
-
 int snap_frames(int frames) noexcept {
   if (frames <= 5) return 5;
   const int n = (frames - 5 + 16) / 17;
   return 17 * n + 5;
 }
+
+}  // namespace
 
 PackedSequence build_packed_sequence(const RenderRequest& req, const float* inv_freq_override) {
   if (req.width <= 0 || req.height <= 0 || (req.width % 32) != 0 || (req.height % 32) != 0) {
@@ -204,8 +204,7 @@ PackedSequence build_packed_sequence(const RenderRequest& req, const float* inv_
   g.used_len = g.video_start + g.video_rows;
   g.seq_len = static_cast<int>(align_up(static_cast<std::size_t>(g.used_len), dit_cfg::kSeqAlign));
 
-  // Allocate structural arrays.
-  pack.position_ids.assign(static_cast<std::size_t>(g.seq_len) * 3, 0.0);
+  std::vector<double> position_ids(static_cast<std::size_t>(g.seq_len) * 3, 0.0);
   pack.token_tags.assign(static_cast<std::size_t>(g.seq_len), dit_cfg::kTagPad);
   pack.timestep_group.assign(static_cast<std::size_t>(g.seq_len), 0);
 
@@ -223,9 +222,9 @@ PackedSequence build_packed_sequence(const RenderRequest& req, const float* inv_
 
   // 1. Text slice [0 .. L)
   for (int i = 0; i < g.text_len; ++i) {
-    pack.position_ids[static_cast<std::size_t>(i) * 3 + 0] = static_cast<double>(i);
-    pack.position_ids[static_cast<std::size_t>(i) * 3 + 1] = 0.0;
-    pack.position_ids[static_cast<std::size_t>(i) * 3 + 2] = 0.0;
+    position_ids[static_cast<std::size_t>(i) * 3 + 0] = static_cast<double>(i);
+    position_ids[static_cast<std::size_t>(i) * 3 + 1] = 0.0;
+    position_ids[static_cast<std::size_t>(i) * 3 + 2] = 0.0;
     if (req.text_tags.size() == static_cast<std::size_t>(g.text_len)) {
       pack.token_tags[static_cast<std::size_t>(i)] = req.text_tags[static_cast<std::size_t>(i)];
     } else {
@@ -284,9 +283,9 @@ PackedSequence build_packed_sequence(const RenderRequest& req, const float* inv_
         for (int iw = 0; iw < c_pw; ++iw) {
           const double w_val = c_w_grid[static_cast<std::size_t>(iw)];
           const std::size_t row = static_cast<std::size_t>(seq_cursor);
-          pack.position_ids[row * 3 + 0] = t_val;
-          pack.position_ids[row * 3 + 1] = h_val;
-          pack.position_ids[row * 3 + 2] = w_val;
+          position_ids[row * 3 + 0] = t_val;
+          position_ids[row * 3 + 1] = h_val;
+          position_ids[row * 3 + 2] = w_val;
           pack.token_tags[row] = dit_cfg::kTagVideo;
           pack.timestep_group[row] = 2;  // visual cond -> max(t_video, 0.999)
           pack.img_pos[static_cast<std::size_t>(img_cursor)] = seq_cursor;
@@ -309,9 +308,9 @@ PackedSequence build_packed_sequence(const RenderRequest& req, const float* inv_
       const double w_ch = (ch == 0) ? w_left : w_right;
       for (int k = 0; k < rac.audio_t; ++k) {
         const std::size_t row = static_cast<std::size_t>(aud_seq_cursor);
-        pack.position_ids[row * 3 + 0] = origin + static_cast<double>(k);
-        pack.position_ids[row * 3 + 1] = 0.0;
-        pack.position_ids[row * 3 + 2] = w_ch;
+        position_ids[row * 3 + 0] = origin + static_cast<double>(k);
+        position_ids[row * 3 + 1] = 0.0;
+        position_ids[row * 3 + 2] = w_ch;
         pack.token_tags[row] = dit_cfg::kTagAudio;
         pack.timestep_group[row] = 2;  // 0.999 conditioning anchor (matches precomputed AdaLN table)
         pack.audio_pos[static_cast<std::size_t>(aud_cursor)] = aud_seq_cursor;
@@ -329,9 +328,9 @@ PackedSequence build_packed_sequence(const RenderRequest& req, const float* inv_
       const int aud_idx = g.cond_audio_rows + ch * g.audio_t + k;
       const int row_i = g.audio_start + ch * g.audio_t + k;
       const std::size_t row = static_cast<std::size_t>(row_i);
-      pack.position_ids[row * 3 + 0] = origin + static_cast<double>(k);
-      pack.position_ids[row * 3 + 1] = 0.0;
-      pack.position_ids[row * 3 + 2] = w_ch;
+      position_ids[row * 3 + 0] = origin + static_cast<double>(k);
+      position_ids[row * 3 + 1] = 0.0;
+      position_ids[row * 3 + 2] = w_ch;
       pack.token_tags[row] = dit_cfg::kTagAudio;
       pack.timestep_group[row] = 3;  // target audio
       pack.audio_pos[static_cast<std::size_t>(aud_idx)] = row_i;
@@ -348,9 +347,9 @@ PackedSequence build_packed_sequence(const RenderRequest& req, const float* inv_
       for (int iw = 0; iw < g.pw; ++iw) {
         const double w_val = target_w_grid[static_cast<std::size_t>(iw)];
         const std::size_t row = static_cast<std::size_t>(vid_seq);
-        pack.position_ids[row * 3 + 0] = t_val;
-        pack.position_ids[row * 3 + 1] = h_val;
-        pack.position_ids[row * 3 + 2] = w_val;
+        position_ids[row * 3 + 0] = t_val;
+        position_ids[row * 3 + 1] = h_val;
+        position_ids[row * 3 + 2] = w_val;
         pack.token_tags[row] = dit_cfg::kTagVideo;
         pack.timestep_group[row] = 1;  // target video
         pack.img_pos[static_cast<std::size_t>(img_cursor)] = vid_seq;
@@ -374,9 +373,9 @@ PackedSequence build_packed_sequence(const RenderRequest& req, const float* inv_
 
   pack.rope_table.resize(static_cast<std::size_t>(g.seq_len) * dit_cfg::kRotDim);
   for (int row = 0; row < g.seq_len; ++row) {
-    const float t_f = static_cast<float>(pack.position_ids[static_cast<std::size_t>(row) * 3 + 0]);
-    const float h_f = static_cast<float>(pack.position_ids[static_cast<std::size_t>(row) * 3 + 1]);
-    const float w_f = static_cast<float>(pack.position_ids[static_cast<std::size_t>(row) * 3 + 2]);
+    const float t_f = static_cast<float>(position_ids[static_cast<std::size_t>(row) * 3 + 0]);
+    const float h_f = static_cast<float>(position_ids[static_cast<std::size_t>(row) * 3 + 1]);
+    const float w_f = static_cast<float>(position_ids[static_cast<std::size_t>(row) * 3 + 2]);
     __nv_bfloat16* dst = pack.rope_table.data() + static_cast<std::size_t>(row) * dit_cfg::kRotDim;
     for (int j = 0; j < dit_cfg::kRopeFreqLen; ++j) {
       const float f = inv_freq[static_cast<std::size_t>(j)];

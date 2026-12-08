@@ -91,11 +91,10 @@ SigmaSchedule build_sigma_schedule(const RenderRequest& req) {
 std::vector<bool> build_skip_mask(int steps, int step_skips) {
   std::vector<bool> mask(static_cast<std::size_t>(std::max(0, steps)), false);
   if (step_skips <= 0 || steps < 5) {
-    // Default (step_skips == 0): evaluate ALL steps (8/8 zero-skip).
     return mask;
   }
 
-  // Keep step 0, step 1 (dense warmup), step 2 (first Spark step), and step (steps - 1) (final step).
+  // Keep step 0 (dense warmup), steps 1-2, and the final step live.
   const int first_cand = 3;
   const int last_cand = steps - 2;
   const int avail = last_cand - first_cand + 1;
@@ -116,17 +115,14 @@ std::vector<bool> build_skip_mask(int steps, int step_skips) {
     return mask;
   }
 
-  // Generic evenly spaced interior skips for arbitrary step counts.
-  int placed = 0;
+  // Evenly spaced interior skips for other step counts.
   for (int k = 0; k < skips; ++k) {
     int idx = first_cand + (k * avail) / skips;
     while (idx <= last_cand && mask[static_cast<std::size_t>(idx)]) ++idx;
     if (idx <= last_cand) {
       mask[static_cast<std::size_t>(idx)] = true;
-      ++placed;
     }
   }
-  (void)placed;
   return mask;
 }
 
@@ -193,17 +189,11 @@ SampleResult run_euler_flow_sampler(const RenderRequest& req, const PackedSequen
     H3CUDA_CUDA_CHECK(cudaEventRecord(ev_steps[static_cast<std::size_t>(step) + 1], stream));
   }
 
-  // Expose GPU-resident target video latents (slicing off leading cond_rows); copy D2H only if requested.
+  // Expose GPU-resident target video latents (slicing off leading cond_rows).
   const std::size_t target_video_floats = static_cast<std::size_t>(packed.grid.video_rows) * dit_cfg::kVideoPatchDim;
   if (target_video_floats > 0) {
-    const float* d_target_video =
+    result.d_video_latents =
         bufs.d_video_latents + static_cast<std::size_t>(packed.grid.cond_rows) * dit_cfg::kVideoPatchDim;
-    result.d_video_latents = d_target_video;
-    if (req.copy_video_latents_to_host) {
-      result.video_latents.resize(target_video_floats);
-      H3CUDA_CUDA_CHECK(cudaMemcpyAsync(result.video_latents.data(), d_target_video,
-                                      target_video_floats * sizeof(float), cudaMemcpyDeviceToHost, stream));
-    }
   }
 
   // Extract final target audio latents (slicing off leading cond_audio_rows).
@@ -211,7 +201,7 @@ SampleResult run_euler_flow_sampler(const RenderRequest& req, const PackedSequen
   if (target_audio_floats > 0) {
     if (lock_audio && packed.locked_audio_latents.size() == target_audio_floats) {
       result.audio_latents = packed.locked_audio_latents;
-    } else if (req.copy_video_latents_to_host || req.audio_mode == AudioMode::Generate) {
+    } else if (req.audio_mode == AudioMode::Generate) {
       result.audio_latents.resize(target_audio_floats);
       const float* d_target_audio =
           bufs.d_audio_latents + static_cast<std::size_t>(packed.grid.cond_audio_rows) * dit_cfg::kAudioPatchDim;

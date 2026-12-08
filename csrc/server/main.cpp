@@ -93,14 +93,8 @@ bool parse_common_engine_arg(int& i, int argc, char** argv, h3cuda::ServerOption
     if (v == "dense") opts.attn_mode = h3cuda::AttnMode::Dense;
     else if (v == "spark") opts.attn_mode = h3cuda::AttnMode::Spark;
     else throw std::runtime_error("--attention must be 'spark' or 'dense'");
-  } else if (a == "--spark") {
-    std::string v = require_val(i, argc, argv, a);
-    opts.attn_mode = (v == "off" || v == "false" || v == "0") ? h3cuda::AttnMode::Dense : h3cuda::AttnMode::Spark;
-  } else if (a == "--step-skips" || a == "--taylor-skips") {
+  } else if (a == "--step-skips") {
     opts.step_skips = std::clamp(std::stoi(require_val(i, argc, argv, a)), 0, 3);
-  } else if (a == "--step-cache") {
-    std::string v = require_val(i, argc, argv, a);
-    if (v == "off" || v == "none") opts.step_skips = 0;
   } else if (a == "--spark-topk") {
     opts.spark_topk = std::stof(require_val(i, argc, argv, a));
   } else if (a == "--spark-warmup") {
@@ -119,11 +113,6 @@ bool parse_common_engine_arg(int& i, int argc, char** argv, h3cuda::ServerOption
     } else {
       opts.video_shift = std::stof(v);
     }
-  } else if (a == "--quant" || a == "--sampler" || a == "--cfg" || a == "--lora" || a == "--step-cache-alpha" ||
-             a == "--attn-cache-skips" || a == "--reblock-reuse-all" || a == "--spark-reuse-mask" ||
-             a == "--skip-softmax") {
-    // Accepted for seamless compatibility with older CLI invocations.
-    (void)require_val(i, argc, argv, a);
   } else {
     return false;
   }

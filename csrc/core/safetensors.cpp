@@ -1132,7 +1132,7 @@ void SafeTensorsReader::load_batch_to_device(const std::vector<DeviceCopyItem>& 
       return aligned_off;
     }
 
-    // Cached multi-threaded pread() avoids Linux mmap_lock page-fault contention across concurrent loaders!
+    // Multi-threaded pread() avoids Linux mmap_lock page-fault contention across concurrent loaders.
     auto read_cached_slice = [&](int tid, int nt) {
       constexpr std::size_t kLine = 4096ULL;
       const std::size_t units = (span_bytes + kLine - 1) / kLine;
@@ -1227,17 +1227,6 @@ void SafeTensorsReader::load_batch_to_device(const std::vector<DeviceCopyItem>& 
 
   // Drain staging events so all H2D copies finish before returning (safe even if caller closes reader immediately).
   tl_pinned_stage.drain();
-}
-
-void SafeTensorsReader::load_to_device(const std::string& name, void* dst, cudaStream_t stream) const {
-  const TensorMeta& m = meta(name);
-  if (m.nbytes == 0) return;
-  constexpr std::size_t kInlineCopyThreshold = 64ULL << 10;
-  if (m.nbytes <= kInlineCopyThreshold) {
-    H3CUDA_CUDA_CHECK(cudaMemcpyAsync(dst, raw_ptr(name), m.nbytes, cudaMemcpyHostToDevice, stream));
-    return;
-  }
-  load_batch_to_device({DeviceCopyItem{name, dst}}, stream, /*io_threads=*/2);
 }
 
 std::vector<float> SafeTensorsReader::load_f32(const std::string& name) const {

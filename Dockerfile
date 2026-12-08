@@ -1,5 +1,4 @@
-# Multi-stage CUDA 12.9 standalone PyTorch-less runtime image for MiniMax-H3 on NVIDIA RTX Blackwell (sm_120a)
-# Compiles the MIT-licensed C++20/CUDA `h3cuda` engine natively to 120a-real cubins (RTX PRO 6000 Blackwell).
+# Multi-stage CUDA 12.9 PyTorch-free image for MiniMax-H3 on NVIDIA RTX Blackwell (sm_120a).
 FROM nvidia/cuda:12.9.1-devel-ubuntu24.04 AS builder
 
 ARG CUDA_ARCH=120a-real
@@ -10,7 +9,6 @@ RUN rm -f /etc/apt/sources.list.d/cuda*.list /etc/apt/sources.list.d/nvidia*.lis
     cmake ninja-build g++-13 pkg-config ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# Build standalone C++20/CUDA Blackwell engine (`h3cuda`) directly from csrc/ (zero PyTorch, zero external runtime)
 WORKDIR /src
 COPY csrc /src/csrc
 
@@ -22,7 +20,7 @@ RUN cmake -S /src/csrc -B /src/build -G Ninja \
     && cmake --build /src/build --target h3cuda --parallel "$(nproc)" \
     && strip /src/build/h3cuda
 
-# Collect ONLY the minimal CUDA shared libraries linked by `h3cuda` (libcuda.so.1 comes from host driver)
+# Collect only the minimal CUDA shared libraries linked by `h3cuda` (libcuda.so.1 comes from host driver).
 RUN mkdir -p /cuda-libs \
     && ldd /src/build/h3cuda \
     && cp -a /usr/local/cuda/lib64/libcudart.so.12* \
@@ -31,7 +29,7 @@ RUN mkdir -p /cuda-libs \
              /cuda-libs/ \
     && ls -lh /src/build/h3cuda /cuda-libs/
 
-# Ultra-slim PyTorch-less Ubuntu 24.04 runtime image (~1.1 GB unpacked; weights mount at /models)
+# Minimal Ubuntu 24.04 runtime image (~1.1 GB unpacked; weights mount at /models).
 FROM ubuntu:24.04 AS runtime
 
 LABEL org.opencontainers.image.source="https://github.com/HectorRguez/h3cuda" \

@@ -19,7 +19,6 @@ namespace {
 enum class GemmKind : uint8_t {
   FP8_BF16 = 0,
   BF16 = 1,
-  FP16 = 2,
   FP32 = 3,
   FP32_TF32 = 4,
 };
@@ -158,10 +157,6 @@ void populate_cached_layouts(GemmKind kind, int M, int N, int K, CachedAlgo& c) 
     case GemmKind::BF16:
       ab_dt = CUDA_R_16BF;
       c_dt = CUDA_R_16BF;
-      break;
-    case GemmKind::FP16:
-      ab_dt = CUDA_R_16F;
-      c_dt = CUDA_R_16F;
       break;
     case GemmKind::FP32:
     case GemmKind::FP32_TF32:
@@ -729,17 +724,6 @@ void BlasEngine::gemm_bf16_tn(int M, int N, int K, const __nv_bfloat16* A, const
   }
 }
 
-void BlasEngine::gemm_fp16_tn(int M, int N, int K, const __half* A, const __half* B, __half* C, const __half* bias,
-                              cudaStream_t stream, float beta) {
-  if (M <= 0 || N <= 0 || K <= 0) return;
-  bool fused_bias = false;
-  run_standard_tn(lt_, workspace_.data(), workspace_bytes_, GemmKind::FP16, CUDA_R_16F, M, N, K, A, B, C, bias, beta,
-                  stream, fused_bias);
-  if (bias != nullptr && !fused_bias) {
-    launch_add_bias<__half>(C, bias, M, N, stream);
-  }
-}
-
 void BlasEngine::gemm_f32_tn(int M, int N, int K, const float* A, const float* B, float* C, const float* bias,
                              cudaStream_t stream, float beta) {
   if (M <= 0 || N <= 0 || K <= 0) return;
@@ -858,58 +842,6 @@ void BlasEngine::gemm_bf16_tn_batched(int batch, int M, int N, int K, const __nv
   H3CUDA_CUBLAS_CHECK(cublasLtMatmul(lt_, desc.desc, &alpha, B, a_layout.layout, A, b_layout.layout, &beta, C,
                                    c_layout.layout, C, c_layout.layout, &heur.algo, workspace_.data(), workspace_bytes_,
                                    stream));
-}
-
-namespace {
-
-__global__ void dequant_fp8_to_bf16_vec4_kernel(const __nv_fp8_e4m3* __restrict__ x,
-                                                const float* __restrict__ scale_ptr,
-                                                __nv_bfloat16* __restrict__ out, int64_t numel4) {
-  const float scale = *scale_ptr;
-  const int64_t stride = static_cast<int64_t>(gridDim.x) * blockDim.x;
-  const auto* x4 = reinterpret_cast<const uchar4*>(x);
-  auto* out2 = reinterpret_cast<__nv_bfloat162*>(out);
-  for (int64_t i = static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x; i < numel4; i += stride) {
-    const uchar4 v = x4[i];
-    __nv_fp8_e4m3 f0, f1, f2, f3;
-    f0.__x = v.x;
-    f1.__x = v.y;
-    f2.__x = v.z;
-    f3.__x = v.w;
-    out2[2 * i] = __floats2bfloat162_rn(static_cast<float>(f0) * scale, static_cast<float>(f1) * scale);
-    out2[2 * i + 1] = __floats2bfloat162_rn(static_cast<float>(f2) * scale, static_cast<float>(f3) * scale);
-  }
-}
-
-__global__ void dequant_fp8_to_bf16_scalar_kernel(const __nv_fp8_e4m3* __restrict__ x,
-                                                  const float* __restrict__ scale_ptr,
-                                                  __nv_bfloat16* __restrict__ out, int64_t numel) {
-  const float scale = *scale_ptr;
-  const int64_t stride = static_cast<int64_t>(gridDim.x) * blockDim.x;
-  for (int64_t i = static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x; i < numel; i += stride) {
-    out[i] = __float2bfloat16(static_cast<float>(x[i]) * scale);
-  }
-}
-
-}  // namespace
-
-void dequant_fp8_to_bf16(const __nv_fp8_e4m3* x, const float* scale_ptr, __nv_bfloat16* out, int64_t numel,
-                         cudaStream_t stream) {
-  if (numel <= 0) return;
-  constexpr int kThreads = 256;
-  const bool aligned4 = ((numel & 3) == 0) && ((reinterpret_cast<std::uintptr_t>(x) & 3u) == 0) &&
-                        ((reinterpret_cast<std::uintptr_t>(out) & 7u) == 0);
-  if (aligned4) {
-    const int64_t numel4 = numel >> 2;
-    int blocks = static_cast<int>((numel4 + kThreads - 1) / kThreads);
-    if (blocks > 65535) blocks = 65535;
-    dequant_fp8_to_bf16_vec4_kernel<<<blocks, kThreads, 0, stream>>>(x, scale_ptr, out, numel4);
-  } else {
-    int blocks = static_cast<int>((numel + kThreads - 1) / kThreads);
-    if (blocks > 65535) blocks = 65535;
-    dequant_fp8_to_bf16_scalar_kernel<<<blocks, kThreads, 0, stream>>>(x, scale_ptr, out, numel);
-  }
-  H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
 }  // namespace h3cuda

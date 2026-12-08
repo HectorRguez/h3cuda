@@ -7,7 +7,7 @@
 namespace h3cuda {
 
 // Blackwell sm_120a cuBLASLt GEMM engine:
-//  - FP8 E4M3 x E4M3 -> BF16 (892 TFLOPS on RTX PRO 6000) with optional bias
+//  - FP8 E4M3 x E4M3 -> BF16 with optional bias
 //  - BF16 x BF16 -> BF16 / FP32
 //  - FP32 x FP32 -> FP32 (for patch_proj, time_embedder, final_layer, Audio VAE)
 // All matrices are row-major: A[M, K], B[N, K] (transposed), C[M, N].
@@ -29,10 +29,6 @@ class BlasEngine {
   // Row-major C[M, N] = A_bf16[M, K] @ B_bf16[N, K]^T + optional bias[N] (BF16).
   void gemm_bf16_tn(int M, int N, int K, const __nv_bfloat16* A, const __nv_bfloat16* B, __nv_bfloat16* C,
                     const __nv_bfloat16* bias, cudaStream_t stream, float beta = 0.0f);
-
-  // Row-major C[M, N] = A_fp16[M, K] @ B_fp16[N, K]^T + optional bias[N] (FP16).
-  void gemm_fp16_tn(int M, int N, int K, const __half* A, const __half* B, __half* C, const __half* bias,
-                    cudaStream_t stream, float beta = 0.0f);
 
   // Row-major C[M, N] = A_f32[M, K] @ B_f32[N, K]^T + optional bias[N] (FP32).
   void gemm_f32_tn(int M, int N, int K, const float* A, const float* B, float* C, const float* bias,
@@ -61,9 +57,5 @@ class BlasEngine {
   std::size_t workspace_bytes_ = kWorkspaceBytes;
   static constexpr std::size_t kWorkspaceBytes = 128ULL << 20;  // 128 MiB cuBLASLt workspace
 };
-
-// Dequantize FP8 E4M3 tensor [numel] * (*scale_ptr) -> BF16 [numel].
-void dequant_fp8_to_bf16(const __nv_fp8_e4m3* x, const float* scale_ptr, __nv_bfloat16* out, int64_t numel,
-                         cudaStream_t stream);
 
 }  // namespace h3cuda

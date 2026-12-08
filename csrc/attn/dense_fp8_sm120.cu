@@ -34,14 +34,13 @@ __global__ void __launch_bounds__(NUM_THREADS, (D == 128 ? 3 : 4))
 flash_attn_dense_fp8_sm120_kernel(
     const uint8_t* __restrict__ Q_fp8,         // [B, H_q,  S_q_pad, D]
     const float* __restrict__ q_scale,         // [B, H_q,  S_q_pad]
-    const uint8_t* __restrict__ K_fp8,         // [B, H_kv, S_k_pad, D] (< sm_90 fallback)
+    const uint8_t* __restrict__ K_fp8,         // [B, H_kv, S_k_pad, D]
     const float* __restrict__ k_tile_scale,    // [B, H_kv, total_k_tiles]
-    const uint8_t* __restrict__ V_fp8_T,       // [B, H_kv, total_k_tiles, D, 64] (< sm_90 fallback)
+    const uint8_t* __restrict__ V_fp8_T,       // [B, H_kv, total_k_tiles, D, 64]
     const float* __restrict__ v_scale,         // [B, H_kv, D]
     __grid_constant__ const CUtensorMap tma_K,
     __grid_constant__ const CUtensorMap tma_V,
     __nv_bfloat16* __restrict__ O,             // [B, S_q,  H_q, D]
-    float* __restrict__ out_scale,             // Optional [1] per-tensor FP8 scale (amax / 448.0f)
     int S_q, int H_q, int H_kv, int gqa_ratio,
     int eff_q, int eff_k, int S_q_pad, int S_k_pad,
     float sm_scale) {
@@ -375,7 +374,7 @@ flash_attn_dense_fp8_sm120_kernel(
       exp_and_pack(0, 1, pa0, pa1);
       exp_and_pack(2, 3, pa2, pa3);
 
-      // (b) Double-buffered P_lo @ V_lo interleaved with pb0..pb3 exp_and_pack!
+      // (b) Double-buffered P_lo @ V_lo interleaved with pb0..pb3 exp_and_pack.
       uint32_t pb0, pb1, pb2, pb3;
       constexpr int HALF_DN = DN_TILES / 2;
       unroll_for<HALF_DN>([&](auto di2_c) {
@@ -384,7 +383,7 @@ flash_attn_dense_fp8_sm120_kernel(
         if constexpr (di2 + 1 < HALF_DN) {
           ldmatrix_x4_u32<(di2 + 1) * 1024>(vb[buf ^ 1][0], vb[buf ^ 1][1], vb[buf ^ 1][2], vb[buf ^ 1][3], v_addr0);
         } else {
-          // Overlap first V_hi tile prefetch with final P_lo MMAs!
+          // Overlap first V_hi tile prefetch with final P_lo MMAs.
           ldmatrix_x4_u32<0>(vb[buf ^ 1][0], vb[buf ^ 1][1], vb[buf ^ 1][2], vb[buf ^ 1][3], v_addr1);
         }
         mma_fp8_m16n8k32_f32(
@@ -402,7 +401,7 @@ flash_attn_dense_fp8_sm120_kernel(
         }
       });
 
-      // (c) Double-buffered P_hi @ V_hi (vb[HALF_DN & 1] already holds V_hi[0]!)
+      // (c) Double-buffered P_hi @ V_hi (vb[HALF_DN & 1] already holds V_hi[0]).
       unroll_for<HALF_DN>([&](auto di2_c) {
         constexpr int di2 = di2_c.value;
         constexpr int buf = (HALF_DN + di2) & 1;
@@ -442,7 +441,6 @@ flash_attn_dense_fp8_sm120_kernel(
   const size_t o_batch_off = static_cast<size_t>(b) * S_q * H_q * D;
   const float* vs_head = v_scale + bh_kv * D;
 
-  float local_amax = 0.0f;
   if (q_row0 < eff_q) {
     __nv_bfloat16* o_row = O + o_batch_off + (static_cast<size_t>(q_row0) * H_q + h_q) * D;
     #pragma unroll
@@ -452,9 +450,6 @@ flash_attn_dense_fp8_sm120_kernel(
       const float v0 = o_acc[di][0] * inv_l0 * vs.x;
       const float v1 = o_acc[di][1] * inv_l0 * vs.y;
       *reinterpret_cast<__nv_bfloat162*>(o_row + d0) = __floats2bfloat162_rn(v0, v1);
-      if (out_scale != nullptr) {
-        local_amax = fmaxf(local_amax, fmaxf(fabsf(v0), fabsf(v1)));
-      }
     }
   }
   if (q_row1 < eff_q) {
@@ -466,30 +461,6 @@ flash_attn_dense_fp8_sm120_kernel(
       const float v2 = o_acc[di][2] * inv_l1 * vs.x;
       const float v3 = o_acc[di][3] * inv_l1 * vs.y;
       *reinterpret_cast<__nv_bfloat162*>(o_row + d0) = __floats2bfloat162_rn(v2, v3);
-      if (out_scale != nullptr) {
-        local_amax = fmaxf(local_amax, fmaxf(fabsf(v2), fabsf(v3)));
-      }
-    }
-  }
-
-  if (out_scale != nullptr) {
-    #pragma unroll
-    for (int off = 16; off >= 1; off >>= 1) {
-      local_amax = fmaxf(local_amax, __shfl_xor_sync(0xffffffffu, local_amax, off));
-    }
-    float* smem_amax = reinterpret_cast<float*>(&smem_K[0][0]);
-    if (lane == 0) {
-      smem_amax[wid] = local_amax;
-    }
-    __syncthreads();
-    if (wid == 0) {
-      float bmax = (lane < 4) ? smem_amax[lane] : 0.0f;
-      bmax = fmaxf(bmax, __shfl_xor_sync(0xffffffffu, bmax, 2));
-      bmax = fmaxf(bmax, __shfl_xor_sync(0xffffffffu, bmax, 1));
-      if (lane == 0) {
-        const float sc = fmaxf(bmax * (1.0f / 448.0f), 1e-12f);
-        atomicMax(reinterpret_cast<uint32_t*>(out_scale), __float_as_uint(sc));
-      }
     }
   }
 }
@@ -569,11 +540,11 @@ void attend_dense_sm120_dispatch(
 
   if (causal) {
     flash_attn_dense_fp8_sm120_kernel<D, true><<<grid, NUM_THREADS, 0, stream>>>(
-        Q_fp8, q_scale, K_fp8, k_tile_scale, V_fp8_T, v_scale, tma_K, tma_V, O, /*out_scale=*/nullptr,
+        Q_fp8, q_scale, K_fp8, k_tile_scale, V_fp8_T, v_scale, tma_K, tma_V, O,
         S_q, H_q, H_kv, gqa_ratio, eff_q, eff_k, S_q_pad, S_k_pad, sm_scale);
   } else {
     flash_attn_dense_fp8_sm120_kernel<D, false><<<grid, NUM_THREADS, 0, stream>>>(
-        Q_fp8, q_scale, K_fp8, k_tile_scale, V_fp8_T, v_scale, tma_K, tma_V, O, /*out_scale=*/nullptr,
+        Q_fp8, q_scale, K_fp8, k_tile_scale, V_fp8_T, v_scale, tma_K, tma_V, O,
         S_q, H_q, H_kv, gqa_ratio, eff_q, eff_k, S_q_pad, S_k_pad, sm_scale);
   }
 

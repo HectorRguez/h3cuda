@@ -90,8 +90,6 @@ def _cmd_info(_: argparse.Namespace) -> int:
         "options_presenter": render_options("presenter"),
         "frames_5s": frame_count(5.0),
         "frames_10s": frame_count(10.0),
-        "recommended_container_burst": {"gpu": "RTX-PRO-6000", "cpu": 4, "memory_mib": 8192},
-        "recommended_container_warm": {"gpu": "RTX-PRO-6000", "cpu": 2, "memory_mib": 4096},
     }
     print(json.dumps(payload, indent=2))
     return 0
@@ -121,7 +119,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         choices=(0, 1, 2, 3),
         default=2,
-        help="Middle denoising steps to skip (default 2 = 6/8 non-consecutive Taylor, 0 = exact 8/8, 3 = 5/8)",
+        help="Middle denoising steps to skip (default 2 = 6/8 velocity-reuse, 0 = 8/8, 3 = 5/8)",
     )
     p_srv.add_argument("--dry-run", action="store_true", help="Print resolved command and exit")
     p_srv.set_defaults(func=_cmd_serve)
@@ -156,14 +154,14 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         choices=(0, 1, 2, 3),
         default=2,
-        help="Middle denoising steps to skip (default 2 = 6/8 non-consecutive Taylor, 0 = exact 8/8, 3 = 5/8)",
+        help="Middle denoising steps to skip (default 2 = 6/8 velocity-reuse, 0 = 8/8, 3 = 5/8)",
     )
     p_ren.add_argument("--listen", default="127.0.0.1:8765")
     p_ren.set_defaults(func=_cmd_render)
 
     p_prep = sub.add_parser(
         "prepare-weights",
-        help="Download official MiniMaxAI/MiniMax-H3 + LightX2V Turbo LoRAs and bake native Blackwell FP8 weights",
+        help="Download MiniMaxAI/MiniMax-H3 + LightX2V Turbo LoRAs and bake FP8 weights",
     )
     add_common(p_prep)
     p_prep.add_argument("--hf-dir", default=None, help="Optional existing local MiniMaxAI/MiniMax-H3 snapshot path")

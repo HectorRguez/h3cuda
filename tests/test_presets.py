@@ -25,10 +25,6 @@ def test_render_options_variants():
     assert "spark-warmup=0.125" in broll
     assert "spark-topk=0.25" in broll
     assert "step-skips=2" in broll
-    assert all(
-        not opt.startswith(("spark-reuse-mask=", "attn-cache-skips=", "taylor-skips=", "radial-warmup", "pv-tau", "vae-tileshare"))
-        for opt in broll
-    )
 
     dense = render_options("broll", attention="dense")
     assert "attention=dense" in dense

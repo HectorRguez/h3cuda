@@ -64,6 +64,7 @@ struct RenderMetrics {
   std::string partition;
   double encode_ms = 0.0;
   double dit_ms = 0.0;
+  std::vector<double> step_ms;
   double decode_ms = 0.0;
   double wall_ms = 0.0;
   int cuda_graph_replays = 0;
@@ -130,7 +131,7 @@ class RenderEngine {
   std::exception_ptr bg_audio_vae_err_;
   double bg_audio_vae_ms_ = 0.0;
 
-  // Lazily initialized secondary stream/BLAS/arena for P9 AudioVAE overlap during AudioMode::Generate.
+  // Lazily initialized secondary stream/BLAS/arena for AudioVAE overlap during AudioMode::Generate.
   std::unique_ptr<CudaStream> audio_stream_;
   std::unique_ptr<BlasEngine> audio_blas_;
   Arena audio_arena_;
@@ -150,7 +151,7 @@ class RenderEngine {
   std::atomic<uint64_t> job_seq_{0};
 };
 
-// Zero-dependency POSIX TCP HTTP/1.1 server exposing GET /health, POST /free, and POST /render.
+// POSIX TCP HTTP/1.1 server exposing GET /health, POST /free, and POST /render.
 class HttpServer {
  public:
   HttpServer(RenderEngine& engine, std::string listen_addr);

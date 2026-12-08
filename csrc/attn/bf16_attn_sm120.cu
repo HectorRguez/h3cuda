@@ -285,15 +285,15 @@ void launch_spark_topk_u16(const float* mean_Q, const float* mean_K, uint16_t* m
       scores_f32, mean_Q, mean_K, mask_buf, keys_fallback, num_blocks, mask_blocks, mask_row_stride, k_sel, pin);
 }
 
-}  // namespace
-
-int spark_mask_row_stride(int S, float topk_ratio, int block_size, int pinned_prefix_blocks) noexcept {
+int spark_mask_row_stride(int S, float topk_ratio, int block_size = 64, int pinned_prefix_blocks = 1) noexcept {
   if (S <= 0) return 0;
   const int bs = (block_size > 0) ? block_size : BM;
   const int max_blocks = (S + bs - 1) / bs;
   const int max_k_sel = compute_spark_k_sel(max_blocks, topk_ratio, pinned_prefix_blocks);
   return (1 + max_k_sel + 3) & ~3;
 }
+
+}  // namespace
 
 std::size_t spark_mask_u16_count(int S, int H, float topk_ratio, int block_size, int pinned_prefix_blocks) noexcept {
   if (S <= 0 || H <= 0) return 0;
@@ -304,9 +304,7 @@ std::size_t spark_mask_u16_count(int S, int H, float topk_ratio, int block_size,
   return static_cast<std::size_t>(H) * num_blocks * row_stride;
 }
 
-// =============================================================================
-// Zero-Quantization Blackwell sm_120a BF16 Dense & Spark FlashAttention-2 (D=128)
-// =============================================================================
+// Blackwell sm_120a BF16 Dense & Spark FlashAttention-2 (D=128)
 namespace {
 
 __device__ __forceinline__ void st_global_cs_u2(uint2* ptr, uint2 v) {
@@ -625,11 +623,11 @@ qkv_split_qknorm_rope_to_bf16_d128_kernel(
   }
 }
 
-// High-throughput Blackwell sm_120a BF16 FlashAttention-2 (BM=64, BN=64, D=128, 4 warps/CTA, 32 KiB SMEM):
+// Blackwell sm_120a BF16 FlashAttention-2 (BM=64, BN=64, D=128, 4 warps/CTA, 32 KiB SMEM):
 //   - Hardware 2D TMA (2 x 128B-swizzled 64x64 boxes + mbarrier) for Q, K, and V:
-//     * V[kt] TMA overlaps 100% with Q@K^T + unscaled max + conditional o_acc rescale
-//     * K[kt+1] TMA overlaps 100% with Softmax + P@V
-//   - Zero register spills (__launch_bounds__(128, 2)); ping-pong p_buf[2][4] cuts 8 live regs
+//     * V[kt] TMA overlaps with Q@K^T + unscaled max + conditional o_acc rescale
+//     * K[kt+1] TMA overlaps with Softmax + P@V
+//   - __launch_bounds__(128, 2); ping-pong p_buf[2][4] cuts 8 live regs
 //   - Unscaled raw tile max + conditional skip-rescale + FMA ex2.approx.ftz.f32 interleaved with P@V QMMAs
 //   - Single-XOR + compile-time immediate ldmatrix_x4_u32 / ldmatrix_x4_trans_u32 + fused epilogue out_scale
 template <bool IS_SPARK, bool HAS_TAIL>
@@ -859,7 +857,7 @@ flash_attn_bf16_d128_sm120_kernel(
       });
     }
 
-    // Release smem_K and launch K[next_kt] TMA to overlap with Softmax + P@V!
+    // Release smem_K and launch K[next_kt] TMA to overlap with Softmax + P@V.
     __syncthreads();
     int next_kt = 0;
     if (idx + 1 < num_tiles) {
@@ -879,7 +877,7 @@ flash_attn_bf16_d128_sm120_kernel(
 #endif
     }
 
-    // 2b. Unscaled raw tile max + tail mask + conditional online softmax rescale (overlaps with V[kt] TMA!)
+    // 2b. Unscaled raw tile max + tail mask + conditional online softmax rescale (overlaps with V[kt] TMA).
     float raw_m0;
     float raw_m1;
     if constexpr (!HAS_TAIL) {
@@ -1636,9 +1634,7 @@ void attend_spark_bf16_prepped_sm120(const PreppedQkvBf16& qkv_bf16, __nv_bfloat
   H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
-// =============================================================================
-// Zero-Quantization Blackwell sm_120a BF16 FlashAttention-2 for D=64 (Video VAE)
-// =============================================================================
+// Blackwell sm_120a BF16 FlashAttention-2 for D=64 (Video VAE)
 namespace {
 
 // 1-pass head-interleaved QKV [B, N, H, 3*64] -> unit QK-RMSNorm + 3D GPT-NeoX RoPE -> Q/K/V [B, H, S_pad, 64] BF16.

@@ -33,7 +33,7 @@ struct RenderRequest {
   int frames = 243;  // 17k + 5
   int seed = 42;
   int steps = 8;
-  int step_skips = 2;  // Default 2 = 6/8 non-consecutive Taylor skips (Steps 3 & 5)
+  int step_skips = 2;  // Default 2 = 6/8 velocity-reuse skips (Steps 3 & 5)
   float video_shift = 6.0f;
   float audio_shift = 3.0f;
   std::vector<float> custom_knots;  // Optional 9-knot schedule (1.0 -> 0.0)
@@ -41,7 +41,6 @@ struct RenderRequest {
   float spark_warmup = 0.125f;      // 1 dense BF16 warmup step (Step 0) + 5 pinned-prefix Spark steps
   SparkConfig spark_cfg{};
   bool use_cuda_graph = true;
-  bool copy_video_latents_to_host = true;  // Set false to keep target video latents GPU-resident into VideoVAE
 
   // Pre-encoded conditioning (filled by server before calling sampler):
   std::vector<__nv_bfloat16> text_hidden;  // [text_len, 5120]
@@ -72,7 +71,6 @@ struct RenderRequest {
 };
 
 struct SampleResult {
-  std::vector<float> video_latents;  // [latent_t * (H/32) * (W/32), 96] FP32 (populated if copy_video_latents_to_host)
   std::vector<float> audio_latents;  // [2 * audio_t, 32] FP32
   const float* d_video_latents = nullptr;  // Non-owning GPU pointer to target video latents (valid until next sample())
   int latent_t = 0;
@@ -82,22 +80,20 @@ struct SampleResult {
   int cuda_graph_replays = 0;
 };
 
-// 33B MiniMax-H3 Omni-Modal DiT with Blackwell FP8 GEMM, TMA Attention, CUDA Graphs & Dual-Partition Swap.
+// 33B MiniMax-H3 Omni-Modal DiT (FP8 GEMMs, BF16 attention, CUDA Graphs, dual-partition VRAM residency).
 class MiniMaxH3DiT {
  public:
   MiniMaxH3DiT();
   ~MiniMaxH3DiT();
 
-  // Loads a baked native Blackwell FP8 checkpoint (e.g. minimax-h3-fl2va-v11-8step-fp8.safetensors).
-  // Supports Dual-Partition VRAM residency on >= 80 GB GPUs when switching between FL2VA and Ref2VA.
+  // Loads a baked FP8 checkpoint (e.g. dit_fl2va_fp8.safetensors).
+  // Keeps both FL2VA and Ref2VA resident on >= 80 GB GPUs.
   void load(const std::filesystem::path& fp8_ckpt_path, cudaStream_t stream);
   bool is_loaded() const noexcept;
   const std::filesystem::path& active_checkpoint() const noexcept;
 
-  // Runs full 8-step (or custom) Euler flow-matching denoising loop.
+  // Runs the Euler flow-matching denoising loop.
   SampleResult sample(const RenderRequest& req, BlasEngine& blas, Arena& arena, cudaStream_t stream);
-
-  void free_vram() noexcept;
 
  private:
   struct Impl;

@@ -58,9 +58,6 @@ inline __nv_bfloat16 f32_to_bf16_host(float f) noexcept {
   return out;
 }
 
-// Snap pixel frame count to MiniMax-H3 latent-aligned grid: 17n + 5 (n >= 0).
-int snap_frames(int frames) noexcept;
-
 struct PackedGrid {
   int frames = 0;
   int latent_t = 0;
@@ -89,8 +86,6 @@ struct PackedGrid {
 struct PackedSequence {
   PackedGrid grid{};
 
-  // FP64 3D MM-RoPE coordinates [seq_len, 3] = (t, h, w).
-  std::vector<double> position_ids;
   // Precomputed BF16 RoPE table [seq_len, 96] = [cos(48), sin(48)].
   std::vector<__nv_bfloat16> rope_table;
 

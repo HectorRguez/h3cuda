@@ -78,17 +78,13 @@ struct JsonValue {
   using Array = std::vector<JsonValue>;
   std::variant<std::nullptr_t, bool, double, std::string, Array, Object> v = nullptr;
 
-  bool is_null() const { return std::holds_alternative<std::nullptr_t>(v); }
-  bool is_bool() const { return std::holds_alternative<bool>(v); }
   bool is_number() const { return std::holds_alternative<double>(v); }
   bool is_string() const { return std::holds_alternative<std::string>(v); }
   bool is_array() const { return std::holds_alternative<Array>(v); }
   bool is_object() const { return std::holds_alternative<Object>(v); }
 
   const std::string& as_string() const { return std::get<std::string>(v); }
-  double as_number() const { return std::get<double>(v); }
   int as_int() const { return static_cast<int>(std::llround(std::get<double>(v))); }
-  bool as_bool() const { return std::get<bool>(v); }
   const Array& as_array() const { return std::get<Array>(v); }
   const Object& as_object() const { return std::get<Object>(v); }
 };
@@ -292,7 +288,6 @@ std::pair<int, int> fit_ref_dimensions_32(int in_w, int in_h, int target_w, int 
 }
 
 std::atomic<bool>* g_signal_stop_flag = nullptr;
-thread_local std::vector<double> tl_last_step_ms;
 
 void handle_shutdown_signal(int) {
   if (g_signal_stop_flag) {
@@ -389,9 +384,9 @@ std::string render_metrics_to_json(const RenderMetrics& m) {
       << "\"encode_ms\":" << m.encode_ms << ","
       << "\"dit_ms\":" << m.dit_ms << ","
       << "\"step_ms\":[";
-  for (std::size_t i = 0; i < tl_last_step_ms.size(); ++i) {
+  for (std::size_t i = 0; i < m.step_ms.size(); ++i) {
     if (i > 0) oss << ",";
-    oss << tl_last_step_ms[i];
+    oss << m.step_ms[i];
   }
   oss << "],"
       << "\"decode_ms\":" << m.decode_ms << ","
@@ -413,37 +408,11 @@ std::filesystem::path RenderEngine::resolve_dit_checkpoint(const std::string& pa
     std::filesystem::path p(explicit_override);
     if (!p.is_absolute()) p = opts_.models_dir / p;
     if (std::filesystem::exists(p)) return p;
-    // Allow automatic fallback from legacy `-int8` filename to baked `-fp8` filename if present.
-    std::string s = p.string();
-    auto pos = s.find("-int8.safetensors");
-    if (pos != std::string::npos) {
-      std::filesystem::path fp8_alt(s.substr(0, pos) + "-fp8.safetensors");
-      if (std::filesystem::exists(fp8_alt)) return fp8_alt;
-    }
     throw std::runtime_error("DiT checkpoint not found: " + p.string());
   }
 
-  std::vector<std::filesystem::path> cands;
-  if (partition == "ref2va") {
-    cands = {
-        "dit_ref2va_fp8.safetensors",
-        "diffusion_models/dit_ref2va_fp8.safetensors",
-        "diffusion_models/minimax-h3-ref2va-v11-8step-fp8.safetensors",
-        "minimax-h3-ref2va-v11-8step-fp8.safetensors",
-        "diffusion_models/ref2va_fp8.safetensors",
-        "ref2va_fp8.safetensors",
-    };
-  } else {
-    cands = {
-        "dit_fl2va_fp8.safetensors",
-        "diffusion_models/dit_fl2va_fp8.safetensors",
-        "diffusion_models/minimax-h3-fl2va-v11-8step-fp8.safetensors",
-        "minimax-h3-fl2va-v11-8step-fp8.safetensors",
-        "diffusion_models/fl2va_fp8.safetensors",
-        "fl2va_fp8.safetensors",
-    };
-  }
-  auto found = find_first_existing(opts_.models_dir, cands);
+  const char* filename = (partition == "ref2va") ? "dit_ref2va_fp8.safetensors" : "dit_fl2va_fp8.safetensors";
+  auto found = find_first_existing(opts_.models_dir, {filename});
   if (found.empty()) {
     throw std::runtime_error("Could not locate DiT checkpoint for partition '" + partition + "' inside " +
                              opts_.models_dir.string());
@@ -452,13 +421,7 @@ std::filesystem::path RenderEngine::resolve_dit_checkpoint(const std::string& pa
 }
 
 std::filesystem::path RenderEngine::resolve_text_encoder_path() const {
-  auto found = find_first_existing(opts_.models_dir, {
-                                                         "text_encoders/qwen3vl_50l_fp8.safetensors",
-                                                         "qwen3vl_50l_fp8.safetensors",
-                                                         "text_encoders/qwen3vl_32b_50l_fp8.safetensors",
-                                                         "text_encoder",
-                                                         "text_encoders/qwen3vl",
-                                                     });
+  auto found = find_first_existing(opts_.models_dir, {"qwen3vl_50l_fp8.safetensors"});
   if (found.empty()) {
     throw std::runtime_error("Could not locate Qwen3-VL 50L weights inside " + opts_.models_dir.string());
   }
@@ -466,12 +429,7 @@ std::filesystem::path RenderEngine::resolve_text_encoder_path() const {
 }
 
 std::filesystem::path RenderEngine::resolve_tokenizer_path() const {
-  auto found = find_first_existing(opts_.models_dir, {
-                                                         "text_encoders/tokenizer.json",
-                                                         "tokenizer.json",
-                                                         "text_encoder/tokenizer.json",
-                                                         "tokenizer/tokenizer.json",
-                                                     });
+  auto found = find_first_existing(opts_.models_dir, {"tokenizer.json"});
   if (found.empty()) {
     throw std::runtime_error("Could not locate Qwen3-VL tokenizer.json inside " + opts_.models_dir.string());
   }
@@ -484,12 +442,7 @@ std::filesystem::path RenderEngine::resolve_video_vae_path() const {
     if (std::filesystem::exists(p)) return p;
     throw std::runtime_error("H3CUDA_VIDEO_VAE_PATH does not exist: " + p.string());
   }
-  auto found = find_first_existing(opts_.models_dir, {
-                                                         "vae/video_vae_bf16.safetensors",
-                                                         "video_vae_bf16.safetensors",
-                                                         "video_vae/source/model.safetensors",
-                                                         "video_vae",
-                                                     });
+  auto found = find_first_existing(opts_.models_dir, {"video_vae_bf16.safetensors"});
   if (found.empty()) {
     throw std::runtime_error("Could not locate Video VAE weights inside " + opts_.models_dir.string());
   }
@@ -497,13 +450,7 @@ std::filesystem::path RenderEngine::resolve_video_vae_path() const {
 }
 
 std::filesystem::path RenderEngine::resolve_audio_vae_path() const {
-  auto found = find_first_existing(opts_.models_dir, {
-                                                         "vae/minimax_h3_audio_vae_fp32.safetensors",
-                                                         "vae/audio_vae_fp32.safetensors",
-                                                         "audio_vae_fp32.safetensors",
-                                                         "audio_vae.safetensors",
-                                                         "audio_vae",
-                                                     });
+  auto found = find_first_existing(opts_.models_dir, {"audio_vae_fp32.safetensors"});
   if (found.empty()) {
     throw std::runtime_error("Could not locate Audio VAE weights inside " + opts_.models_dir.string());
   }
@@ -602,13 +549,7 @@ void RenderEngine::init(const ServerOptions& opts) {
   const auto text_weights_path = resolve_text_encoder_path();
   const auto tokenizer_path = resolve_tokenizer_path();
   const auto video_vae_path = resolve_video_vae_path();
-  const auto audio_path = find_first_existing(opts_.models_dir, {
-                                                                    "vae/minimax_h3_audio_vae_fp32.safetensors",
-                                                                    "vae/audio_vae_fp32.safetensors",
-                                                                    "audio_vae_fp32.safetensors",
-                                                                    "audio_vae.safetensors",
-                                                                    "audio_vae",
-                                                                });
+  const auto audio_path = find_first_existing(opts_.models_dir, {"audio_vae_fp32.safetensors"});
 
   std::cerr << "[h3cuda] Parallel priority-staged cold-boot loading (DiT=" << dit_ckpt.filename().string()
             << ", Qwen3-VL=" << text_weights_path.filename().string()
@@ -747,8 +688,6 @@ std::string RenderEngine::health_json() const {
 RenderMetrics RenderEngine::render(const RenderJob& job) {
   std::lock_guard<std::mutex> lk(mu_);
   const auto t_wall0 = Clock::now();
-  tl_last_step_ms.clear();
-
   if (job.out.empty()) {
     throw std::runtime_error("Render request missing required 'out' path");
   }
@@ -781,15 +720,11 @@ RenderMetrics RenderEngine::render(const RenderJob& job) {
       ckpt_override = v;
     } else if (k == "attention") {
       req.attn_mode = (vl == "dense") ? AttnMode::Dense : AttnMode::Spark;
-    } else if (k == "spark") {
-      req.attn_mode = (vl == "off" || vl == "false" || vl == "0") ? AttnMode::Dense : AttnMode::Spark;
     } else if (k == "spark-topk") {
       req.spark_cfg.topk_ratio = std::stof(v);
     } else if (k == "spark-warmup") {
       req.spark_warmup = std::stof(v);
-    } else if (k == "step-cache") {
-      if (vl == "off" || vl == "none") req.step_skips = 0;
-    } else if (k == "step-skips" || k == "taylor-skips") {
+    } else if (k == "step-skips") {
       req.step_skips = std::clamp(std::stoi(v), 0, 3);
     } else if (k == "steps") {
       req.steps = std::max(1, std::stoi(v));
@@ -974,12 +909,10 @@ RenderMetrics RenderEngine::render(const RenderJob& job) {
   }
   const auto t_enc1 = Clock::now();
 
-  // 5. Run 33B MiniMax-H3 DiT 8-step Euler flow-matching sampler (keep video latents GPU-resident into VideoVAE)!
-  req.copy_video_latents_to_host = false;
+  // Run DiT denoising loop (video latents stay GPU-resident into VideoVAE).
   SampleResult sample_res = dit_.sample(req, blas_, arena_, stream_);
-  tl_last_step_ms = sample_res.step_ms;
 
-  // 6. Decode Audio (overlapped with Video VAE Chunk 0 on AudioMode::Generate) + Stream Video VAE -> AsyncMp4Writer!
+  // Decode audio (overlapped with Video VAE chunk 0 on AudioMode::Generate) and stream video to FFmpeg.
   const auto t_dec0 = Clock::now();
   ensure_video_vae();
 
@@ -1020,7 +953,7 @@ RenderMetrics RenderEngine::render(const RenderJob& job) {
     }
 
     if (can_overlap) {
-      // Launch AudioVAE decode + WAV write concurrently with VideoVAE Chunk 0 (~0.35s completely hidden in ~1.0s)!
+      // Launch AudioVAE decode + WAV write concurrently with VideoVAE chunk 0 (~0.35s hidden in ~1.0s).
       audio_thread = std::thread([this, &sample_res, temp_wav, &audio_err]() {
         try {
           H3CUDA_CUDA_CHECK(cudaSetDevice(device_id_));
@@ -1094,6 +1027,7 @@ RenderMetrics RenderEngine::render(const RenderJob& job) {
   m.partition = active_partition_;
   m.encode_ms = elapsed_ms(t_enc0, t_enc1);
   m.dit_ms = sample_res.dit_ms;
+  m.step_ms = std::move(sample_res.step_ms);
   m.decode_ms = elapsed_ms(t_dec0, t_dec1);
   m.wall_ms = elapsed_ms(t_wall0, t_dec1);
   m.cuda_graph_replays = sample_res.cuda_graph_replays;
@@ -1208,14 +1142,12 @@ void HttpServer::handle_client(int client_fd) {
   std::string header_block = raw.substr(0, header_end);
   std::string body = raw.substr(header_end + 4);
 
-  // Parse request line
   std::size_t line_end = header_block.find("\r\n");
   std::string req_line = (line_end == std::string::npos) ? header_block : header_block.substr(0, line_end);
   std::istringstream rl_ss(req_line);
-  std::string method, target, http_ver;
-  rl_ss >> method >> target >> http_ver;
+  std::string method, target;
+  rl_ss >> method >> target;
 
-  // Strip query string if any
   auto qpos = target.find('?');
   if (qpos != std::string::npos) target.resize(qpos);
 

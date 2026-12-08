@@ -2,7 +2,7 @@
 
 A standalone C++/CUDA engine (MIT, no PyTorch) that serves 8-step MiniMax-H3 on one 96 GB RTX PRO 6000 Blackwell.
 
-It keeps both 33B video models in VRAM, runs faster than `tela` on the same GPU across every task (`93.7 s` vs `96.1 s` on 10 s lip-sync, `87.1 s` vs `88.5 s` on 10 s T2V, `36.3 s` vs `39.0 s` on 5 s I2V, and `36.5 s` vs `46.3 s` on 5 s lip-sync), and costs `$0.0092` per second of video, against `$0.04` for hosted H3 Turbo on `fal.ai`. Weights are FP8; attention and the video VAE run in BF16, which keeps small text sharp.
+It keeps both 33B video models in VRAM, runs faster than `tela` on the same GPU across every task (`93.7 s` vs `96.1 s` on 10 s lip-sync, `87.1 s` vs `88.5 s` on 10 s T2V, `36.3 s` vs `39.0 s` on 5 s I2V, and `36.5 s` vs `46.3 s` on 5 s lip-sync), and costs `$0.0092` per second of video, against `$0.04` for hosted H3 Turbo on `fal.ai`. Weights are FP8; DiT attention and the video VAE run in BF16, which keeps small text sharp.
 
 > **Quick glossary:** **T2V** = Text-to-Video · **I2V** (`FL2VA`) = Image-to-Video (first/last frame) · **Ref2VA** = Reference-to-Video & Audio (identity-preserving video or lip-sync) · **DiT** = 33B Diffusion Transformer · **VAE** = 36-layer Video Decoder · **BF16 / FP8** = 16-bit vs 8-bit floating point.
 
@@ -86,7 +86,7 @@ MiniMax-H3 pairs a 32B text/vision encoder (Qwen3-VL) with two 33B video diffusi
 Holding the 32B text encoder, VAEs, and both 33B video models (T2V/I2V and Ref2VA) in naive FP8 takes 109 GB, overflowing a 96 GB RTX PRO 6000.
 
 - **AdaLN precomputation:** inside each of the 50 transformer blocks sits an AdaLN conditioning projection whose only input is the denoising step number. During `prepare-weights`, h3cuda evaluates those projections in FP32 at the 8 fixed steps and stores the outputs in a ~0.3 GB lookup table instead of the full projection weights, bringing each 33B DiT down to 19.7 GB in VRAM.
-- **79.5 GB peak with both models loaded:** the figure gives the breakdown. Nothing is reloaded to switch between the two models, so switching takes under 1 ms.
+- **79.5 GB peak with both models loaded:** the figure gives the breakdown. Once loaded, both models stay in VRAM with nothing reloaded to switch between them, so switching takes under 1 ms.
 
 <p>
   <picture>
@@ -126,8 +126,8 @@ docker run --rm --gpus all -v "$(pwd)/models:/models" -v "$(pwd)/cache:/cache" \
   ghcr.io/hectorrguez/h3cuda:sm120 \
   prepare-weights --models-dir /models
 
-# 2. Start the HTTP server
-docker run --rm --gpus all -p 8765:8765 \
+# 2. Start the HTTP server (bound to localhost on the host; /render has no auth)
+docker run --rm --gpus all -p 127.0.0.1:8765:8765 \
   -v "$(pwd)/models:/models" -v "$(pwd)/cache:/cache" -v "$(pwd)/outputs:/outputs" \
   ghcr.io/hectorrguez/h3cuda:sm120 \
   serve --listen 0.0.0.0:8765
@@ -146,7 +146,7 @@ The `h3cuda` Python package is preinstalled in the Docker image, or install it o
 pip install git+https://github.com/HectorRguez/h3cuda
 ```
 
-Run inside the container (with `/models`, `/cache`, and `/outputs` mounted) or point `models_dir`, `cache_dir`, and `out` at local paths:
+`H3Server` starts and manages its own server process, so run this via `docker run --entrypoint python3` (instead of alongside `serve`) or on a host with local paths:
 
 ```python
 from pathlib import Path

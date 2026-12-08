@@ -39,28 +39,7 @@ __device__ __forceinline__ void atomic_max_float(float* addr, float val) {
   } while (assumed != old);
 }
 
-// 1. Token embedding lookup: out[s, d] = table[token_ids[s], d]
-__global__ void embed_lookup_bf16_kernel(const __nv_bfloat16* __restrict__ table,
-                                         const int32_t* __restrict__ token_ids,
-                                         __nv_bfloat16* __restrict__ out, int seq_len, int hidden_size) {
-  const int s = blockIdx.x;
-  if (s >= seq_len) return;
-  const int32_t tid = token_ids[s];
-  const __nv_bfloat16* src_row = table + static_cast<int64_t>(tid) * hidden_size;
-  __nv_bfloat16* dst_row = out + static_cast<int64_t>(s) * hidden_size;
-
-  const int vec_n = hidden_size / 8;
-  const uint4* src_v = reinterpret_cast<const uint4*>(src_row);
-  uint4* dst_v = reinterpret_cast<uint4*>(dst_row);
-  for (int i = threadIdx.x; i < vec_n; i += blockDim.x) {
-    dst_v[i] = src_v[i];
-  }
-  for (int i = vec_n * 8 + threadIdx.x; i < hidden_size; i += blockDim.x) {
-    dst_row[i] = src_row[i];
-  }
-}
-
-// 2. Scatter-add rows for DeepStack visual injection: dst[indices[i], d] += src[i, d]
+// Scatter-add rows for DeepStack visual injection: dst[indices[i], d] += src[i, d]
 __global__ void scatter_add_rows_bf16_kernel(const __nv_bfloat16* __restrict__ src,
                                              const int32_t* __restrict__ dst_indices,
                                              __nv_bfloat16* __restrict__ dst, int num_rows, int D) {
@@ -232,125 +211,7 @@ __global__ void layernorm_bf16_kernel(const __nv_bfloat16* __restrict__ x, const
   }
 }
 
-// 6. Vision QKV split + 2D half-split RoPE (Q, K, V layout in qkv: [S, 3, H, D]).
-__global__ void vision_qkv_split_rope_bf16_kernel(const __nv_bfloat16* __restrict__ qkv,
-                                                  const float* __restrict__ cos_table,
-                                                  const float* __restrict__ sin_table,
-                                                  __nv_bfloat16* __restrict__ q_out,
-                                                  __nv_bfloat16* __restrict__ k_out,
-                                                  __nv_bfloat16* __restrict__ v_out, int S, int H, int D) {
-  const int s = blockIdx.x;
-  const int h = blockIdx.y;
-  if (s >= S || h >= H) return;
-
-  const int half_d = D / 2;
-  const int HD = H * D;
-  const __nv_bfloat16* q_in = qkv + static_cast<int64_t>(s) * (3 * HD) + h * D;
-  const __nv_bfloat16* k_in = qkv + static_cast<int64_t>(s) * (3 * HD) + HD + h * D;
-  const __nv_bfloat16* v_in = qkv + static_cast<int64_t>(s) * (3 * HD) + 2 * HD + h * D;
-
-  __nv_bfloat16* q_dst = q_out + (static_cast<int64_t>(s) * H + h) * D;
-  __nv_bfloat16* k_dst = k_out + (static_cast<int64_t>(s) * H + h) * D;
-  __nv_bfloat16* v_dst = v_out + (static_cast<int64_t>(s) * H + h) * D;
-
-  for (int t = threadIdx.x; t < half_d; t += blockDim.x) {
-    float c = cos_table[static_cast<int64_t>(s) * half_d + t];
-    float sn = sin_table[static_cast<int64_t>(s) * half_d + t];
-
-    float q0 = __bfloat162float(q_in[t]);
-    float q1 = __bfloat162float(q_in[t + half_d]);
-    q_dst[t] = __float2bfloat16(q0 * c - q1 * sn);
-    q_dst[t + half_d] = __float2bfloat16(q1 * c + q0 * sn);
-
-    float k0 = __bfloat162float(k_in[t]);
-    float k1 = __bfloat162float(k_in[t + half_d]);
-    k_dst[t] = __float2bfloat16(k0 * c - k1 * sn);
-    k_dst[t + half_d] = __float2bfloat16(k1 * c + k0 * sn);
-
-    v_dst[t] = v_in[t];
-    v_dst[t + half_d] = v_in[t + half_d];
-  }
-}
-
-// 7. Bidirectional FlashAttention-style kernel for Qwen3-VL Vision (D == 72, H == 16).
-// 4 warps (128 threads) per block, each warp computes 1 query token for 1 head.
-// Shared memory caches Bc = 32 keys & values ([32, 72] BF16 each = 9 KB).
-template <int kHeadDim, int kBc>
-__global__ void vision_attn_bf16_kernel(const __nv_bfloat16* __restrict__ Q, const __nv_bfloat16* __restrict__ K,
-                                        const __nv_bfloat16* __restrict__ V, __nv_bfloat16* __restrict__ O, int S,
-                                        int H, float scale) {
-  constexpr int kWarpsPerBlock = 4;
-  const int wid = threadIdx.x >> 5;
-  const int lane = threadIdx.x & 31;
-  const int h = blockIdx.y;
-  const int q_idx = blockIdx.x * kWarpsPerBlock + wid;
-
-  __shared__ __nv_bfloat16 sK[kBc][kHeadDim];
-  __shared__ __nv_bfloat16 sV[kBc][kHeadDim];
-
-  float q0 = 0.0f, q1 = 0.0f, q2 = 0.0f;
-  if (q_idx < S) {
-    const __nv_bfloat16* q_ptr = Q + (static_cast<int64_t>(q_idx) * H + h) * kHeadDim;
-    q0 = __bfloat162float(q_ptr[lane]);
-    q1 = __bfloat162float(q_ptr[lane + 32]);
-    if (lane + 64 < kHeadDim) q2 = __bfloat162float(q_ptr[lane + 64]);
-  }
-
-  float m_i = -1e30f;
-  float l_i = 0.0f;
-  float o0 = 0.0f, o1 = 0.0f, o2 = 0.0f;
-
-  for (int kv_start = 0; kv_start < S; kv_start += kBc) {
-    const int tile_len = min(kBc, S - kv_start);
-    // Cooperative load of sK and sV
-    for (int idx = threadIdx.x; idx < tile_len * kHeadDim; idx += blockDim.x) {
-      const int j = idx / kHeadDim;
-      const int d = idx % kHeadDim;
-      const int64_t off = (static_cast<int64_t>(kv_start + j) * H + h) * kHeadDim + d;
-      sK[j][d] = K[off];
-      sV[j][d] = V[off];
-    }
-    __syncthreads();
-
-    if (q_idx < S) {
-      for (int j = 0; j < tile_len; ++j) {
-        float k0 = __bfloat162float(sK[j][lane]);
-        float k1 = __bfloat162float(sK[j][lane + 32]);
-        float k2 = (lane + 64 < kHeadDim) ? __bfloat162float(sK[j][lane + 64]) : 0.0f;
-
-        float dot = q0 * k0 + q1 * k1 + q2 * k2;
-        dot = warp_sum(dot);
-        float score = dot * scale;
-
-        float m_new = fmaxf(m_i, score);
-        float alpha = expf(m_i - m_new);
-        float p = expf(score - m_new);
-
-        l_i = l_i * alpha + p;
-        m_i = m_new;
-
-        float v0 = __bfloat162float(sV[j][lane]);
-        float v1 = __bfloat162float(sV[j][lane + 32]);
-        float v2 = (lane + 64 < kHeadDim) ? __bfloat162float(sV[j][lane + 64]) : 0.0f;
-
-        o0 = o0 * alpha + p * v0;
-        o1 = o1 * alpha + p * v1;
-        o2 = o2 * alpha + p * v2;
-      }
-    }
-    __syncthreads();
-  }
-
-  if (q_idx < S) {
-    const float inv_l = (l_i > 0.0f) ? (1.0f / l_i) : 0.0f;
-    __nv_bfloat16* o_ptr = O + (static_cast<int64_t>(q_idx) * H + h) * kHeadDim;
-    o_ptr[lane] = __float2bfloat16(o0 * inv_l);
-    o_ptr[lane + 32] = __float2bfloat16(o1 * inv_l);
-    if (lane + 64 < kHeadDim) o_ptr[lane + 64] = __float2bfloat16(o2 * inv_l);
-  }
-}
-
-// 8. GELU activations (tanh approximation for ViT MLP; exact erf for ViT mergers).
+// GELU activations (tanh approximation for ViT MLP; exact erf for ViT mergers).
 __global__ void gelu_tanh_bf16_kernel(__nv_bfloat16* __restrict__ x, int64_t numel) {
   constexpr float kSqrt2OverPi = 0.7978845608028654f;
   constexpr float kCoeff = 0.044715f;
@@ -573,13 +434,6 @@ __global__ void causal_gqa_suffix_attn_d128_bf16_kernel(
 
 }  // namespace
 
-void embed_lookup_bf16(const __nv_bfloat16* table, const int32_t* token_ids, __nv_bfloat16* out, int seq_len,
-                       int hidden_size, cudaStream_t stream) {
-  if (seq_len <= 0) return;
-  embed_lookup_bf16_kernel<<<seq_len, 256, 0, stream>>>(table, token_ids, out, seq_len, hidden_size);
-  H3CUDA_CUDA_CHECK(cudaGetLastError());
-}
-
 void scatter_add_rows_bf16(const __nv_bfloat16* src, const int32_t* dst_indices, __nv_bfloat16* dst, int num_rows,
                            int D, cudaStream_t stream) {
   if (num_rows <= 0) return;
@@ -620,31 +474,6 @@ void layernorm_bf16(const __nv_bfloat16* x, const __nv_bfloat16* weight, const _
                     int M, int D, float eps, cudaStream_t stream) {
   if (M <= 0) return;
   layernorm_bf16_kernel<<<M, 256, 0, stream>>>(x, weight, bias, out, M, D, eps);
-  H3CUDA_CUDA_CHECK(cudaGetLastError());
-}
-
-void vision_qkv_split_rope_bf16(const __nv_bfloat16* qkv, const float* cos_table, const float* sin_table,
-                                __nv_bfloat16* q_out, __nv_bfloat16* k_out, __nv_bfloat16* v_out, int S, int H, int D,
-                                cudaStream_t stream) {
-  if (S <= 0) return;
-  dim3 grid(static_cast<unsigned int>(S), static_cast<unsigned int>(H));
-  vision_qkv_split_rope_bf16_kernel<<<grid, 64, 0, stream>>>(qkv, cos_table, sin_table, q_out, k_out, v_out, S, H, D);
-  H3CUDA_CUDA_CHECK(cudaGetLastError());
-}
-
-void vision_attn_bf16(const __nv_bfloat16* Q, const __nv_bfloat16* K, const __nv_bfloat16* V, __nv_bfloat16* O, int S,
-                      int H, int D, cudaStream_t stream) {
-  if (S <= 0) return;
-  const float scale = 1.0f / sqrtf(static_cast<float>(D));
-  constexpr int kWarpsPerBlock = 4;
-  dim3 grid(static_cast<unsigned int>((S + kWarpsPerBlock - 1) / kWarpsPerBlock), static_cast<unsigned int>(H));
-  if (D == 72) {
-    vision_attn_bf16_kernel<72, 32><<<grid, 128, 0, stream>>>(Q, K, V, O, S, H, scale);
-  } else if (D == 64) {
-    vision_attn_bf16_kernel<64, 32><<<grid, 128, 0, stream>>>(Q, K, V, O, S, H, scale);
-  } else {
-    throw std::runtime_error("vision_attn_bf16: unsupported head_dim=" + std::to_string(D));
-  }
   H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 

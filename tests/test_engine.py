@@ -22,13 +22,8 @@ def test_server_command_fl2va():
     assert cmd[cmd.index("--attention") + 1] == "spark"
     assert cmd[cmd.index("--spark-warmup") + 1] == "0.125"
     assert cmd[cmd.index("--spark-topk") + 1] == "0.25"
-    assert "--spark-reuse-mask" not in cmd
     assert cmd[cmd.index("--step-skips") + 1] == "2"
-    assert "--attn-cache-skips" not in cmd
     assert cmd[cmd.index("--cuda-graph") + 1] == "on"
-    assert "--vae-tileshare" not in cmd
-    assert "--radial-warmup" not in cmd
-    assert "--pv-tau" not in cmd
 
 
 def test_server_command_ref2va_and_dense():
@@ -59,9 +54,7 @@ def test_server_render_seconds_and_frames():
     assert "attention=spark" in payload["options"]
     assert "spark-warmup=0.125" in payload["options"]
     assert "spark-topk=0.25" in payload["options"]
-    assert all(not opt.startswith("spark-reuse-mask=") for opt in payload["options"])
     assert "step-skips=2" in payload["options"]
-    assert all(not opt.startswith("attn-cache-skips=") for opt in payload["options"])
 
     with pytest.raises(ValueError):
         srv.render(prompt="test", out="/tmp/a.mp4", seconds=5.0, frames=124)
@@ -75,9 +68,7 @@ def test_cli_serve_dry_run_and_info(capsys):
     assert "--attention spark" in out
     assert "--spark-warmup 0.125" in out
     assert "--spark-topk 0.25" in out
-    assert "--spark-reuse-mask" not in out
     assert "--step-skips 2" in out
-    assert "--attn-cache-skips" not in out
 
     rc_info = main(["info"])
     assert rc_info == 0

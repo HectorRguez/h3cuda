@@ -18,9 +18,7 @@ __device__ __forceinline__ void unroll_for(Fn&& fn) {
   }(std::make_integer_sequence<int, N>{});
 }
 
-// -----------------------------------------------------------------------------
-// Clean-room Blackwell sm_120a PTX, MMA, Swizzle & Async Copy / TMA Helpers
-// -----------------------------------------------------------------------------
+// Blackwell sm_120a PTX, MMA, Swizzle & Async Copy / TMA Helpers
 
 __device__ __forceinline__ uint32_t smem_u32(const void* ptr) {
   return static_cast<uint32_t>(__cvta_generic_to_shared(ptr));
@@ -232,7 +230,7 @@ __device__ __forceinline__ void tma_load_2d(
 }
 #endif
 
-// Host-side 2D TMA descriptor helpers (pure CPU encoding, 100% CUDA Graph safe).
+// Host-side 2D TMA descriptor helpers (pure CPU encoding, CUDA Graph safe).
 inline bool device_supports_tma() {
   static const bool supported = []() {
     int dev = 0;
@@ -340,9 +338,7 @@ __device__ __forceinline__ int swizzle_tile(int row, int col_bytes) {
   }
 }
 
-// -----------------------------------------------------------------------------
-// Shared Fused FP8 Prep Kernels (100% CUDA Graph Safe, Zero Host Sync)
-// -----------------------------------------------------------------------------
+// Shared Fused FP8 Prep Kernels (CUDA Graph safe, no host sync)
 
 // Converts Q or K from [B, S, H, D] BF16 -> per-head contiguous [B, H, S_pad, D] FP8 E4M3
 // with per-row FP32 scales x_scale[B, H, S_pad].
@@ -415,7 +411,7 @@ __global__ void prep_qk_fp8_kernel(
 
 // Converts K from [B, S_k, H_kv, D] BF16 -> per-head contiguous [B, H_kv, S_k_pad, D] FP8 E4M3
 // with a SINGLE per-64-token-tile FP32 scale k_tile_scale[B, H_kv, num_k_tiles].
-// Single-pass in registers (0 redundant global reads!):
+// Single-pass in registers (no redundant global reads):
 //   D=128: 16 D_CHUNKS x 16 K_LANES = 256 threads, 4 rows/thread
 //   D=64:   8 D_CHUNKS x 32 K_LANES = 256 threads, 2 rows/thread
 // Launch: block = 256, grid = (num_k_tiles, H_kv, B).

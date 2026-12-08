@@ -12,7 +12,6 @@ namespace h3cuda {
 // Full-FP32 MiniMax-H3 Audio VAE (DAC 1D Encoder + AttnProjection + BigVGAN 32 kHz Stereo Decoder).
 class AudioVAE {
  public:
-  static constexpr int kSampleRate = 32000;
   static constexpr int kHopLength = 800;       // 40 Hz latent rate
   static constexpr int kLatentChannels = 32;
   static constexpr int kChannels = 2;          // Stereo

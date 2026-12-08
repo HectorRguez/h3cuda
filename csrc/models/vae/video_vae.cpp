@@ -510,7 +510,7 @@ class CudaEvent {
 }  // namespace
 
 struct VideoVAE::Impl {
-  // Single contiguous VRAM slab for all 36 native BF16 ViT3D block weights (~4.50 GiB).
+  // Single contiguous VRAM slab for all 36 BF16 ViT3D block weights (~4.50 GiB).
   DeviceBuffer vit_bf16_slab;
 
   // Decoder weights
@@ -531,7 +531,7 @@ struct VideoVAE::Impl {
   EncConv1x1 quant_conv;
 
   // CUDA-graph-safe batched tile workspace carved deterministically from the shared RenderEngine::arena_
-  // (0 permanent VRAM held across renders!).
+  // (no permanent VRAM held across renders).
   struct TileWorkspaceView {
     int max_patches = 0;
     int max_m_pad = 0;
@@ -566,7 +566,7 @@ struct VideoVAE::Impl {
   };
   std::vector<CachedTileGraph> graph_cache;
 
-  // Persistent pinned host double-buffer + events for async D2H overlap (0 VRAM!).
+  // Persistent pinned host double-buffer + events for async D2H overlap (0 VRAM).
   PinnedBuffer h_out_u8[2];
   CudaEvent ev_u8_ready[2];
   CudaEvent ev_d2h_done[2];
@@ -652,7 +652,7 @@ struct VideoVAE::Impl {
                                                  ws.d_x_bf16, B_batch, num_patches, kNumRegTokens,
                                                  kEmbedDim, stream);
 
-    // 4. 36 native BF16 ViT3D Transformer blocks (zero weight or attention quantization!)
+    // 36 BF16 ViT3D Transformer blocks.
     vae_kernels::rmsnorm_bf16_f32w(ws.d_x_bf16, blocks[0].norm1_w.data<float>(), ws.d_attn_out_bf16,
                                    total_tokens, kEmbedDim, kVitEps, stream);
     for (int l = 0; l < kNumLayers; ++l) {
@@ -740,7 +740,7 @@ struct VideoVAE::Impl {
     run_tile_batch_forward(ws, B_batch, T_t, H_t, W_t, rope_ptr, blas, stream);
     H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
 
-    // Capture full 36-layer native BF16 ViT3D CUDA Graph for all subsequent tile batches.
+    // Capture 36-layer BF16 ViT3D CUDA Graph for subsequent tile batches.
     entry.graph.capture(stream, [&]() {
       run_tile_batch_forward(ws, B_batch, T_t, H_t, W_t, rope_ptr, blas, stream);
     });
@@ -798,7 +798,7 @@ void VideoVAE::load(const std::filesystem::path& path, cudaStream_t stream) {
   load_f32_linear(reader, pfx + "decoder.x_embedder", kEmbedDim, kLatentCh, impl->x_embedder, stream);
   upload_f32(reader, pfx + "decoder.register_tokens", impl->register_tokens, stream);
 
-  // 36 ViT3D Transformer blocks: 100% native BF16 (zero weight or attention quantization).
+  // 36 BF16 ViT3D Transformer blocks.
   const std::string probe_key = pfx + "decoder.transformer_blocks.0.attn.to_qkv.weight";
   if (reader.meta(probe_key).dtype == DType::FP8_E4M3) {
     throw std::runtime_error(
@@ -879,28 +879,6 @@ void VideoVAE::load(const std::filesystem::path& path, cudaStream_t stream) {
   loaded_ = true;
 }
 
-void VideoVAE::decode_video(const std::vector<float>& patch_latents, int latent_t, int H, int W, int target_frames,
-                            BlasEngine& blas, Arena& arena, cudaStream_t stream, const FrameChunkCallback& on_frames,
-                            bool yuv420p_output) {
-  if (!loaded_ || !impl_) throw std::runtime_error("VideoVAE::decode_video called before load()");
-  if (H <= 0 || W <= 0 || (H % 32) != 0 || (W % 32) != 0) {
-    throw std::runtime_error("VideoVAE::decode_video requires H and W positive multiples of 32");
-  }
-  if (latent_t <= 0) return;
-
-  const int hp = H / 32;
-  const int wp = W / 32;
-  const std::size_t expected_elems = static_cast<std::size_t>(latent_t) * hp * wp * 96;
-  if (patch_latents.size() < expected_elems) {
-    throw std::runtime_error("VideoVAE::decode_video: patch_latents smaller than expected");
-  }
-
-  DeviceBuffer d_patch(expected_elems * sizeof(float));
-  d_patch.copy_from_host(patch_latents.data(), expected_elems * sizeof(float), stream);
-  decode_video_device(d_patch.data<float>(), latent_t, H, W, target_frames, blas, arena, stream, on_frames,
-                      yuv420p_output);
-}
-
 void VideoVAE::decode_video_device(const float* d_patch_latents, int latent_t, int H, int W, int target_frames,
                                    BlasEngine& blas, Arena& arena, cudaStream_t stream,
                                    const FrameChunkCallback& on_frames, bool yuv420p_output) {
@@ -979,7 +957,7 @@ void VideoVAE::decode_video_device(const float* d_patch_latents, int latent_t, i
     batch_cap = i_max;
   }
 
-  // 2. Size and carve ALL transient VideoVAE buffers from shared `arena` (0 permanent VRAM!).
+  // Carve transient VideoVAE buffers from shared `arena` (0 permanent VRAM).
   const int max_h_t = max_tile_h / kSpatialRatio;
   const int max_w_t = max_tile_w / kSpatialRatio;
   const int max_tile_patches = std::max(chunk_lat_t * max_h_t * max_w_t, 7 * 16 * 16);
@@ -1020,7 +998,7 @@ void VideoVAE::decode_video_device(const float* d_patch_latents, int latent_t, i
   arena.reset();
   Arena::Scope vae_scope(arena);
 
-  // Tile workspace sits deterministically at offset 0 of `arena` so CUDA Graph addresses stay invariant across H, W!
+  // Tile workspace sits deterministically at offset 0 of `arena` so CUDA Graph addresses stay invariant across H, W.
   const Impl::TileWorkspaceView ws = impl_->carve_tile_workspace(arena, max_patches, max_m_pad, attn_arena_target);
 
   // Carve decode canvas, overlaps, unpatchified latent buffer, and double-buffered u8 staging after tile workspace.
@@ -1038,7 +1016,7 @@ void VideoVAE::decode_video_device(const float* d_patch_latents, int latent_t, i
   }
   __nv_bfloat16* d_left_tile_right = (left_ov_elems > 0) ? arena.alloc<__nv_bfloat16>(left_ov_elems) : nullptr;
 
-  // 3. Unpatchify (1, 2, 2) + denormalize + tail-pad directly on GPU (bit-exact IEEE FP32, zero CPU round-trip!).
+  // Unpatchify (1, 2, 2) + denormalize + tail-pad on GPU.
   vae_kernels::unpatchify_denorm_latents_f32(d_patch_latents, d_z_thwc, latent_t, T_padded, H_lat, W_lat, stream);
 
   int logical_cursor = 0;
@@ -1124,7 +1102,7 @@ void VideoVAE::decode_video_device(const float* d_patch_latents, int latent_t, i
         ++B_batch;
       }
 
-      // Pack B_batch tile latents [B_batch, T_t, H_t, W_t, 24] directly on GPU (zero CPU loop / zero H2D!).
+      // Pack B_batch tile latents [B_batch, T_t, H_t, W_t, 24] on GPU.
       for (int b = 0; b < B_batch; ++b) {
         const auto& tc = raster_tiles[tile_idx + b];
         tile_y0[b] = y_split.starts[tc.i] / kSpatialRatio;

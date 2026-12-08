@@ -31,7 +31,7 @@ constexpr std::size_t kDualPartitionMinTotalVram = 80ULL << 30;  // 80 GiB
 constexpr std::size_t kDualPartitionHeadroom = 4ULL << 30;       // 4 GiB headroom for Arena/runtime
 constexpr std::size_t kMaxCachedGraphsPerPartition = 8;
 constexpr int kMaxCachedStepT = 4;                               // Max unique active timesteps per step (4 groups)
-constexpr int kQkvChunkM = 2560;                                 // 20x128 tokens: W_q(38.5MB)+Q_chunk(36.7MB)+act(13.8MB) = 89MB < 128MiB L2!
+constexpr int kQkvChunkM = 2560;                                 // 20x128 tokens: W_q(38.5MB)+Q_chunk(36.7MB)+act(13.8MB) = 89MB < 128MiB L2
 
 int find_adaln_cache_index(const std::vector<float>& table, float t) {
   int best_idx = -1;
@@ -46,8 +46,7 @@ int find_adaln_cache_index(const std::vector<float>& table, float t) {
   if (best_idx < 0) {
     throw std::runtime_error(
         "Timestep t=" + std::to_string(t) +
-        " is not present in precomputed AdaLN cache (checkpoint was baked for 8-step shift=6/3; "
-        "re-bake with precompute_adaln=false for custom schedules)");
+        " is not in the precomputed AdaLN cache (baked checkpoints support the 8-step shift=6/3 schedule)");
   }
   return best_idx;
 }
@@ -189,7 +188,7 @@ struct WeightSet {
   __nv_bfloat16* adaln_cache_blocks = nullptr;  // [50, N_t, 96768] BF16 in VRAM slab
   __nv_bfloat16* adaln_cache_final = nullptr;   // [N_t, 10752] BF16 in VRAM slab
 
-  // Captured CUDA Graphs bound to this partition's slab addresses (preserved across dual-partition swaps!).
+  // Captured CUDA Graphs bound to this partition's slab addresses (preserved across dual-partition swaps).
   std::deque<CachedGraphEntry> graphs;
 };
 
@@ -290,7 +289,6 @@ class SlabLoader {
       lw.is_fp8 = true;
       lw.fp8.N = N;
       lw.fp8.K = K;
-      lw.fp8.per_channel = false;
 
       std::string s_key = prefix + ".scale";
       if (!reader_.has(s_key)) {
@@ -457,7 +455,7 @@ std::unique_ptr<WeightSet> load_weight_set(const SafeTensorsReader& reader, cons
   const std::string refiner_qkv_layout = reader.metadata("refiner_qkv_layout");
   ws->refiner_head_interleaved_qkv = (refiner_qkv_layout != "split_qkv");
 
-  // Ensure all async H2D copies from mmap finish before SafeTensorsReader unmaps the file!
+  // Ensure async H2D copies finish before SafeTensorsReader closes.
   H3CUDA_CUDA_CHECK(cudaStreamSynchronize(stream));
   return ws;
 }
@@ -482,27 +480,6 @@ struct WorkspaceBufs {
   DeviceBuffer d_step_adaln_final;   // Optional [kMaxCachedStepT, 10752] BF16 for precomputed AdaLN
   DeviceBuffer d_delayed_scales;     // [50 * 3] FP32 delayed scales (norm1, norm2, swiglu)
   DeviceBuffer d_delayed_amax;       // [50 * 3] FP32 live next-step amax trackers
-
-  void free_all() noexcept {
-    d_h.free();
-    d_video_latents.free();
-    d_audio_latents.free();
-    d_video_vel.free();
-    d_audio_vel.free();
-    d_refined_text.free();
-    d_rope_table.free();
-    d_img_pos.free();
-    d_audio_pos.free();
-    d_update_mask.free();
-    d_audio_update_mask.free();
-    d_t_freq.free();
-    d_inverse_indices.free();
-    d_combined_indices.free();
-    d_step_adaln_blocks.free();
-    d_step_adaln_final.free();
-    d_delayed_scales.free();
-    d_delayed_amax.free();
-  }
 };
 
 // Dispatch BF16 input through LinearWeight (handles both FP8 and BF16 transparently).
@@ -538,7 +515,7 @@ struct MiniMaxH3DiT::Impl {
       return;
     }
 
-    // Fast path: < 1 ms Dual-Partition VRAM hot-swap (weights + captured CUDA Graphs stay resident!).
+    // Fast path: < 1 ms dual-partition VRAM hot-swap (weights + captured CUDA Graphs stay resident).
     if (standby && standby->ckpt_path == target) {
       auto t0 = std::chrono::steady_clock::now();
       std::swap(active, standby);
@@ -773,7 +750,7 @@ struct MiniMaxH3DiT::Impl {
 
         const bool fuse_msa_to_mlp = use_delayed_scales && blk.fc2.is_fp8 && blk.fc1.is_fp8;
 
-        // --- MSA sub-block (zero-quantization sm_120a BF16 Dense/Spark FlashAttention-2 with fresh routing) ---
+        // MSA sub-block (sm_120a BF16 Dense/Spark FlashAttention-2 with fresh routing).
         {
           Arena::Scope msa_scope(arena);
           const PreppedQkvBf16 prepped =
@@ -967,13 +944,13 @@ struct MiniMaxH3DiT::Impl {
                 const bool use_fused_swiglu = supports_fp8_dual_swiglu_sm120(
                     seq_len, dit_cfg::kFfnDim, dit_cfg::kDim, act_fp8, blk.fc1.fp8.data, mlp_fp8);
                 if (use_fused_swiglu && use_delayed_scales) {
-                  // Fused sm_120a TMA DualSwiGLU -> FP8 (delayed scale): eliminates 4.22 GB fc1_out completely!
+                  // Fused sm_120a TMA DualSwiGLU -> FP8 (delayed scale): avoids 4.22 GB fc1_out buffer.
                   fp8_dual_swiglu_delayed_sm120(seq_len, dit_cfg::kFfnDim, dit_cfg::kDim, act_fp8, fc1_scale_ptr,
                                                 blk.fc1.fp8.data, blk.fc1.fp8.scale, blk.fc1.bias, mlp_fp8,
                                                 l_scales + 2, l_amax + 2, 448.0f * 0.80f, stream);
                   swiglu_scale_ptr = l_scales + 2;
                 } else if (use_fused_swiglu) {
-                  // Step 0 calibration: fused DualSwiGLU -> BF16 [S, 14336] + exact scale (halves peak vs fc1_out!).
+                  // Step 0 calibration: fused DualSwiGLU -> BF16 [S, 14336] + scale (halves peak vs fc1_out).
                   auto* mlp_bf16 = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(seq_len) * dit_cfg::kFfnDim);
                   fp8_dual_swiglu_bf16_sm120(seq_len, dit_cfg::kFfnDim, dit_cfg::kDim, act_fp8, fc1_scale_ptr,
                                              blk.fc1.fp8.data, blk.fc1.fp8.scale, blk.fc1.bias, mlp_bf16,
@@ -1166,7 +1143,7 @@ struct MiniMaxH3DiT::Impl {
       const std::size_t final_row_bytes = static_cast<std::size_t>(dit_cfg::kAdalnFinalOut) * sizeof(__nv_bfloat16);
       for (int r = 0; r < step_ts.active_m; ++r) {
         const int cache_idx = find_adaln_cache_index(active->adaln_t_values, step_ts.unique_timesteps[r]);
-        // Single 2D D2D copy gathers row `cache_idx` across all 50 layers into step slot `r` (CUDA Graph safe!).
+        // Single 2D D2D copy gathers row `cache_idx` across all 50 layers into step slot `r` (CUDA Graph safe).
         H3CUDA_CUDA_CHECK(cudaMemcpy2DAsync(
             ws.d_step_adaln_blocks.data<__nv_bfloat16>() + static_cast<std::size_t>(r) * dit_cfg::kAdalnBlockOut,
             dpitch, active->adaln_cache_blocks + static_cast<std::size_t>(cache_idx) * dit_cfg::kAdalnBlockOut, spitch,
@@ -1325,13 +1302,13 @@ struct MiniMaxH3DiT::Impl {
                                         packed.init_audio_latents.size() * sizeof(float), stream);
     }
 
-    // Run condition_proj + 2-layer token_refiner ONCE per render before the denoising loop!
+    // Run condition_proj + 2-layer token_refiner once per render before the denoising loop.
     run_token_refiner(req, blas, arena, stream);
 
     // Pre-autotune unique DiT FP8 GEMM shapes outside CUDA Graph capture so cuBLASLt benchmarks
     // heuristics and caches the fastest tactic before Step 0 captures a CUDA Graph.
     // Note: when sm_120a fused DualSwiGLU handles fc1, skip fc1 so we neither waste tune time nor
-    // allocate a 4.22 GB temporary [seq_len, 28672] output buffer in the scratch arena!
+    // allocate a 4.22 GB temporary [seq_len, 28672] output buffer in the scratch arena.
     if (req.use_cuda_graph && g.seq_len > 0) {
       const auto& blk0 = active->blocks[0];
       const bool fused_fc1 =
@@ -1396,12 +1373,6 @@ struct MiniMaxH3DiT::Impl {
 
     return run_euler_flow_sampler(req, packed, step_bufs, forward_cb, stream);
   }
-
-  void free_vram() noexcept {
-    active.reset();
-    standby.reset();
-    ws.free_all();
-  }
 };
 
 MiniMaxH3DiT::MiniMaxH3DiT() : impl_(std::make_unique<Impl>()) {}
@@ -1420,10 +1391,6 @@ const std::filesystem::path& MiniMaxH3DiT::active_checkpoint() const noexcept {
 
 SampleResult MiniMaxH3DiT::sample(const RenderRequest& req, BlasEngine& blas, Arena& arena, cudaStream_t stream) {
   return impl_->sample(req, blas, arena, stream);
-}
-
-void MiniMaxH3DiT::free_vram() noexcept {
-  if (impl_) impl_->free_vram();
 }
 
 }  // namespace h3cuda

@@ -11,7 +11,7 @@ struct BakeConfig {
   // Optional LightX2V v1.1 8-step Turbo LoRA safetensors for FL2VA and Ref2VA.
   std::filesystem::path fl2va_lora_path;
   std::filesystem::path ref2va_lora_path;
-  // Output directory for baked native Blackwell FP8 safetensors + tokenizer/config files.
+  // Output directory for baked FP8 safetensors + tokenizer/config files.
   std::filesystem::path out_models_dir;
   bool bake_fl2va = true;
   bool bake_ref2va = true;
@@ -22,7 +22,7 @@ struct BakeConfig {
 };
 
 // Offline bakery: converts official HuggingFace MiniMaxAI/MiniMax-H3 BF16/FP32 weights + optional 8-step
-// LightX2V Turbo LoRAs into compact, native Blackwell FP8 E4M3 single-file safetensors for ~6-8s cold boot.
+// LightX2V Turbo LoRAs into FP8 E4M3 single-file safetensors.
 void bake_official_weights(const BakeConfig& cfg);
 
 }  // namespace h3cuda

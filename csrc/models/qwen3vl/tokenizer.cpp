@@ -406,30 +406,24 @@ void QwenTokenizer::init_byte_tables() {
   for (int b = 161; b <= 172; ++b) direct[b] = true;
   for (int b = 174; b <= 255; ++b) direct[b] = true;
 
-  unicode_to_byte_.clear();
-  unicode_to_byte_.reserve(512);
   uint32_t next_cp = 256;
   for (int b = 0; b < 256; ++b) {
     uint32_t cp = direct[b] ? static_cast<uint32_t>(b) : next_cp++;
     std::string u;
     append_utf8(u, cp);
-    byte_to_unicode_[b] = u;
-    unicode_to_byte_[u] = static_cast<uint8_t>(b);
+    byte_to_unicode_[b] = std::move(u);
   }
 }
 
 void QwenTokenizer::load(const std::filesystem::path& tokenizer_json_path) {
   init_byte_tables();
   vocab_.clear();
-  id_to_token_.clear();
   merge_ranks_.clear();
   added_tokens_.clear();
-  added_id_to_str_.clear();
   std::fill(std::begin(added_first_byte_), std::end(added_first_byte_), false);
   vision_start_id_ = kDefaultVisionStartId;
   vision_end_id_ = kDefaultVisionEndId;
   image_pad_id_ = kDefaultImagePadId;
-  video_pad_id_ = kDefaultVideoPadId;
 
   std::ifstream ifs(tokenizer_json_path, std::ios::binary | std::ios::ate);
   if (!ifs) {
@@ -474,13 +468,10 @@ void QwenTokenizer::load(const std::filesystem::path& tokenizer_json_path) {
             }
             if (id >= 0 && !tok_content.empty()) {
               added_tokens_.emplace_back(tok_content, id);
-              added_id_to_str_[id] = tok_content;
               vocab_[tok_content] = id;
-              id_to_token_[id] = tok_content;
               if (tok_content == "<|vision_start|>") vision_start_id_ = id;
               if (tok_content == "<|vision_end|>") vision_end_id_ = id;
               if (tok_content == "<|image_pad|>") image_pad_id_ = id;
-              if (tok_content == "<|video_pad|>") video_pad_id_ = id;
             }
             if (js.consume(',')) continue;
             js.expect(']');
@@ -495,15 +486,13 @@ void QwenTokenizer::load(const std::filesystem::path& tokenizer_json_path) {
             js.expect(':');
             if (mk == "vocab") {
               vocab_.reserve(200000);
-              id_to_token_.reserve(200000);
               js.expect('{');
               if (!js.consume('}')) {
                 while (true) {
                   std::string tok = js.parse_string();
                   js.expect(':');
                   int32_t id = static_cast<int32_t>(js.parse_int());
-                  vocab_[tok] = id;
-                  id_to_token_[id] = std::move(tok);
+                  vocab_[std::move(tok)] = id;
                   if (js.consume(',')) continue;
                   js.expect('}');
                   break;
@@ -677,37 +666,6 @@ std::vector<int32_t> QwenTokenizer::encode_verbatim(const std::string& text) con
     encode_chunk(text.substr(plain_start), ids);
   }
   return ids;
-}
-
-std::string QwenTokenizer::decode(const std::vector<int32_t>& ids) const {
-  std::string out;
-  for (int32_t id : ids) {
-    auto ait = added_id_to_str_.find(id);
-    if (ait != added_id_to_str_.end()) {
-      out += ait->second;
-      continue;
-    }
-    auto it = id_to_token_.find(id);
-    if (it == id_to_token_.end()) continue;
-    const std::string& tok = it->second;
-    std::size_t pos = 0;
-    while (pos < tok.size()) {
-      std::size_t st = pos;
-      (void)decode_utf8(tok, pos);
-      auto bit = unicode_to_byte_.find(tok.substr(st, pos - st));
-      if (bit != unicode_to_byte_.end()) {
-        out.push_back(static_cast<char>(bit->second));
-      } else {
-        out.append(tok.substr(st, pos - st));
-      }
-    }
-  }
-  return out;
-}
-
-int32_t QwenTokenizer::token_to_id(const std::string& token) const {
-  auto it = vocab_.find(token);
-  return it != vocab_.end() ? it->second : -1;
 }
 
 }  // namespace h3cuda
