@@ -25,7 +25,7 @@ target_link_libraries(h3cuda_core PUBLIC CUDA::cudart CUDA::cublasLt CUDA::cuda_
 
 add_library(h3cuda_attn STATIC
   attn/dense_fp8_sm120.cu
-  attn/spark_fp8_sm120.cu
+  attn/bf16_attn_sm120.cu
 )
 target_include_directories(h3cuda_attn PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(h3cuda_attn PUBLIC h3cuda_core)
