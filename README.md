@@ -2,7 +2,7 @@
 
 A standalone C++/CUDA engine (MIT, no PyTorch) that serves 8-step MiniMax-H3 on one 96 GB RTX PRO 6000 Blackwell.
 
-It keeps both 33B video models in VRAM, boots in 9.1 s, and costs 0.95¢ per second of video, against 4.00¢ for hosted H3 Turbo on fal.ai. Weights are FP8; attention and the video VAE run in BF16, which keeps small text sharp.
+It keeps both 33B video models in VRAM, boots in 9.1 s, and costs $0.0095 per second of video, against $0.04 for hosted H3 Turbo on fal.ai. Weights are FP8; attention and the video VAE run in BF16, which keeps small text sharp.
 
 <p>
   <picture>
@@ -50,13 +50,13 @@ tela puts reference-audio tokens between the portrait and the video tokens, whic
 
 ## Cost Comparison
 
-| Setup (768p, 10 s lip-sync clip, default) | 10 s Time | ¢/sec of video |
+| Setup (768p, 10 s lip-sync clip, default) | 10 s Time | $/sec of video |
 |---|---:|---:|
-| **RTX PRO 6000 · h3cuda** | 97.2 s | **0.95¢** |
-| RTX PRO 6000 · tela | 96.1 s | 0.97¢ |
-| L40S · tela | 174.8 s | 1.08¢ |
-| B200 · vLLM-Omni | 68.8 s | 1.60¢ |
-| Hosted MiniMax H3 Turbo (fal.ai) | — | 4.00¢ |
+| **RTX PRO 6000 · h3cuda** | 97.2 s | **$0.0095** |
+| RTX PRO 6000 · tela | 96.1 s | $0.0097 |
+| L40S · tela | 174.8 s | $0.0108 |
+| B200 · vLLM-Omni | 68.8 s | $0.0160 |
+| Hosted MiniMax H3 Turbo (fal.ai) | — | $0.0400 |
 
 <sub>On-demand Modal rates: $3.52/hr RTX PRO 6000 (h3cuda), $3.64/hr with the host RAM tela needs, $2.23/hr L40S, $8.38/hr B200. fal.ai is the cheapest published 768p hosted price.</sub>
 
