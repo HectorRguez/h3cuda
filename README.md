@@ -22,7 +22,7 @@ All samples use default settings and the same prompts, references, and seed 42. 
 
 ![3-way comparison of rainy Kyoto alley across fal.ai H3 Turbo, RTX PRO 6000 tela, and RTX PRO 6000 h3cuda](assets/samples/kyoto_10s_3way_preview.webp?v=5)
 
-All three render this scene cleanly; tela's reflections are slightly softer.
+All three render this scene cleanly; tela's reflections are slightly softer and the two characters walk awkwardly.
 
 ### I2V: Orbital Transfer
 
