@@ -3,22 +3,22 @@
   <style>text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; }</style>
   <line x1="204.0" y1="24" x2="204.0" y2="416" stroke="#21262d" stroke-width="1" />
   <text x="204.0" y="432" font-size="11" fill="#7d8590" text-anchor="middle">0 s</text>
-  <line x1="336.4" y1="24" x2="336.4" y2="416" stroke="#21262d" stroke-width="1" />
-  <text x="336.4" y="432" font-size="11" fill="#7d8590" text-anchor="middle">25 s</text>
-  <line x1="468.8" y1="24" x2="468.8" y2="416" stroke="#21262d" stroke-width="1" />
-  <text x="468.8" y="432" font-size="11" fill="#7d8590" text-anchor="middle">50 s</text>
-  <line x1="601.1" y1="24" x2="601.1" y2="416" stroke="#21262d" stroke-width="1" />
-  <text x="601.1" y="432" font-size="11" fill="#7d8590" text-anchor="middle">75 s</text>
-  <line x1="733.5" y1="24" x2="733.5" y2="416" stroke="#21262d" stroke-width="1" />
-  <text x="733.5" y="432" font-size="11" fill="#7d8590" text-anchor="middle">100 s</text>
+  <line x1="353.5" y1="24" x2="353.5" y2="416" stroke="#21262d" stroke-width="1" />
+  <text x="353.5" y="432" font-size="11" fill="#7d8590" text-anchor="middle">25 s</text>
+  <line x1="503.0" y1="24" x2="503.0" y2="416" stroke="#21262d" stroke-width="1" />
+  <text x="503.0" y="432" font-size="11" fill="#7d8590" text-anchor="middle">50 s</text>
+  <line x1="652.6" y1="24" x2="652.6" y2="416" stroke="#21262d" stroke-width="1" />
+  <text x="652.6" y="432" font-size="11" fill="#7d8590" text-anchor="middle">75 s</text>
+  <line x1="802.1" y1="24" x2="802.1" y2="416" stroke="#21262d" stroke-width="1" />
+  <text x="802.1" y="432" font-size="11" fill="#7d8590" text-anchor="middle">100 s</text>
   <text x="0" y="432" font-size="10.5" fill="#7d8590" text-anchor="start">Lower is faster · Full 36L VAE</text>
   <text x="0" y="16" font-size="12.5" font-weight="700" fill="#ffffff">10 s Lip-Sync (Ref2VA · 243 frames)</text>
   <rect x="0.0" y="26.5" width="18" height="18" rx="4.5" fill="#131922" stroke="#30363d" stroke-width="1" />
   <polygon points="3.4,32.5 7.8,32.5 7.8,41.0" fill="#fdb515" />
   <polygon points="10.2,32.1 14.6,29.8 11.6,41.0 7.8,41.0" fill="#30a2ff" />
   <text x="25" y="39.2" font-size="12" font-weight="500" fill="#9da7b3">B200 · vLLM-Omni</text>
-  <rect x="204.0" y="27.5" width="351.6" height="16" rx="4" fill="#4d9cf6" />
-  <text x="563.6" y="39.2" font-size="11.5"><tspan font-weight="700" fill="#9da7b3">66.4 s</tspan><tspan font-size="10.5" fill="#7d8590">  ·  $0.0155/s</tspan></text>
+  <rect x="204.0" y="27.5" width="397.1" height="16" rx="4" fill="#4d9cf6" />
+  <text x="609.1" y="39.2" font-size="11.5" font-weight="700" fill="#9da7b3">66.4 s</text>
   <rect x="0.0" y="50.5" width="18" height="18" rx="4.5" fill="#101215" stroke="#30363d" stroke-width="1" />
   <rect x="6.50" y="54.50" width="1.25" height="1.25" fill="#f4f1ea" />
   <rect x="9.00" y="54.50" width="1.25" height="1.25" fill="#f4f1ea" />
@@ -61,21 +61,21 @@
   <rect x="11.50" y="63.25" width="1.25" height="1.25" fill="#f4f1ea" />
   <rect x="12.75" y="63.25" width="1.25" height="1.25" fill="#f4f1ea" />
   <text x="25" y="63.2" font-size="12" font-weight="500" fill="#9da7b3">RTX PRO 6000 · tela</text>
-  <rect x="204.0" y="51.5" width="508.9" height="16" rx="4" fill="#e07b39" />
-  <text x="720.9" y="63.2" font-size="11.5"><tspan font-weight="700" fill="#9da7b3">96.1 s</tspan><tspan font-size="10.5" fill="#7d8590">  ·  $0.0097/s</tspan></text>
+  <rect x="204.0" y="51.5" width="574.8" height="16" rx="4" fill="#e07b39" />
+  <text x="786.8" y="63.2" font-size="11.5" font-weight="700" fill="#9da7b3">96.1 s</text>
   <rect x="0.0" y="74.5" width="18" height="18" rx="4.5" fill="#102d18" stroke="#3ec456" stroke-width="1.1" />
   <text x="9.0" y="87.1" font-size="9.2" font-weight="800" fill="#3ec456" text-anchor="middle">h3</text>
   <text x="25" y="87.2" font-size="12" font-weight="700" fill="#ffffff">RTX PRO 6000 · h3cuda</text>
-  <rect x="204.0" y="75.5" width="496.2" height="16" rx="4" fill="#3ec456" />
-  <text x="708.2" y="87.2" font-size="11.5"><tspan font-weight="700" fill="#3ec456">93.7 s</tspan><tspan font-size="10.5" fill="#7d8590">  ·  $0.0092/s</tspan></text>
+  <rect x="204.0" y="75.5" width="560.4" height="16" rx="4" fill="#3ec456" />
+  <text x="772.4" y="87.2" font-size="11.5" font-weight="700" fill="#3ec456">93.7 s</text>
   <line x1="0" y1="102" x2="896" y2="102" stroke="#30363d" stroke-opacity="0.55" stroke-width="1" />
   <text x="0" y="122" font-size="12.5" font-weight="700" fill="#ffffff">10 s Text-to-Video (T2V · 243 frames)</text>
   <rect x="0.0" y="132.5" width="18" height="18" rx="4.5" fill="#131922" stroke="#30363d" stroke-width="1" />
   <polygon points="3.4,138.5 7.8,138.5 7.8,147.0" fill="#fdb515" />
   <polygon points="10.2,138.1 14.6,135.8 11.6,147.0 7.8,147.0" fill="#30a2ff" />
   <text x="25" y="145.2" font-size="12" font-weight="500" fill="#9da7b3">B200 · vLLM-Omni</text>
-  <rect x="204.0" y="133.5" width="347.9" height="16" rx="4" fill="#4d9cf6" />
-  <text x="559.9" y="145.2" font-size="11.5"><tspan font-weight="700" fill="#9da7b3">65.7 s</tspan><tspan font-size="10.5" fill="#7d8590">  ·  $0.0153/s</tspan></text>
+  <rect x="204.0" y="133.5" width="392.9" height="16" rx="4" fill="#4d9cf6" />
+  <text x="604.9" y="145.2" font-size="11.5" font-weight="700" fill="#9da7b3">65.7 s</text>
   <rect x="0.0" y="156.5" width="18" height="18" rx="4.5" fill="#101215" stroke="#30363d" stroke-width="1" />
   <rect x="6.50" y="160.50" width="1.25" height="1.25" fill="#f4f1ea" />
   <rect x="9.00" y="160.50" width="1.25" height="1.25" fill="#f4f1ea" />
@@ -118,21 +118,21 @@
   <rect x="11.50" y="169.25" width="1.25" height="1.25" fill="#f4f1ea" />
   <rect x="12.75" y="169.25" width="1.25" height="1.25" fill="#f4f1ea" />
   <text x="25" y="169.2" font-size="12" font-weight="500" fill="#9da7b3">RTX PRO 6000 · tela</text>
-  <rect x="204.0" y="157.5" width="468.6" height="16" rx="4" fill="#e07b39" />
-  <text x="680.6" y="169.2" font-size="11.5"><tspan font-weight="700" fill="#9da7b3">88.5 s</tspan><tspan font-size="10.5" fill="#7d8590">  ·  $0.0089/s</tspan></text>
+  <rect x="204.0" y="157.5" width="529.3" height="16" rx="4" fill="#e07b39" />
+  <text x="741.3" y="169.2" font-size="11.5" font-weight="700" fill="#9da7b3">88.5 s</text>
   <rect x="0.0" y="180.5" width="18" height="18" rx="4.5" fill="#102d18" stroke="#3ec456" stroke-width="1.1" />
   <text x="9.0" y="193.1" font-size="9.2" font-weight="800" fill="#3ec456" text-anchor="middle">h3</text>
   <text x="25" y="193.2" font-size="12" font-weight="700" fill="#ffffff">RTX PRO 6000 · h3cuda</text>
-  <rect x="204.0" y="181.5" width="461.2" height="16" rx="4" fill="#3ec456" />
-  <text x="673.2" y="193.2" font-size="11.5"><tspan font-weight="700" fill="#3ec456">87.1 s</tspan><tspan font-size="10.5" fill="#7d8590">  ·  $0.0085/s</tspan></text>
+  <rect x="204.0" y="181.5" width="520.9" height="16" rx="4" fill="#3ec456" />
+  <text x="732.9" y="193.2" font-size="11.5" font-weight="700" fill="#3ec456">87.1 s</text>
   <line x1="0" y1="208" x2="896" y2="208" stroke="#30363d" stroke-opacity="0.55" stroke-width="1" />
   <text x="0" y="228" font-size="12.5" font-weight="700" fill="#ffffff">5 s Image-to-Video (I2V · 124 frames)</text>
   <rect x="0.0" y="238.5" width="18" height="18" rx="4.5" fill="#131922" stroke="#30363d" stroke-width="1" />
   <polygon points="3.4,244.5 7.8,244.5 7.8,253.0" fill="#fdb515" />
   <polygon points="10.2,244.1 14.6,241.8 11.6,253.0 7.8,253.0" fill="#30a2ff" />
   <text x="25" y="251.2" font-size="12" font-weight="500" fill="#9da7b3">B200 · vLLM-Omni</text>
-  <rect x="204.0" y="239.5" width="140.9" height="16" rx="4" fill="#4d9cf6" />
-  <text x="352.9" y="251.2" font-size="11.5"><tspan font-weight="700" fill="#9da7b3">26.6 s</tspan><tspan font-size="10.5" fill="#7d8590">  ·  $0.0124/s</tspan></text>
+  <rect x="204.0" y="239.5" width="159.1" height="16" rx="4" fill="#4d9cf6" />
+  <text x="371.1" y="251.2" font-size="11.5" font-weight="700" fill="#9da7b3">26.6 s</text>
   <rect x="0.0" y="262.5" width="18" height="18" rx="4.5" fill="#101215" stroke="#30363d" stroke-width="1" />
   <rect x="6.50" y="266.50" width="1.25" height="1.25" fill="#f4f1ea" />
   <rect x="9.00" y="266.50" width="1.25" height="1.25" fill="#f4f1ea" />
@@ -175,21 +175,21 @@
   <rect x="11.50" y="275.25" width="1.25" height="1.25" fill="#f4f1ea" />
   <rect x="12.75" y="275.25" width="1.25" height="1.25" fill="#f4f1ea" />
   <text x="25" y="275.2" font-size="12" font-weight="500" fill="#9da7b3">RTX PRO 6000 · tela</text>
-  <rect x="204.0" y="263.5" width="206.5" height="16" rx="4" fill="#e07b39" />
-  <text x="418.5" y="275.2" font-size="11.5"><tspan font-weight="700" fill="#9da7b3">39.0 s</tspan><tspan font-size="10.5" fill="#7d8590">  ·  $0.0079/s</tspan></text>
+  <rect x="204.0" y="263.5" width="233.3" height="16" rx="4" fill="#e07b39" />
+  <text x="445.3" y="275.2" font-size="11.5" font-weight="700" fill="#9da7b3">39.0 s</text>
   <rect x="0.0" y="286.5" width="18" height="18" rx="4.5" fill="#102d18" stroke="#3ec456" stroke-width="1.1" />
   <text x="9.0" y="299.1" font-size="9.2" font-weight="800" fill="#3ec456" text-anchor="middle">h3</text>
   <text x="25" y="299.2" font-size="12" font-weight="700" fill="#ffffff">RTX PRO 6000 · h3cuda</text>
-  <rect x="204.0" y="287.5" width="192.2" height="16" rx="4" fill="#3ec456" />
-  <text x="404.2" y="299.2" font-size="11.5"><tspan font-weight="700" fill="#3ec456">36.3 s</tspan><tspan font-size="10.5" fill="#7d8590">  ·  $0.0071/s</tspan></text>
+  <rect x="204.0" y="287.5" width="217.1" height="16" rx="4" fill="#3ec456" />
+  <text x="429.1" y="299.2" font-size="11.5" font-weight="700" fill="#3ec456">36.3 s</text>
   <line x1="0" y1="314" x2="896" y2="314" stroke="#30363d" stroke-opacity="0.55" stroke-width="1" />
   <text x="0" y="334" font-size="12.5" font-weight="700" fill="#ffffff">5 s Lip-Sync (Ref2VA · 124 frames)</text>
   <rect x="0.0" y="344.5" width="18" height="18" rx="4.5" fill="#131922" stroke="#30363d" stroke-width="1" />
   <polygon points="3.4,350.5 7.8,350.5 7.8,359.0" fill="#fdb515" />
   <polygon points="10.2,350.1 14.6,347.8 11.6,359.0 7.8,359.0" fill="#30a2ff" />
   <text x="25" y="357.2" font-size="12" font-weight="500" fill="#9da7b3">B200 · vLLM-Omni</text>
-  <rect x="204.0" y="345.5" width="136.1" height="16" rx="4" fill="#4d9cf6" />
-  <text x="348.1" y="357.2" font-size="11.5"><tspan font-weight="700" fill="#9da7b3">25.7 s</tspan><tspan font-size="10.5" fill="#7d8590">  ·  $0.0120/s</tspan></text>
+  <rect x="204.0" y="345.5" width="153.7" height="16" rx="4" fill="#4d9cf6" />
+  <text x="365.7" y="357.2" font-size="11.5" font-weight="700" fill="#9da7b3">25.7 s</text>
   <rect x="0.0" y="368.5" width="18" height="18" rx="4.5" fill="#101215" stroke="#30363d" stroke-width="1" />
   <rect x="6.50" y="372.50" width="1.25" height="1.25" fill="#f4f1ea" />
   <rect x="9.00" y="372.50" width="1.25" height="1.25" fill="#f4f1ea" />
@@ -232,11 +232,11 @@
   <rect x="11.50" y="381.25" width="1.25" height="1.25" fill="#f4f1ea" />
   <rect x="12.75" y="381.25" width="1.25" height="1.25" fill="#f4f1ea" />
   <text x="25" y="381.2" font-size="12" font-weight="500" fill="#9da7b3">RTX PRO 6000 · tela</text>
-  <rect x="204.0" y="369.5" width="245.2" height="16" rx="4" fill="#e07b39" />
-  <text x="457.2" y="381.2" font-size="11.5"><tspan font-weight="700" fill="#9da7b3">46.3 s</tspan><tspan font-size="10.5" fill="#7d8590">  ·  $0.0094/s</tspan></text>
+  <rect x="204.0" y="369.5" width="276.9" height="16" rx="4" fill="#e07b39" />
+  <text x="488.9" y="381.2" font-size="11.5" font-weight="700" fill="#9da7b3">46.3 s</text>
   <rect x="0.0" y="392.5" width="18" height="18" rx="4.5" fill="#102d18" stroke="#3ec456" stroke-width="1.1" />
   <text x="9.0" y="405.1" font-size="9.2" font-weight="800" fill="#3ec456" text-anchor="middle">h3</text>
   <text x="25" y="405.2" font-size="12" font-weight="700" fill="#ffffff">RTX PRO 6000 · h3cuda</text>
-  <rect x="204.0" y="393.5" width="193.3" height="16" rx="4" fill="#3ec456" />
-  <text x="405.3" y="405.2" font-size="11.5"><tspan font-weight="700" fill="#3ec456">36.5 s</tspan><tspan font-size="10.5" fill="#7d8590">  ·  $0.0071/s</tspan></text>
+  <rect x="204.0" y="393.5" width="218.3" height="16" rx="4" fill="#3ec456" />
+  <text x="430.3" y="405.2" font-size="11.5" font-weight="700" fill="#3ec456">36.5 s</text>
 </svg>

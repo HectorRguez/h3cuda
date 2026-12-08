@@ -7,13 +7,13 @@ It keeps both 33B video models in VRAM, runs faster than `tela` on the same GPU 
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=32" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=32" />
-    <img alt="Per-task 768p MiniMax-H3 warm generation time comparing B200 vLLM-Omni, RTX PRO 6000 tela, and RTX PRO 6000 h3cuda across 10s Lip-Sync, 10s T2V, 5s I2V, and 5s Lip-Sync, all using the full 36-layer Video VAE." src="assets/gpu-benchmarks-light.svg?v=32" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=33" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=33" />
+    <img alt="Per-task 768p MiniMax-H3 warm generation time comparing B200 vLLM-Omni, RTX PRO 6000 tela, and RTX PRO 6000 h3cuda across 10s Lip-Sync, 10s T2V, 5s I2V, and 5s Lip-Sync, all using the full 36-layer Video VAE." src="assets/gpu-benchmarks-light.svg?v=33" width="100%" />
   </picture>
 </p>
 
-<sub>Per-task 768p warm generation time and Modal compute cost (all using the full 36-layer Video VAE) across B200 <code>vLLM-Omni</code>, RTX PRO 6000 <code>tela</code>, and RTX PRO 6000 <code>h3cuda</code>. On 5 s image-only <code>Ref2VA</code> (no lip-sync), B200 runs in <code>25.6 s</code> (<code>$0.0119/s</code>), <code>h3cuda</code> in <code>36.9 s</code> (<code>$0.0072/s</code>), and <code>tela v0.5.1</code> in <code>53.0 s</code> cold.</sub>
+<sub>Per-task 768p warm generation time (all using the full 36-layer Video VAE) across B200 <code>vLLM-Omni</code>, RTX PRO 6000 <code>tela</code>, and RTX PRO 6000 <code>h3cuda</code>. On 5 s image-only <code>Ref2VA</code> (no lip-sync), B200 runs in <code>25.6 s</code>, <code>h3cuda</code> in <code>36.9 s</code>, and <code>tela v0.5.1</code> in <code>53.0 s</code> cold.</sub>
 
 > **Quick glossary:** **T2V** = Text-to-Video · **I2V** (`FL2VA`) = Image-to-Video (first/last frame) · **Ref2VA** = Reference-to-Video & Audio (identity-preserving video or lip-sync).
 
