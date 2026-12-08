@@ -62,7 +62,6 @@ class ServerConfig:
             "--attention", self.attention,
             "--spark-warmup", str(DEFAULT_PRESET.spark_warmup),
             "--spark-topk", str(DEFAULT_PRESET.spark_topk),
-            "--spark-reuse-mask", "on" if DEFAULT_PRESET.spark_reuse_mask else "off",
             "--step-skips", str(self.step_skips),
             "--knots", self.knots,
             "--cuda-graph", self.cuda_graph,

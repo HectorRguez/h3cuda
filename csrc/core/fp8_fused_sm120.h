@@ -9,7 +9,7 @@ namespace h3cuda {
 
 // Clean-room Blackwell sm_120a TMA FP8 fused GEMM kernels (zero external deps, 100% CUDA Graph safe).
 // Requirements:
-//   - K % 64 == 0, H % 64 == 0 (for DualSwiGLU), N % 128 == 0 (for GemmGate/LayerScale)
+//   - K % 64 == 0, H % 64 == 0 (for DualSwiGLU), N % 128 == 0 (for AdaLN gate residual add)
 //   - All device pointers 16-byte aligned (guaranteed by Arena / DeviceBuffer).
 
 // Fused FP8 DualSwiGLU -> FP8 E4M3 (delayed scale + gated amax tracking):
@@ -55,17 +55,6 @@ void fp8_gemm_adaln_gate_add_sm120(
     const int32_t* combined_indices,
     int gate_chunk_offset,
     __nv_bfloat16* h_inout,
-    cudaStream_t stream);
-
-// Fused FP8 GEMM + per-channel FP32 LayerScale residual add in-place (VideoVAE):
-//   X[r, c] += layer_scale[c] * ((A @ W^T)[r, c] * (*a_scale * *w_scale) + bias[c])
-void fp8_gemm_layerscale_add_sm120(
-    int M, int N, int K,
-    const __nv_fp8_e4m3* A, const float* a_scale,
-    const __nv_fp8_e4m3* W, const float* w_scale,
-    const __nv_bfloat16* bias,
-    const float* layer_scale,
-    __nv_bfloat16* x_inout,
     cudaStream_t stream);
 
 // Returns true if shapes & alignment are supported by the sm_120a TMA fused GEMM kernels.

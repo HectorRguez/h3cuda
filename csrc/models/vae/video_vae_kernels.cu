@@ -28,26 +28,12 @@ __device__ __forceinline__ int reflect_index(int i, int len) {
   return i;
 }
 
-constexpr float kFp8E4M3Max = 448.0f;
-constexpr float kFp8InvMax = 1.0f / 448.0f;
-constexpr float kFp8MinScale = 1e-12f;
-constexpr float kDelayedScaleHeadroom = 1.20f;
-
 __device__ __forceinline__ float warp_reduce_sum_f32(float v) {
   v += __shfl_xor_sync(0xffffffffu, v, 16);
   v += __shfl_xor_sync(0xffffffffu, v, 8);
   v += __shfl_xor_sync(0xffffffffu, v, 4);
   v += __shfl_xor_sync(0xffffffffu, v, 2);
   v += __shfl_xor_sync(0xffffffffu, v, 1);
-  return v;
-}
-
-__device__ __forceinline__ float warp_reduce_max_f32(float v) {
-  v = fmaxf(v, __shfl_xor_sync(0xffffffffu, v, 16));
-  v = fmaxf(v, __shfl_xor_sync(0xffffffffu, v, 8));
-  v = fmaxf(v, __shfl_xor_sync(0xffffffffu, v, 4));
-  v = fmaxf(v, __shfl_xor_sync(0xffffffffu, v, 2));
-  v = fmaxf(v, __shfl_xor_sync(0xffffffffu, v, 1));
   return v;
 }
 
@@ -82,35 +68,6 @@ __device__ __forceinline__ float block_reduce_sum_f32(float val) {
   __syncthreads();
   return out;
 }
-
-__device__ __forceinline__ float block_reduce_max_f32(float val) {
-  __shared__ float smem[32];
-  const int lane = threadIdx.x & 31;
-  const int warp = threadIdx.x >> 5;
-  const int num_warps = (blockDim.x + 31) >> 5;
-  val = warp_reduce_max_f32(val);
-  if (lane == 0) smem[warp] = val;
-  __syncthreads();
-  float best = (threadIdx.x < num_warps) ? smem[threadIdx.x] : 0.0f;
-  if (warp == 0) best = warp_reduce_max_f32(best);
-  if (threadIdx.x == 0) smem[0] = best;
-  __syncthreads();
-  float out = smem[0];
-  __syncthreads();
-  return out;
-}
-
-__device__ __forceinline__ void atomic_max_pos_float(float* addr, float val) {
-  if (!(val >= 0.0f)) val = 0.0f;
-  atomicMax(reinterpret_cast<unsigned int*>(addr), __float_as_uint(val));
-}
-
-__device__ __forceinline__ __nv_fp8_e4m3 float_to_fp8_sat(float v) {
-  v = fminf(fmaxf(v, -kFp8E4M3Max), kFp8E4M3Max);
-  return __nv_fp8_e4m3(v);
-}
-
-__device__ __forceinline__ float silu_f32_scalar(float v) { return v / (1.0f + __expf(-v)); }
 
 __global__ __launch_bounds__(256) void scatter_patches_and_suffix_bf16_vec8_kernel(
     const float* __restrict__ embedded, const float* __restrict__ reg_tokens, __nv_bfloat16* __restrict__ x_out,
@@ -166,240 +123,6 @@ __global__ void scatter_patches_and_suffix_bf16_scalar_kernel(const float* __res
   }
 }
 
-// Exact 2-pass register-resident RMSNorm(BF16 -> FP8) for D == 2048 (used on Batch 0 warmup to calibrate delayed scales).
-__global__ __launch_bounds__(256) void rmsnorm_amax_bf16_2048_kernel(const __nv_bfloat16* __restrict__ x,
-                                                                     const float* __restrict__ weight,
-                                                                     float* __restrict__ inv_rms_buf,
-                                                                     float* __restrict__ out_scale, float eps) {
-  const int64_t row = blockIdx.x;
-  const int t = threadIdx.x;
-  const uint4 xv = reinterpret_cast<const uint4*>(x + row * 2048LL)[t];
-  const __nv_bfloat162* xb = reinterpret_cast<const __nv_bfloat162*>(&xv);
-  const float2 f0 = __bfloat1622float2(xb[0]);
-  const float2 f1 = __bfloat1622float2(xb[1]);
-  const float2 f2 = __bfloat1622float2(xb[2]);
-  const float2 f3 = __bfloat1622float2(xb[3]);
-
-  const float sq = f0.x * f0.x + f0.y * f0.y + f1.x * f1.x + f1.y * f1.y + f2.x * f2.x + f2.y * f2.y + f3.x * f3.x +
-                   f3.y * f3.y;
-  const float inv_rms = rsqrtf(block_reduce_sum_256_f32(sq) * (1.0f / 2048.0f) + eps);
-  if (t == 0) inv_rms_buf[row] = inv_rms;
-
-  const float4* w4 = reinterpret_cast<const float4*>(weight);
-  const float4 w0 = __ldg(w4 + 2 * t);
-  const float4 w1 = __ldg(w4 + 2 * t + 1);
-  float local_max = 0.0f;
-  local_max = fmaxf(local_max, fabsf(f0.x * inv_rms * w0.x));
-  local_max = fmaxf(local_max, fabsf(f0.y * inv_rms * w0.y));
-  local_max = fmaxf(local_max, fabsf(f1.x * inv_rms * w0.z));
-  local_max = fmaxf(local_max, fabsf(f1.y * inv_rms * w0.w));
-  local_max = fmaxf(local_max, fabsf(f2.x * inv_rms * w1.x));
-  local_max = fmaxf(local_max, fabsf(f2.y * inv_rms * w1.y));
-  local_max = fmaxf(local_max, fabsf(f3.x * inv_rms * w1.z));
-  local_max = fmaxf(local_max, fabsf(f3.y * inv_rms * w1.w));
-
-  const float bmax = block_reduce_max_f32(local_max);
-  if (t == 0) {
-    const float scale = fmaxf(bmax * kFp8InvMax, kFp8MinScale);
-    if (scale > __ldcg(out_scale)) {
-      atomic_max_pos_float(out_scale, scale);
-    }
-  }
-}
-
-__global__ __launch_bounds__(256) void rmsnorm_quant_bf16_fp8_2048_kernel(
-    const __nv_bfloat16* __restrict__ x, const float* __restrict__ weight, const float* __restrict__ inv_rms_buf,
-    const float* __restrict__ scale_ptr, __nv_fp8_e4m3* __restrict__ out_fp8, float* __restrict__ delayed_scale_out) {
-  const int64_t row = blockIdx.x;
-  const int t = threadIdx.x;
-  const float scale = fmaxf(__ldg(scale_ptr), kFp8MinScale);
-  if (delayed_scale_out != nullptr && row == 0 && t == 0) {
-    atomic_max_pos_float(delayed_scale_out, fmaxf(scale * kDelayedScaleHeadroom, kFp8MinScale));
-  }
-
-  const float factor = inv_rms_buf[row] / scale;
-  const uint4 xv = reinterpret_cast<const uint4*>(x + row * 2048LL)[t];
-  const __nv_bfloat162* xb = reinterpret_cast<const __nv_bfloat162*>(&xv);
-  const float4* w4 = reinterpret_cast<const float4*>(weight);
-  const float4 w0 = __ldg(w4 + 2 * t);
-  const float4 w1 = __ldg(w4 + 2 * t + 1);
-
-  const float2 f0 = __bfloat1622float2(xb[0]);
-  const float2 f1 = __bfloat1622float2(xb[1]);
-  float4 q0;
-  q0.x = fminf(fmaxf(f0.x * factor * w0.x, -kFp8E4M3Max), kFp8E4M3Max);
-  q0.y = fminf(fmaxf(f0.y * factor * w0.y, -kFp8E4M3Max), kFp8E4M3Max);
-  q0.z = fminf(fmaxf(f1.x * factor * w0.z, -kFp8E4M3Max), kFp8E4M3Max);
-  q0.w = fminf(fmaxf(f1.y * factor * w0.w, -kFp8E4M3Max), kFp8E4M3Max);
-
-  const float2 f2 = __bfloat1622float2(xb[2]);
-  const float2 f3 = __bfloat1622float2(xb[3]);
-  float4 q1;
-  q1.x = fminf(fmaxf(f2.x * factor * w1.x, -kFp8E4M3Max), kFp8E4M3Max);
-  q1.y = fminf(fmaxf(f2.y * factor * w1.y, -kFp8E4M3Max), kFp8E4M3Max);
-  q1.z = fminf(fmaxf(f3.x * factor * w1.z, -kFp8E4M3Max), kFp8E4M3Max);
-  q1.w = fminf(fmaxf(f3.y * factor * w1.w, -kFp8E4M3Max), kFp8E4M3Max);
-
-  __nv_fp8x4_e4m3 p0(q0);
-  __nv_fp8x4_e4m3 p1(q1);
-  uint2 packed;
-  packed.x = p0.__x;
-  packed.y = p1.__x;
-  reinterpret_cast<uint2*>(out_fp8 + row * 2048LL)[t] = packed;
-}
-
-__global__ void rmsnorm_amax_bf16_generic_kernel(const __nv_bfloat16* __restrict__ x, const float* __restrict__ weight,
-                                                 float* __restrict__ inv_rms_buf, float* __restrict__ out_scale, int D,
-                                                 float eps) {
-  const int64_t row = blockIdx.x;
-  const __nv_bfloat16* x_row = x + row * D;
-  float sq = 0.0f;
-  for (int d = threadIdx.x; d < D; d += blockDim.x) {
-    const float v = __bfloat162float(x_row[d]);
-    sq += v * v;
-  }
-  const float inv_rms = rsqrtf(block_reduce_sum_f32(sq) / static_cast<float>(D) + eps);
-  if (threadIdx.x == 0) inv_rms_buf[row] = inv_rms;
-
-  float local_max = 0.0f;
-  for (int d = threadIdx.x; d < D; d += blockDim.x) {
-    local_max = fmaxf(local_max, fabsf(__bfloat162float(x_row[d]) * inv_rms * weight[d]));
-  }
-  const float bmax = block_reduce_max_f32(local_max);
-  if (threadIdx.x == 0) {
-    const float scale = fmaxf(bmax * kFp8InvMax, kFp8MinScale);
-    if (scale > __ldcg(out_scale)) {
-      atomic_max_pos_float(out_scale, scale);
-    }
-  }
-}
-
-__global__ void rmsnorm_quant_bf16_fp8_generic_kernel(const __nv_bfloat16* __restrict__ x,
-                                                      const float* __restrict__ weight,
-                                                      const float* __restrict__ inv_rms_buf,
-                                                      const float* __restrict__ scale_ptr,
-                                                      __nv_fp8_e4m3* __restrict__ out_fp8,
-                                                      float* __restrict__ delayed_scale_out, int D) {
-  const int64_t row = blockIdx.x;
-  const float scale = fmaxf(__ldg(scale_ptr), kFp8MinScale);
-  if (delayed_scale_out != nullptr && row == 0 && threadIdx.x == 0) {
-    atomic_max_pos_float(delayed_scale_out, fmaxf(scale * kDelayedScaleHeadroom, kFp8MinScale));
-  }
-  const __nv_bfloat16* x_row = x + row * D;
-  __nv_fp8_e4m3* o_row = out_fp8 + row * D;
-  const float factor = inv_rms_buf[row] / scale;
-  for (int d = threadIdx.x; d < D; d += blockDim.x) {
-    o_row[d] = float_to_fp8_sat(__bfloat162float(x_row[d]) * factor * weight[d]);
-  }
-}
-
-// 1-pass persistent delayed-scale RMSNorm(BF16 -> FP8) for D == 2048 (Layer 0 norm1 inside captured CUDA Graph).
-__global__ __launch_bounds__(256) void rmsnorm_bf16_to_fp8_delayed_2048_kernel(
-    const __nv_bfloat16* __restrict__ x, const float* __restrict__ weight, __nv_fp8_e4m3* __restrict__ out_fp8,
-    const float* __restrict__ scale_cur_ptr, float* __restrict__ amax_next_ptr, int M, float eps) {
-  const int t = threadIdx.x;
-  const float4* w4 = reinterpret_cast<const float4*>(weight);
-  const float4 w0 = __ldg(w4 + 2 * t);
-  const float4 w1 = __ldg(w4 + 2 * t + 1);
-
-  const float cur_scale = fmaxf(__ldg(scale_cur_ptr), kFp8MinScale);
-  const float inv_scale = 1.0f / cur_scale;
-  const float amax_thresh = cur_scale * (kFp8E4M3Max / kDelayedScaleHeadroom);
-
-  float local_max = 0.0f;
-  for (int64_t row = blockIdx.x; row < M; row += gridDim.x) {
-    const uint4 xv = reinterpret_cast<const uint4*>(x + row * 2048LL)[t];
-    const __nv_bfloat162* xb = reinterpret_cast<const __nv_bfloat162*>(&xv);
-    const float2 f0 = __bfloat1622float2(xb[0]);
-    const float2 f1 = __bfloat1622float2(xb[1]);
-    const float2 f2 = __bfloat1622float2(xb[2]);
-    const float2 f3 = __bfloat1622float2(xb[3]);
-
-    const float sq = f0.x * f0.x + f0.y * f0.y + f1.x * f1.x + f1.y * f1.y + f2.x * f2.x + f2.y * f2.y + f3.x * f3.x +
-                     f3.y * f3.y;
-    const float inv_rms = rsqrtf(block_reduce_sum_256_f32(sq) * (1.0f / 2048.0f) + eps);
-
-    const float n0 = f0.x * inv_rms * w0.x;
-    const float n1 = f0.y * inv_rms * w0.y;
-    const float n2 = f1.x * inv_rms * w0.z;
-    const float n3 = f1.y * inv_rms * w0.w;
-    const float n4 = f2.x * inv_rms * w1.x;
-    const float n5 = f2.y * inv_rms * w1.y;
-    const float n6 = f3.x * inv_rms * w1.z;
-    const float n7 = f3.y * inv_rms * w1.w;
-
-    local_max = fmaxf(local_max, fabsf(n0));
-    local_max = fmaxf(local_max, fabsf(n1));
-    local_max = fmaxf(local_max, fabsf(n2));
-    local_max = fmaxf(local_max, fabsf(n3));
-    local_max = fmaxf(local_max, fabsf(n4));
-    local_max = fmaxf(local_max, fabsf(n5));
-    local_max = fmaxf(local_max, fabsf(n6));
-    local_max = fmaxf(local_max, fabsf(n7));
-
-    float4 q0;
-    q0.x = fminf(fmaxf(n0 * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-    q0.y = fminf(fmaxf(n1 * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-    q0.z = fminf(fmaxf(n2 * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-    q0.w = fminf(fmaxf(n3 * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-
-    float4 q1;
-    q1.x = fminf(fmaxf(n4 * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-    q1.y = fminf(fmaxf(n5 * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-    q1.z = fminf(fmaxf(n6 * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-    q1.w = fminf(fmaxf(n7 * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-
-    __nv_fp8x4_e4m3 p0(q0);
-    __nv_fp8x4_e4m3 p1(q1);
-    uint2 packed;
-    packed.x = p0.__x;
-    packed.y = p1.__x;
-    reinterpret_cast<uint2*>(out_fp8 + row * 2048LL)[t] = packed;
-  }
-
-  if (__syncthreads_or(local_max > amax_thresh)) {
-    const float bmax = block_reduce_max_f32(local_max);
-    if (t == 0 && bmax > __ldcg(amax_next_ptr)) {
-      atomic_max_pos_float(amax_next_ptr, bmax);
-    }
-  }
-}
-
-__global__ void rmsnorm_bf16_to_fp8_delayed_generic_kernel(const __nv_bfloat16* __restrict__ x,
-                                                           const float* __restrict__ weight,
-                                                           __nv_fp8_e4m3* __restrict__ out_fp8,
-                                                           const float* __restrict__ scale_cur_ptr,
-                                                           float* __restrict__ amax_next_ptr, int D, float eps) {
-  const int64_t row = blockIdx.x;
-  const float cur_scale = fmaxf(__ldg(scale_cur_ptr), kFp8MinScale);
-  const float inv_scale = 1.0f / cur_scale;
-  const float amax_thresh = cur_scale * (kFp8E4M3Max / kDelayedScaleHeadroom);
-  const __nv_bfloat16* x_row = x + row * D;
-  __nv_fp8_e4m3* o_row = out_fp8 + row * D;
-
-  float sq = 0.0f;
-  for (int d = threadIdx.x; d < D; d += blockDim.x) {
-    const float v = __bfloat162float(x_row[d]);
-    sq += v * v;
-  }
-  const float inv_rms = rsqrtf(block_reduce_sum_f32(sq) / static_cast<float>(D) + eps);
-
-  float local_max = 0.0f;
-  for (int d = threadIdx.x; d < D; d += blockDim.x) {
-    const float n = __bfloat162float(x_row[d]) * inv_rms * weight[d];
-    local_max = fmaxf(local_max, fabsf(n));
-    o_row[d] = float_to_fp8_sat(n * inv_scale);
-  }
-  if (__syncthreads_or(local_max > amax_thresh)) {
-    const float bmax = block_reduce_max_f32(local_max);
-    if (threadIdx.x == 0 && bmax > __ldcg(amax_next_ptr)) {
-      atomic_max_pos_float(amax_next_ptr, bmax);
-    }
-  }
-}
-
-// Persistent grid-stride vectorized BF16 residual + LayerScale add for D == 2048:
-// Loads scale[0..2047] ONCE into registers per block and streams 128-bit uint4 (x) + 128-bit uint4 (y).
 __global__ __launch_bounds__(256) void residual_layerscale_add_bf16_2048_kernel(
     __nv_bfloat16* __restrict__ x, const __nv_bfloat16* __restrict__ y, const float* __restrict__ scale, int M) {
   const int t = threadIdx.x;
@@ -481,426 +204,6 @@ __global__ void residual_layerscale_add_bf16_scalar_kernel(__nv_bfloat16* __rest
 
 // Fused 1-pass persistent BF16 residual + LayerScale add + next RMSNorm -> FP8 (delayed scale) for D == 2048.
 // Reads x (uint4) and y (uint4) ONCE, writes updated x (uint4) in-place AND quantized out_fp8 (uint2) in one kernel!
-__global__ __launch_bounds__(256) void residual_layerscale_rmsnorm_bf16_to_fp8_delayed_2048_kernel(
-    __nv_bfloat16* __restrict__ x, const __nv_bfloat16* __restrict__ y, const float* __restrict__ layer_scale,
-    const float* __restrict__ norm_weight, __nv_fp8_e4m3* __restrict__ out_fp8,
-    const float* __restrict__ scale_cur_ptr, float* __restrict__ amax_next_ptr, int M, float eps) {
-  const int t = threadIdx.x;
-  const float4* ls4 = reinterpret_cast<const float4*>(layer_scale);
-  const float4* nw4 = reinterpret_cast<const float4*>(norm_weight);
-  const float4 ls0 = __ldg(ls4 + 2 * t);
-  const float4 ls1 = __ldg(ls4 + 2 * t + 1);
-  const float4 nw0 = __ldg(nw4 + 2 * t);
-  const float4 nw1 = __ldg(nw4 + 2 * t + 1);
-
-  const float cur_scale = fmaxf(__ldg(scale_cur_ptr), kFp8MinScale);
-  const float inv_scale = 1.0f / cur_scale;
-  const float amax_thresh = cur_scale * (kFp8E4M3Max / kDelayedScaleHeadroom);
-
-  float local_max = 0.0f;
-  for (int64_t row = blockIdx.x; row < M; row += gridDim.x) {
-    uint4* x8 = reinterpret_cast<uint4*>(x + row * 2048LL);
-    const uint4* y8 = reinterpret_cast<const uint4*>(y + row * 2048LL);
-    uint2* o8 = reinterpret_cast<uint2*>(out_fp8 + row * 2048LL);
-
-    const uint4 xv = x8[t];
-    const uint4 yv = __ldg(y8 + t);
-    const __nv_bfloat162* xb = reinterpret_cast<const __nv_bfloat162*>(&xv);
-    const __nv_bfloat162* yb = reinterpret_cast<const __nv_bfloat162*>(&yv);
-
-    const float2 xf0 = __bfloat1622float2(xb[0]);
-    const float2 yf0 = __bfloat1622float2(yb[0]);
-    const float2 xf1 = __bfloat1622float2(xb[1]);
-    const float2 yf1 = __bfloat1622float2(yb[1]);
-    const float2 xf2 = __bfloat1622float2(xb[2]);
-    const float2 yf2 = __bfloat1622float2(yb[2]);
-    const float2 xf3 = __bfloat1622float2(xb[3]);
-    const float2 yf3 = __bfloat1622float2(yb[3]);
-
-    const float v0 = fmaf(yf0.x, ls0.x, xf0.x);
-    const float v1 = fmaf(yf0.y, ls0.y, xf0.y);
-    const float v2 = fmaf(yf1.x, ls0.z, xf1.x);
-    const float v3 = fmaf(yf1.y, ls0.w, xf1.y);
-    const float v4 = fmaf(yf2.x, ls1.x, xf2.x);
-    const float v5 = fmaf(yf2.y, ls1.y, xf2.y);
-    const float v6 = fmaf(yf3.x, ls1.z, xf3.x);
-    const float v7 = fmaf(yf3.y, ls1.w, xf3.y);
-
-    uint4 x_out_vec;
-    __nv_bfloat162* ob = reinterpret_cast<__nv_bfloat162*>(&x_out_vec);
-    ob[0] = __float22bfloat162_rn(make_float2(v0, v1));
-    ob[1] = __float22bfloat162_rn(make_float2(v2, v3));
-    ob[2] = __float22bfloat162_rn(make_float2(v4, v5));
-    ob[3] = __float22bfloat162_rn(make_float2(v6, v7));
-    x8[t] = x_out_vec;
-
-    const float sq = v0 * v0 + v1 * v1 + v2 * v2 + v3 * v3 + v4 * v4 + v5 * v5 + v6 * v6 + v7 * v7;
-    const float inv_rms = rsqrtf(block_reduce_sum_256_f32(sq) * (1.0f / 2048.0f) + eps);
-
-    const float n0 = v0 * inv_rms * nw0.x;
-    const float n1 = v1 * inv_rms * nw0.y;
-    const float n2 = v2 * inv_rms * nw0.z;
-    const float n3 = v3 * inv_rms * nw0.w;
-    const float n4 = v4 * inv_rms * nw1.x;
-    const float n5 = v5 * inv_rms * nw1.y;
-    const float n6 = v6 * inv_rms * nw1.z;
-    const float n7 = v7 * inv_rms * nw1.w;
-
-    local_max = fmaxf(local_max, fabsf(n0));
-    local_max = fmaxf(local_max, fabsf(n1));
-    local_max = fmaxf(local_max, fabsf(n2));
-    local_max = fmaxf(local_max, fabsf(n3));
-    local_max = fmaxf(local_max, fabsf(n4));
-    local_max = fmaxf(local_max, fabsf(n5));
-    local_max = fmaxf(local_max, fabsf(n6));
-    local_max = fmaxf(local_max, fabsf(n7));
-
-    float4 q0;
-    q0.x = fminf(fmaxf(n0 * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-    q0.y = fminf(fmaxf(n1 * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-    q0.z = fminf(fmaxf(n2 * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-    q0.w = fminf(fmaxf(n3 * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-
-    float4 q1;
-    q1.x = fminf(fmaxf(n4 * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-    q1.y = fminf(fmaxf(n5 * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-    q1.z = fminf(fmaxf(n6 * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-    q1.w = fminf(fmaxf(n7 * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-
-    __nv_fp8x4_e4m3 p0(q0);
-    __nv_fp8x4_e4m3 p1(q1);
-    uint2 packed;
-    packed.x = p0.__x;
-    packed.y = p1.__x;
-    o8[t] = packed;
-  }
-
-  if (__syncthreads_or(local_max > amax_thresh)) {
-    const float bmax = block_reduce_max_f32(local_max);
-    if (t == 0 && bmax > __ldcg(amax_next_ptr)) {
-      atomic_max_pos_float(amax_next_ptr, bmax);
-    }
-  }
-}
-
-__global__ void residual_layerscale_rmsnorm_bf16_to_fp8_delayed_generic_kernel(
-    __nv_bfloat16* __restrict__ x, const __nv_bfloat16* __restrict__ y, const float* __restrict__ layer_scale,
-    const float* __restrict__ norm_weight, __nv_fp8_e4m3* __restrict__ out_fp8,
-    const float* __restrict__ scale_cur_ptr, float* __restrict__ amax_next_ptr, int D, float eps) {
-  const int64_t row = blockIdx.x;
-  const float cur_scale = fmaxf(__ldg(scale_cur_ptr), kFp8MinScale);
-  const float inv_scale = 1.0f / cur_scale;
-  const float amax_thresh = cur_scale * (kFp8E4M3Max / kDelayedScaleHeadroom);
-
-  __nv_bfloat16* x_row = x + row * D;
-  const __nv_bfloat16* y_row = y + row * D;
-  __nv_fp8_e4m3* o_row = out_fp8 + row * D;
-
-  float sq = 0.0f;
-  for (int d = threadIdx.x; d < D; d += blockDim.x) {
-    const float xn = fmaf(__bfloat162float(y_row[d]), layer_scale[d], __bfloat162float(x_row[d]));
-    x_row[d] = __float2bfloat16(xn);
-    sq += xn * xn;
-  }
-  const float inv_rms = rsqrtf(block_reduce_sum_f32(sq) / static_cast<float>(D) + eps);
-
-  float local_max = 0.0f;
-  for (int d = threadIdx.x; d < D; d += blockDim.x) {
-    const float n = __bfloat162float(x_row[d]) * inv_rms * norm_weight[d];
-    local_max = fmaxf(local_max, fabsf(n));
-    o_row[d] = float_to_fp8_sat(n * inv_scale);
-  }
-  if (__syncthreads_or(local_max > amax_thresh)) {
-    const float bmax = block_reduce_max_f32(local_max);
-    if (threadIdx.x == 0 && bmax > __ldcg(amax_next_ptr)) {
-      atomic_max_pos_float(amax_next_ptr, bmax);
-    }
-  }
-}
-
-// 1-pass persistent delayed-scale BF16 -> FP8 quantization (for attn_out before to_out inside captured CUDA Graph).
-__global__ __launch_bounds__(256) void quantize_bf16_to_fp8_delayed_vec8_kernel(
-    const __nv_bfloat16* __restrict__ x, __nv_fp8_e4m3* __restrict__ out_fp8,
-    const float* __restrict__ scale_cur_ptr, float* __restrict__ amax_next_ptr, int64_t numel8) {
-  const float cur_scale = fmaxf(__ldg(scale_cur_ptr), kFp8MinScale);
-  const float inv_scale = 1.0f / cur_scale;
-  const float amax_thresh = cur_scale * (kFp8E4M3Max / kDelayedScaleHeadroom);
-
-  const uint4* x8 = reinterpret_cast<const uint4*>(x);
-  uint2* o8 = reinterpret_cast<uint2*>(out_fp8);
-
-  float local_max = 0.0f;
-  const int64_t stride = static_cast<int64_t>(gridDim.x) * blockDim.x;
-  for (int64_t i = static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x; i < numel8; i += stride) {
-    const uint4 xv = __ldg(x8 + i);
-    const __nv_bfloat162* xb = reinterpret_cast<const __nv_bfloat162*>(&xv);
-
-    const float2 f0 = __bfloat1622float2(xb[0]);
-    const float2 f1 = __bfloat1622float2(xb[1]);
-    local_max = fmaxf(local_max, fabsf(f0.x));
-    local_max = fmaxf(local_max, fabsf(f0.y));
-    local_max = fmaxf(local_max, fabsf(f1.x));
-    local_max = fmaxf(local_max, fabsf(f1.y));
-    float4 q0;
-    q0.x = fminf(fmaxf(f0.x * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-    q0.y = fminf(fmaxf(f0.y * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-    q0.z = fminf(fmaxf(f1.x * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-    q0.w = fminf(fmaxf(f1.y * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-
-    const float2 f2 = __bfloat1622float2(xb[2]);
-    const float2 f3 = __bfloat1622float2(xb[3]);
-    local_max = fmaxf(local_max, fabsf(f2.x));
-    local_max = fmaxf(local_max, fabsf(f2.y));
-    local_max = fmaxf(local_max, fabsf(f3.x));
-    local_max = fmaxf(local_max, fabsf(f3.y));
-    float4 q1;
-    q1.x = fminf(fmaxf(f2.x * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-    q1.y = fminf(fmaxf(f2.y * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-    q1.z = fminf(fmaxf(f3.x * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-    q1.w = fminf(fmaxf(f3.y * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-
-    __nv_fp8x4_e4m3 p0(q0);
-    __nv_fp8x4_e4m3 p1(q1);
-    uint2 packed;
-    packed.x = p0.__x;
-    packed.y = p1.__x;
-    o8[i] = packed;
-  }
-
-  if (__syncthreads_or(local_max > amax_thresh)) {
-    const float bmax = block_reduce_max_f32(local_max);
-    if (threadIdx.x == 0 && bmax > __ldcg(amax_next_ptr)) {
-      atomic_max_pos_float(amax_next_ptr, bmax);
-    }
-  }
-}
-
-__global__ void quantize_bf16_to_fp8_delayed_scalar_kernel(const __nv_bfloat16* __restrict__ x,
-                                                           __nv_fp8_e4m3* __restrict__ out_fp8,
-                                                           const float* __restrict__ scale_cur_ptr,
-                                                           float* __restrict__ amax_next_ptr, int64_t numel) {
-  const float cur_scale = fmaxf(__ldg(scale_cur_ptr), kFp8MinScale);
-  const float inv_scale = 1.0f / cur_scale;
-  const float amax_thresh = cur_scale * (kFp8E4M3Max / kDelayedScaleHeadroom);
-
-  float local_max = 0.0f;
-  const int64_t stride = static_cast<int64_t>(gridDim.x) * blockDim.x;
-  for (int64_t i = static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x; i < numel; i += stride) {
-    const float v = __bfloat162float(x[i]);
-    local_max = fmaxf(local_max, fabsf(v));
-    out_fp8[i] = float_to_fp8_sat(v * inv_scale);
-  }
-  if (__syncthreads_or(local_max > amax_thresh)) {
-    const float bmax = block_reduce_max_f32(local_max);
-    if (threadIdx.x == 0 && bmax > __ldcg(amax_next_ptr)) {
-      atomic_max_pos_float(amax_next_ptr, bmax);
-    }
-  }
-}
-
-// Vectorized SwiGLU + FP8 E4M3 quantization for row-aligned D % 8 == 0 (zero 64-bit integer division).
-__global__ void swiglu_amax_vec8_kernel(const __nv_bfloat16* __restrict__ gate_up, float* __restrict__ out_scale,
-                                        int D) {
-  const int64_t row = blockIdx.x;
-  const int D8 = D >> 3;
-  const uint4* g8 = reinterpret_cast<const uint4*>(gate_up + row * (2LL * D));
-  const uint4* u8 = reinterpret_cast<const uint4*>(gate_up + row * (2LL * D) + D);
-
-  float local_max = 0.0f;
-  for (int i = threadIdx.x; i < D8; i += blockDim.x) {
-    const uint4 gp = g8[i];
-    const uint4 up = u8[i];
-    const __nv_bfloat162* gb = reinterpret_cast<const __nv_bfloat162*>(&gp);
-    const __nv_bfloat162* ub = reinterpret_cast<const __nv_bfloat162*>(&up);
-    #pragma unroll
-    for (int k = 0; k < 4; ++k) {
-      const float2 gf = __bfloat1622float2(gb[k]);
-      const float2 uf = __bfloat1622float2(ub[k]);
-      local_max = fmaxf(local_max, fabsf(silu_f32_scalar(gf.x) * uf.x));
-      local_max = fmaxf(local_max, fabsf(silu_f32_scalar(gf.y) * uf.y));
-    }
-  }
-
-  const float bmax = block_reduce_max_f32(local_max);
-  if (threadIdx.x == 0) {
-    const float scale = fmaxf(bmax * kFp8InvMax, kFp8MinScale);
-    if (scale > __ldcg(out_scale)) {
-      atomic_max_pos_float(out_scale, scale);
-    }
-  }
-}
-
-__global__ void record_delayed_scale_kernel(const float* __restrict__ exact_scale,
-                                            float* __restrict__ delayed_scale_out) {
-  if (threadIdx.x == 0 && blockIdx.x == 0) {
-    const float s = fmaxf((*exact_scale) * kDelayedScaleHeadroom, kFp8MinScale);
-    atomic_max_pos_float(delayed_scale_out, s);
-  }
-}
-
-__global__ void swiglu_quant_vec8_kernel(const __nv_bfloat16* __restrict__ gate_up,
-                                         __nv_fp8_e4m3* __restrict__ out_fp8, const float* __restrict__ scale_ptr,
-                                         float* __restrict__ delayed_scale_out, int D) {
-  const int64_t row = blockIdx.x;
-  const int D8 = D >> 3;
-  const float scale = fmaxf(__ldg(scale_ptr), kFp8MinScale);
-  if (delayed_scale_out != nullptr && row == 0 && threadIdx.x == 0) {
-    const float s = fmaxf(scale * kDelayedScaleHeadroom, kFp8MinScale);
-    atomic_max_pos_float(delayed_scale_out, s);
-  }
-  const float inv_scale = 1.0f / scale;
-  const uint4* g8 = reinterpret_cast<const uint4*>(gate_up + row * (2LL * D));
-  const uint4* u8 = reinterpret_cast<const uint4*>(gate_up + row * (2LL * D) + D);
-  uint2* o8 = reinterpret_cast<uint2*>(out_fp8 + row * D);
-
-  for (int i = threadIdx.x; i < D8; i += blockDim.x) {
-    const uint4 gp = g8[i];
-    const uint4 up = u8[i];
-    const __nv_bfloat162* gb = reinterpret_cast<const __nv_bfloat162*>(&gp);
-    const __nv_bfloat162* ub = reinterpret_cast<const __nv_bfloat162*>(&up);
-
-    const float2 gf0 = __bfloat1622float2(gb[0]);
-    const float2 uf0 = __bfloat1622float2(ub[0]);
-    const float2 gf1 = __bfloat1622float2(gb[1]);
-    const float2 uf1 = __bfloat1622float2(ub[1]);
-    float4 q0;
-    q0.x = fminf(fmaxf(silu_f32_scalar(gf0.x) * uf0.x * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-    q0.y = fminf(fmaxf(silu_f32_scalar(gf0.y) * uf0.y * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-    q0.z = fminf(fmaxf(silu_f32_scalar(gf1.x) * uf1.x * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-    q0.w = fminf(fmaxf(silu_f32_scalar(gf1.y) * uf1.y * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-
-    const float2 gf2 = __bfloat1622float2(gb[2]);
-    const float2 uf2 = __bfloat1622float2(ub[2]);
-    const float2 gf3 = __bfloat1622float2(gb[3]);
-    const float2 uf3 = __bfloat1622float2(ub[3]);
-    float4 q1;
-    q1.x = fminf(fmaxf(silu_f32_scalar(gf2.x) * uf2.x * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-    q1.y = fminf(fmaxf(silu_f32_scalar(gf2.y) * uf2.y * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-    q1.z = fminf(fmaxf(silu_f32_scalar(gf3.x) * uf3.x * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-    q1.w = fminf(fmaxf(silu_f32_scalar(gf3.y) * uf3.y * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-
-    __nv_fp8x4_e4m3 p0(q0);
-    __nv_fp8x4_e4m3 p1(q1);
-    uint2 packed;
-    packed.x = p0.__x;
-    packed.y = p1.__x;
-    o8[i] = packed;
-  }
-}
-
-// Single-pass persistent grid-stride delayed-scale SwiGLU + FP8 E4M3 quantization (reads gate_up ONCE via 128-bit uint4).
-// Tracks amax_next only when any value exceeds the current scale headroom threshold, eliminating L2 atomic traffic.
-__global__ __launch_bounds__(256) void swiglu_to_fp8_onepass_vec8_kernel(
-    const __nv_bfloat16* __restrict__ gate_up, __nv_fp8_e4m3* __restrict__ out_fp8,
-    const float* __restrict__ scale_cur_ptr, float* __restrict__ amax_next_ptr, int M, int D) {
-  const int D8 = D >> 3;
-  const float cur_scale = fmaxf(__ldg(scale_cur_ptr), kFp8MinScale);
-  const float inv_scale = 1.0f / cur_scale;
-  const float amax_thresh = cur_scale * (kFp8E4M3Max / kDelayedScaleHeadroom);
-
-  float local_max = 0.0f;
-  for (int64_t row = blockIdx.x; row < M; row += gridDim.x) {
-    const uint4* g8 = reinterpret_cast<const uint4*>(gate_up + row * (2LL * D));
-    const uint4* u8 = reinterpret_cast<const uint4*>(gate_up + row * (2LL * D) + D);
-    uint2* o8 = reinterpret_cast<uint2*>(out_fp8 + row * D);
-
-    for (int i = threadIdx.x; i < D8; i += blockDim.x) {
-      const uint4 gp = g8[i];
-      const uint4 up = u8[i];
-      const __nv_bfloat162* gb = reinterpret_cast<const __nv_bfloat162*>(&gp);
-      const __nv_bfloat162* ub = reinterpret_cast<const __nv_bfloat162*>(&up);
-
-      const float2 gf0 = __bfloat1622float2(gb[0]);
-      const float2 uf0 = __bfloat1622float2(ub[0]);
-      const float2 gf1 = __bfloat1622float2(gb[1]);
-      const float2 uf1 = __bfloat1622float2(ub[1]);
-      const float v0 = silu_f32_scalar(gf0.x) * uf0.x;
-      const float v1 = silu_f32_scalar(gf0.y) * uf0.y;
-      const float v2 = silu_f32_scalar(gf1.x) * uf1.x;
-      const float v3 = silu_f32_scalar(gf1.y) * uf1.y;
-      local_max = fmaxf(local_max, fabsf(v0));
-      local_max = fmaxf(local_max, fabsf(v1));
-      local_max = fmaxf(local_max, fabsf(v2));
-      local_max = fmaxf(local_max, fabsf(v3));
-      float4 q0;
-      q0.x = fminf(fmaxf(v0 * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-      q0.y = fminf(fmaxf(v1 * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-      q0.z = fminf(fmaxf(v2 * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-      q0.w = fminf(fmaxf(v3 * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-
-      const float2 gf2 = __bfloat1622float2(gb[2]);
-      const float2 uf2 = __bfloat1622float2(ub[2]);
-      const float2 gf3 = __bfloat1622float2(gb[3]);
-      const float2 uf3 = __bfloat1622float2(ub[3]);
-      const float v4 = silu_f32_scalar(gf2.x) * uf2.x;
-      const float v5 = silu_f32_scalar(gf2.y) * uf2.y;
-      const float v6 = silu_f32_scalar(gf3.x) * uf3.x;
-      const float v7 = silu_f32_scalar(gf3.y) * uf3.y;
-      local_max = fmaxf(local_max, fabsf(v4));
-      local_max = fmaxf(local_max, fabsf(v5));
-      local_max = fmaxf(local_max, fabsf(v6));
-      local_max = fmaxf(local_max, fabsf(v7));
-      float4 q1;
-      q1.x = fminf(fmaxf(v4 * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-      q1.y = fminf(fmaxf(v5 * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-      q1.z = fminf(fmaxf(v6 * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-      q1.w = fminf(fmaxf(v7 * inv_scale, -kFp8E4M3Max), kFp8E4M3Max);
-
-      __nv_fp8x4_e4m3 p0(q0);
-      __nv_fp8x4_e4m3 p1(q1);
-      uint2 packed;
-      packed.x = p0.__x;
-      packed.y = p1.__x;
-      o8[i] = packed;
-    }
-  }
-
-  if (__syncthreads_or(local_max > amax_thresh)) {
-    const float bmax = block_reduce_max_f32(local_max);
-    if (threadIdx.x == 0 && bmax > __ldcg(amax_next_ptr)) {
-      atomic_max_pos_float(amax_next_ptr, bmax);
-    }
-  }
-}
-
-__global__ void swiglu_to_fp8_onepass_scalar_kernel(const __nv_bfloat16* __restrict__ gate_up,
-                                                    __nv_fp8_e4m3* __restrict__ out_fp8,
-                                                    const float* __restrict__ scale_cur_ptr,
-                                                    float* __restrict__ amax_next_ptr, int D) {
-  const int64_t row = blockIdx.x;
-  const float cur_scale = fmaxf(__ldg(scale_cur_ptr), kFp8MinScale);
-  const float inv_scale = 1.0f / cur_scale;
-  const float amax_thresh = cur_scale * (kFp8E4M3Max / kDelayedScaleHeadroom);
-  const __nv_bfloat16* g = gate_up + row * (2LL * D);
-  const __nv_bfloat16* u = g + D;
-  __nv_fp8_e4m3* o = out_fp8 + row * D;
-
-  float local_max = 0.0f;
-  for (int d = threadIdx.x; d < D; d += blockDim.x) {
-    const float v = silu_f32_scalar(__bfloat162float(g[d])) * __bfloat162float(u[d]);
-    local_max = fmaxf(local_max, fabsf(v));
-    o[d] = float_to_fp8_sat(v * inv_scale);
-  }
-  if (__syncthreads_or(local_max > amax_thresh)) {
-    const float bmax = block_reduce_max_f32(local_max);
-    if (threadIdx.x == 0 && bmax > __ldcg(amax_next_ptr)) {
-      atomic_max_pos_float(amax_next_ptr, bmax);
-    }
-  }
-}
-
-__global__ void update_delayed_scales_kernel(float* __restrict__ scale_cur, float* __restrict__ amax_next,
-                                             int num_layers) {
-  for (int l = threadIdx.x; l < num_layers; l += blockDim.x) {
-    const float amax = amax_next[l];
-    if (amax > 0.0f) {
-      const float candidate = fmaxf(amax * (kDelayedScaleHeadroom * kFp8InvMax), kFp8MinScale);
-      scale_cur[l] = fmaxf(scale_cur[l], candidate);
-      amax_next[l] = 0.0f;
-    }
-  }
-}
-
 __global__ __launch_bounds__(256) void layernorm_strip_suffix_bf16_2048_kernel(
     const __nv_bfloat16* __restrict__ x, const float* __restrict__ weight, const float* __restrict__ bias,
     __nv_bfloat16* __restrict__ out, int num_patches, int N, float eps) {
@@ -1361,48 +664,6 @@ void scatter_patches_and_suffix_bf16(const float* embedded, const float* reg_tok
   H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
-void rmsnorm_bf16_to_fp8(const __nv_bfloat16* x, const float* weight, __nv_fp8_e4m3* out_fp8, float* out_scale,
-                         float* inv_rms_buf, int M, int D, float eps, cudaStream_t stream, float* delayed_scale_out) {
-  if (M <= 0 || D <= 0) return;
-  H3CUDA_CUDA_CHECK(cudaMemsetAsync(out_scale, 0, sizeof(float), stream));
-  const bool fast2048 = (D == 2048) && ((reinterpret_cast<std::uintptr_t>(x) & 15u) == 0) &&
-                        ((reinterpret_cast<std::uintptr_t>(weight) & 15u) == 0) &&
-                        ((reinterpret_cast<std::uintptr_t>(out_fp8) & 7u) == 0);
-  if (fast2048) {
-    rmsnorm_amax_bf16_2048_kernel<<<M, 256, 0, stream>>>(x, weight, inv_rms_buf, out_scale, eps);
-    H3CUDA_CUDA_CHECK(cudaGetLastError());
-    rmsnorm_quant_bf16_fp8_2048_kernel<<<M, 256, 0, stream>>>(x, weight, inv_rms_buf, out_scale, out_fp8,
-                                                              delayed_scale_out);
-    H3CUDA_CUDA_CHECK(cudaGetLastError());
-  } else {
-    const int threads = (D >= 1024) ? 256 : 128;
-    rmsnorm_amax_bf16_generic_kernel<<<M, threads, 0, stream>>>(x, weight, inv_rms_buf, out_scale, D, eps);
-    H3CUDA_CUDA_CHECK(cudaGetLastError());
-    rmsnorm_quant_bf16_fp8_generic_kernel<<<M, threads, 0, stream>>>(x, weight, inv_rms_buf, out_scale, out_fp8,
-                                                                     delayed_scale_out, D);
-    H3CUDA_CUDA_CHECK(cudaGetLastError());
-  }
-}
-
-void rmsnorm_bf16_to_fp8_delayed(const __nv_bfloat16* x, const float* weight, __nv_fp8_e4m3* out_fp8,
-                                 const float* scale_cur, float* amax_next, int M, int D, float eps,
-                                 cudaStream_t stream) {
-  if (M <= 0 || D <= 0) return;
-  const bool fast2048 = (D == 2048) && ((reinterpret_cast<std::uintptr_t>(x) & 15u) == 0) &&
-                        ((reinterpret_cast<std::uintptr_t>(weight) & 15u) == 0) &&
-                        ((reinterpret_cast<std::uintptr_t>(out_fp8) & 7u) == 0);
-  if (fast2048) {
-    const int blocks = (M < 2256) ? M : 2256;
-    rmsnorm_bf16_to_fp8_delayed_2048_kernel<<<blocks, 256, 0, stream>>>(x, weight, out_fp8, scale_cur, amax_next, M,
-                                                                        eps);
-  } else {
-    const int threads = (D >= 1024) ? 256 : 128;
-    rmsnorm_bf16_to_fp8_delayed_generic_kernel<<<M, threads, 0, stream>>>(x, weight, out_fp8, scale_cur, amax_next, D,
-                                                                          eps);
-  }
-  H3CUDA_CUDA_CHECK(cudaGetLastError());
-}
-
 void residual_layerscale_add_bf16(__nv_bfloat16* x, const __nv_bfloat16* y, const float* scale, int M, int D,
                                   cudaStream_t stream) {
   if (M <= 0 || D <= 0) return;
@@ -1421,93 +682,6 @@ void residual_layerscale_add_bf16(__nv_bfloat16* x, const __nv_bfloat16* y, cons
     const int blocks = static_cast<int>((numel + threads - 1) / threads);
     residual_layerscale_add_bf16_scalar_kernel<<<blocks, threads, 0, stream>>>(x, y, scale, numel, D);
   }
-  H3CUDA_CUDA_CHECK(cudaGetLastError());
-}
-
-void residual_layerscale_rmsnorm_bf16_to_fp8_delayed(__nv_bfloat16* x, const __nv_bfloat16* y, const float* layer_scale,
-                                                     const float* norm_weight, __nv_fp8_e4m3* out_fp8,
-                                                     const float* scale_cur, float* amax_next, int M, int D, float eps,
-                                                     cudaStream_t stream) {
-  if (M <= 0 || D <= 0) return;
-  const bool fast2048 = (D == 2048) && ((reinterpret_cast<std::uintptr_t>(x) & 15u) == 0) &&
-                        ((reinterpret_cast<std::uintptr_t>(y) & 15u) == 0) &&
-                        ((reinterpret_cast<std::uintptr_t>(layer_scale) & 15u) == 0) &&
-                        ((reinterpret_cast<std::uintptr_t>(norm_weight) & 15u) == 0) &&
-                        ((reinterpret_cast<std::uintptr_t>(out_fp8) & 7u) == 0);
-  if (fast2048) {
-    const int blocks = (M < 2256) ? M : 2256;
-    residual_layerscale_rmsnorm_bf16_to_fp8_delayed_2048_kernel<<<blocks, 256, 0, stream>>>(
-        x, y, layer_scale, norm_weight, out_fp8, scale_cur, amax_next, M, eps);
-  } else {
-    const int threads = (D >= 1024) ? 256 : 128;
-    residual_layerscale_rmsnorm_bf16_to_fp8_delayed_generic_kernel<<<M, threads, 0, stream>>>(
-        x, y, layer_scale, norm_weight, out_fp8, scale_cur, amax_next, D, eps);
-  }
-  H3CUDA_CUDA_CHECK(cudaGetLastError());
-}
-
-void quantize_bf16_to_fp8_delayed(const __nv_bfloat16* x, __nv_fp8_e4m3* out_fp8, const float* scale_cur,
-                                  float* amax_next, int64_t numel, cudaStream_t stream) {
-  if (numel <= 0) return;
-  const bool vec8 = ((numel & 7) == 0) && ((reinterpret_cast<std::uintptr_t>(x) & 15u) == 0) &&
-                    ((reinterpret_cast<std::uintptr_t>(out_fp8) & 7u) == 0);
-  if (vec8) {
-    const int64_t numel8 = numel >> 3;
-    const int64_t raw_blocks = (numel8 + 255) / 256;
-    const int blocks = static_cast<int>((raw_blocks < 2256) ? raw_blocks : 2256);
-    quantize_bf16_to_fp8_delayed_vec8_kernel<<<blocks, 256, 0, stream>>>(x, out_fp8, scale_cur, amax_next, numel8);
-  } else {
-    const int64_t raw_blocks = (numel + 255) / 256;
-    const int blocks = static_cast<int>((raw_blocks < 2256) ? raw_blocks : 2256);
-    quantize_bf16_to_fp8_delayed_scalar_kernel<<<blocks, 256, 0, stream>>>(x, out_fp8, scale_cur, amax_next, numel);
-  }
-  H3CUDA_CUDA_CHECK(cudaGetLastError());
-}
-
-void record_delayed_scale(const float* exact_scale, float* delayed_scale_out, cudaStream_t stream) {
-  if (exact_scale == nullptr || delayed_scale_out == nullptr) return;
-  record_delayed_scale_kernel<<<1, 1, 0, stream>>>(exact_scale, delayed_scale_out);
-  H3CUDA_CUDA_CHECK(cudaGetLastError());
-}
-
-void swiglu_to_fp8_fast(const __nv_bfloat16* gate_up, __nv_fp8_e4m3* out_fp8, float* out_scale, int M, int D,
-                        cudaStream_t stream, float* delayed_scale_out) {
-  if (M <= 0 || D <= 0) return;
-  const bool vec8 = ((D & 7) == 0) && ((reinterpret_cast<std::uintptr_t>(gate_up) & 15u) == 0) &&
-                    ((reinterpret_cast<std::uintptr_t>(out_fp8) & 7u) == 0);
-  if (vec8) {
-    H3CUDA_CUDA_CHECK(cudaMemsetAsync(out_scale, 0, sizeof(float), stream));
-    swiglu_amax_vec8_kernel<<<M, 256, 0, stream>>>(gate_up, out_scale, D);
-    H3CUDA_CUDA_CHECK(cudaGetLastError());
-    swiglu_quant_vec8_kernel<<<M, 256, 0, stream>>>(gate_up, out_fp8, out_scale, delayed_scale_out, D);
-    H3CUDA_CUDA_CHECK(cudaGetLastError());
-  } else {
-    ::h3cuda::swiglu_to_fp8(gate_up, out_fp8, out_scale, M, D, stream);
-    if (delayed_scale_out != nullptr) {
-      record_delayed_scale_kernel<<<1, 1, 0, stream>>>(out_scale, delayed_scale_out);
-      H3CUDA_CUDA_CHECK(cudaGetLastError());
-    }
-  }
-}
-
-void swiglu_to_fp8_delayed(const __nv_bfloat16* gate_up, __nv_fp8_e4m3* out_fp8, const float* scale_cur,
-                           float* amax_next, int M, int D, cudaStream_t stream) {
-  if (M <= 0 || D <= 0) return;
-  const bool vec8 = ((D & 7) == 0) && ((reinterpret_cast<std::uintptr_t>(gate_up) & 15u) == 0) &&
-                    ((reinterpret_cast<std::uintptr_t>(out_fp8) & 7u) == 0);
-  if (vec8) {
-    const int blocks = (M < 2256) ? M : 2256;
-    swiglu_to_fp8_onepass_vec8_kernel<<<blocks, 256, 0, stream>>>(gate_up, out_fp8, scale_cur, amax_next, M, D);
-  } else {
-    swiglu_to_fp8_onepass_scalar_kernel<<<M, 256, 0, stream>>>(gate_up, out_fp8, scale_cur, amax_next, D);
-  }
-  H3CUDA_CUDA_CHECK(cudaGetLastError());
-}
-
-void update_delayed_scales(float* scale_cur, float* amax_next, int num_slots, cudaStream_t stream) {
-  if (num_slots <= 0) return;
-  const int threads = (num_slots <= 64) ? 64 : ((num_slots <= 128) ? 128 : 256);
-  update_delayed_scales_kernel<<<1, threads, 0, stream>>>(scale_cur, amax_next, num_slots);
   H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -1857,6 +1031,173 @@ void pack_tile_batch_latents_f32(const float* z_thwc, float* tile_in, const int*
   if (blocks > 4096) blocks = 4096;
   pack_tile_batch_latents_f32_vec4_kernel<<<blocks, kThreads, 0, stream>>>(
       z_thwc, tile_in, origins, B_batch, t0, T_t, H_t, W_t, H_lat, W_lat);
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
+}
+
+// ---------------------------------------------------------------------------
+// Native BF16 36-layer ViT3D Video VAE kernels (zero FP8 quantization!)
+// ---------------------------------------------------------------------------
+namespace {
+
+__global__ __launch_bounds__(256) void rmsnorm_bf16_f32w_2048_kernel(
+    const __nv_bfloat16* __restrict__ x, const float* __restrict__ weight, __nv_bfloat16* __restrict__ out,
+    int M, float eps) {
+  const int t = threadIdx.x;
+  const float4* w4 = reinterpret_cast<const float4*>(weight);
+  const float4 w0 = __ldg(w4 + 2 * t);
+  const float4 w1 = __ldg(w4 + 2 * t + 1);
+
+  for (int64_t row = blockIdx.x; row < M; row += gridDim.x) {
+    const uint4 xv = __ldg(reinterpret_cast<const uint4*>(x + row * 2048LL) + t);
+    const __nv_bfloat162* xb = reinterpret_cast<const __nv_bfloat162*>(&xv);
+    const float2 f0 = __bfloat1622float2(xb[0]);
+    const float2 f1 = __bfloat1622float2(xb[1]);
+    const float2 f2 = __bfloat1622float2(xb[2]);
+    const float2 f3 = __bfloat1622float2(xb[3]);
+
+    const float sq = f0.x * f0.x + f0.y * f0.y + f1.x * f1.x + f1.y * f1.y + f2.x * f2.x + f2.y * f2.y + f3.x * f3.x +
+                     f3.y * f3.y;
+    const float inv_rms = rsqrtf(block_reduce_sum_256_f32(sq) * (1.0f / 2048.0f) + eps);
+
+    uint4 out_vec;
+    __nv_bfloat162* ob = reinterpret_cast<__nv_bfloat162*>(&out_vec);
+    ob[0] = __float22bfloat162_rn(make_float2(f0.x * inv_rms * w0.x, f0.y * inv_rms * w0.y));
+    ob[1] = __float22bfloat162_rn(make_float2(f1.x * inv_rms * w0.z, f1.y * inv_rms * w0.w));
+    ob[2] = __float22bfloat162_rn(make_float2(f2.x * inv_rms * w1.x, f2.y * inv_rms * w1.y));
+    ob[3] = __float22bfloat162_rn(make_float2(f3.x * inv_rms * w1.z, f3.y * inv_rms * w1.w));
+    reinterpret_cast<uint4*>(out + row * 2048LL)[t] = out_vec;
+  }
+}
+
+__global__ void rmsnorm_bf16_f32w_generic_kernel(const __nv_bfloat16* __restrict__ x, const float* __restrict__ weight,
+                                                 __nv_bfloat16* __restrict__ out, int D, float eps) {
+  const int64_t row = blockIdx.x;
+  const __nv_bfloat16* x_row = x + row * D;
+  __nv_bfloat16* o_row = out + row * D;
+  float sq = 0.0f;
+  for (int d = threadIdx.x; d < D; d += blockDim.x) {
+    const float v = __bfloat162float(x_row[d]);
+    sq += v * v;
+  }
+  const float inv_rms = rsqrtf(block_reduce_sum_f32(sq) / static_cast<float>(D) + eps);
+  for (int d = threadIdx.x; d < D; d += blockDim.x) {
+    o_row[d] = __float2bfloat16(__bfloat162float(x_row[d]) * inv_rms * weight[d]);
+  }
+}
+
+__global__ __launch_bounds__(256) void residual_layerscale_rmsnorm_bf16_f32w_2048_kernel(
+    __nv_bfloat16* __restrict__ x, const __nv_bfloat16* __restrict__ y, const float* __restrict__ layer_scale,
+    const float* __restrict__ norm_weight, __nv_bfloat16* __restrict__ out, int M, float eps) {
+  const int t = threadIdx.x;
+  const float4* ls4 = reinterpret_cast<const float4*>(layer_scale);
+  const float4* nw4 = reinterpret_cast<const float4*>(norm_weight);
+  const float4 ls0 = __ldg(ls4 + 2 * t);
+  const float4 ls1 = __ldg(ls4 + 2 * t + 1);
+  const float4 nw0 = __ldg(nw4 + 2 * t);
+  const float4 nw1 = __ldg(nw4 + 2 * t + 1);
+
+  for (int64_t row = blockIdx.x; row < M; row += gridDim.x) {
+    uint4* x8 = reinterpret_cast<uint4*>(x + row * 2048LL);
+    const uint4* y8 = reinterpret_cast<const uint4*>(y + row * 2048LL);
+    uint4* o8 = reinterpret_cast<uint4*>(out + row * 2048LL);
+
+    const uint4 xv = x8[t];
+    const uint4 yv = __ldg(y8 + t);
+    const __nv_bfloat162* xb = reinterpret_cast<const __nv_bfloat162*>(&xv);
+    const __nv_bfloat162* yb = reinterpret_cast<const __nv_bfloat162*>(&yv);
+
+    const float2 xf0 = __bfloat1622float2(xb[0]);
+    const float2 yf0 = __bfloat1622float2(yb[0]);
+    const float2 xf1 = __bfloat1622float2(xb[1]);
+    const float2 yf1 = __bfloat1622float2(yb[1]);
+    const float2 xf2 = __bfloat1622float2(xb[2]);
+    const float2 yf2 = __bfloat1622float2(yb[2]);
+    const float2 xf3 = __bfloat1622float2(xb[3]);
+    const float2 yf3 = __bfloat1622float2(yb[3]);
+
+    const float v0 = fmaf(yf0.x, ls0.x, xf0.x);
+    const float v1 = fmaf(yf0.y, ls0.y, xf0.y);
+    const float v2 = fmaf(yf1.x, ls0.z, xf1.x);
+    const float v3 = fmaf(yf1.y, ls0.w, xf1.y);
+    const float v4 = fmaf(yf2.x, ls1.x, xf2.x);
+    const float v5 = fmaf(yf2.y, ls1.y, xf2.y);
+    const float v6 = fmaf(yf3.x, ls1.z, xf3.x);
+    const float v7 = fmaf(yf3.y, ls1.w, xf3.y);
+
+    uint4 x_out_vec;
+    __nv_bfloat162* ob = reinterpret_cast<__nv_bfloat162*>(&x_out_vec);
+    ob[0] = __float22bfloat162_rn(make_float2(v0, v1));
+    ob[1] = __float22bfloat162_rn(make_float2(v2, v3));
+    ob[2] = __float22bfloat162_rn(make_float2(v4, v5));
+    ob[3] = __float22bfloat162_rn(make_float2(v6, v7));
+    x8[t] = x_out_vec;
+
+    const float sq = v0 * v0 + v1 * v1 + v2 * v2 + v3 * v3 + v4 * v4 + v5 * v5 + v6 * v6 + v7 * v7;
+    const float inv_rms = rsqrtf(block_reduce_sum_256_f32(sq) * (1.0f / 2048.0f) + eps);
+
+    uint4 n_out_vec;
+    __nv_bfloat162* nb = reinterpret_cast<__nv_bfloat162*>(&n_out_vec);
+    nb[0] = __float22bfloat162_rn(make_float2(v0 * inv_rms * nw0.x, v1 * inv_rms * nw0.y));
+    nb[1] = __float22bfloat162_rn(make_float2(v2 * inv_rms * nw0.z, v3 * inv_rms * nw0.w));
+    nb[2] = __float22bfloat162_rn(make_float2(v4 * inv_rms * nw1.x, v5 * inv_rms * nw1.y));
+    nb[3] = __float22bfloat162_rn(make_float2(v6 * inv_rms * nw1.z, v7 * inv_rms * nw1.w));
+    o8[t] = n_out_vec;
+  }
+}
+
+__global__ void residual_layerscale_rmsnorm_bf16_f32w_generic_kernel(
+    __nv_bfloat16* __restrict__ x, const __nv_bfloat16* __restrict__ y, const float* __restrict__ layer_scale,
+    const float* __restrict__ norm_weight, __nv_bfloat16* __restrict__ out, int D, float eps) {
+  const int64_t row = blockIdx.x;
+  __nv_bfloat16* x_row = x + row * D;
+  const __nv_bfloat16* y_row = y + row * D;
+  __nv_bfloat16* o_row = out + row * D;
+  float sq = 0.0f;
+  for (int d = threadIdx.x; d < D; d += blockDim.x) {
+    const float v = fmaf(__bfloat162float(y_row[d]), layer_scale[d], __bfloat162float(x_row[d]));
+    x_row[d] = __float2bfloat16(v);
+    sq += v * v;
+  }
+  const float inv_rms = rsqrtf(block_reduce_sum_f32(sq) / static_cast<float>(D) + eps);
+  for (int d = threadIdx.x; d < D; d += blockDim.x) {
+    o_row[d] = __float2bfloat16(__bfloat162float(x_row[d]) * inv_rms * norm_weight[d]);
+  }
+}
+
+}  // namespace
+
+void rmsnorm_bf16_f32w(const __nv_bfloat16* x, const float* weight, __nv_bfloat16* out, int M, int D, float eps,
+                       cudaStream_t stream) {
+  if (M <= 0 || D <= 0) return;
+  const bool fast2048 = (D == 2048) && ((reinterpret_cast<std::uintptr_t>(x) & 15u) == 0) &&
+                        ((reinterpret_cast<std::uintptr_t>(weight) & 15u) == 0) &&
+                        ((reinterpret_cast<std::uintptr_t>(out) & 15u) == 0);
+  if (fast2048) {
+    const int blocks = (M < 2256) ? M : 2256;
+    rmsnorm_bf16_f32w_2048_kernel<<<blocks, 256, 0, stream>>>(x, weight, out, M, eps);
+  } else {
+    rmsnorm_bf16_f32w_generic_kernel<<<M, 256, 0, stream>>>(x, weight, out, D, eps);
+  }
+  H3CUDA_CUDA_CHECK(cudaGetLastError());
+}
+
+void residual_layerscale_rmsnorm_bf16_f32w(__nv_bfloat16* x, const __nv_bfloat16* y, const float* layer_scale,
+                                           const float* norm_weight, __nv_bfloat16* out, int M, int D, float eps,
+                                           cudaStream_t stream) {
+  if (M <= 0 || D <= 0) return;
+  const bool fast2048 = (D == 2048) && ((reinterpret_cast<std::uintptr_t>(x) & 15u) == 0) &&
+                        ((reinterpret_cast<std::uintptr_t>(y) & 15u) == 0) &&
+                        ((reinterpret_cast<std::uintptr_t>(layer_scale) & 15u) == 0) &&
+                        ((reinterpret_cast<std::uintptr_t>(norm_weight) & 15u) == 0) &&
+                        ((reinterpret_cast<std::uintptr_t>(out) & 15u) == 0);
+  if (fast2048) {
+    const int blocks = (M < 2256) ? M : 2256;
+    residual_layerscale_rmsnorm_bf16_f32w_2048_kernel<<<blocks, 256, 0, stream>>>(x, y, layer_scale, norm_weight, out,
+                                                                                  M, eps);
+  } else {
+    residual_layerscale_rmsnorm_bf16_f32w_generic_kernel<<<M, 256, 0, stream>>>(x, y, layer_scale, norm_weight, out, D,
+                                                                                eps);
+  }
   H3CUDA_CUDA_CHECK(cudaGetLastError());
 }
 

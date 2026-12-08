@@ -38,8 +38,7 @@ struct RenderRequest {
   float audio_shift = 3.0f;
   std::vector<float> custom_knots;  // Optional 9-knot schedule (1.0 -> 0.0)
   AttnMode attn_mode = AttnMode::Spark;
-  float spark_warmup = 0.25f;       // 2 dense steps out of 8
-  float skip_softmax_tau = 0.0f;    // Dense attention skip-softmax threshold (0 = exact)
+  float spark_warmup = 0.125f;      // 1 dense BF16 warmup step (Step 0) + 5 pinned-prefix Spark steps
   SparkConfig spark_cfg{};
   bool use_cuda_graph = true;
   bool copy_video_latents_to_host = true;  // Set false to keep target video latents GPU-resident into VideoVAE

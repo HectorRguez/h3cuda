@@ -23,7 +23,7 @@ DEFAULT_CHECKPOINTS: dict[Partition, str] = {
     "ref2va": "dit_ref2va_fp8.safetensors",
 }
 
-VIDEO_VAE_36L = "video_vae_fp8.safetensors"
+VIDEO_VAE_36L = "video_vae_bf16.safetensors"
 AUDIO_VAE_FP32 = "audio_vae_fp32.safetensors"
 TEXT_ENCODER_FP8 = "qwen3vl_50l_fp8.safetensors"
 TOKENIZER_JSON = "tokenizer.json"
@@ -38,12 +38,11 @@ def frame_count(seconds: float, fps: int = DEFAULT_FPS) -> int:
 
 @dataclass(frozen=True)
 class RenderPreset:
-    """Blackwell FP8 default preset: 2 dense warmup + 20% Spark (cached mask), clean 6/8 Taylor skips."""
+    """Blackwell preset: BF16 Attention + 100% BF16 Video VAE, 1 dense warmup + 25% pinned-prefix Spark, clean 6/8 skips."""
 
     attention: AttentionMode = "spark"
-    spark_warmup: float = 0.25
-    spark_topk: float = 0.20
-    spark_reuse_mask: bool = True
+    spark_warmup: float = 0.125
+    spark_topk: float = 0.25
     step_skips: int = 2
 
     def request_options(
@@ -75,7 +74,6 @@ class RenderPreset:
             opts.extend([
                 f"spark-warmup={self.spark_warmup}",
                 f"spark-topk={self.spark_topk}",
-                f"spark-reuse-mask={'on' if self.spark_reuse_mask else 'off'}",
             ])
         opts.append(f"step-skips={skips}")
         return opts

@@ -22,11 +22,13 @@ def test_knots_count():
 def test_render_options_variants():
     broll = render_options("broll")
     assert "attention=spark" in broll
-    assert "spark-warmup=0.25" in broll
-    assert "spark-topk=0.2" in broll
-    assert "spark-reuse-mask=on" in broll
+    assert "spark-warmup=0.125" in broll
+    assert "spark-topk=0.25" in broll
     assert "step-skips=2" in broll
-    assert all(not opt.startswith(("attn-cache-skips=", "taylor-skips=", "radial-warmup", "pv-tau", "vae-tileshare")) for opt in broll)
+    assert all(
+        not opt.startswith(("spark-reuse-mask=", "attn-cache-skips=", "taylor-skips=", "radial-warmup", "pv-tau", "vae-tileshare"))
+        for opt in broll
+    )
 
     dense = render_options("broll", attention="dense")
     assert "attention=dense" in dense

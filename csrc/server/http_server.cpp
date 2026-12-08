@@ -479,10 +479,15 @@ std::filesystem::path RenderEngine::resolve_tokenizer_path() const {
 }
 
 std::filesystem::path RenderEngine::resolve_video_vae_path() const {
+  if (const char* env_p = std::getenv("H3CUDA_VIDEO_VAE_PATH"); env_p != nullptr && env_p[0] != '\0') {
+    std::filesystem::path p(env_p);
+    if (std::filesystem::exists(p)) return p;
+    throw std::runtime_error("H3CUDA_VIDEO_VAE_PATH does not exist: " + p.string());
+  }
   auto found = find_first_existing(opts_.models_dir, {
-                                                         "vae/video_vae_fp8.safetensors",
-                                                         "video_vae_fp8.safetensors",
-                                                         "vae/minimax_h3_video_vae_fp8.safetensors",
+                                                         "vae/video_vae_bf16.safetensors",
+                                                         "video_vae_bf16.safetensors",
+                                                         "video_vae/source/model.safetensors",
                                                          "video_vae",
                                                      });
   if (found.empty()) {
@@ -761,9 +766,7 @@ RenderMetrics RenderEngine::render(const RenderJob& job) {
   req.custom_knots = opts_.custom_knots;
   req.attn_mode = opts_.attn_mode;
   req.spark_warmup = opts_.spark_warmup;
-  req.skip_softmax_tau = opts_.skip_softmax_tau;
   req.spark_cfg.topk_ratio = opts_.spark_topk;
-  req.spark_cfg.reuse_mask = opts_.spark_reuse_mask;
   req.use_cuda_graph = opts_.use_cuda_graph;
 
   std::string ckpt_override;
@@ -784,10 +787,6 @@ RenderMetrics RenderEngine::render(const RenderJob& job) {
       req.spark_cfg.topk_ratio = std::stof(v);
     } else if (k == "spark-warmup") {
       req.spark_warmup = std::stof(v);
-    } else if (k == "reblock-reuse-all" || k == "spark-reuse-mask") {
-      req.spark_cfg.reuse_mask = (vl == "on" || vl == "true" || vl == "1");
-    } else if (k == "skip-softmax") {
-      req.skip_softmax_tau = std::max(0.0f, std::stof(v));
     } else if (k == "step-cache") {
       if (vl == "off" || vl == "none") req.step_skips = 0;
     } else if (k == "step-skips" || k == "taylor-skips") {
@@ -924,31 +923,29 @@ RenderMetrics RenderEngine::render(const RenderJob& job) {
   req.text_tags = std::move(text_res.token_tags);
   req.text_len = text_res.seq_len;
 
-  // Encode visual conditioning via Video VAE (with Pillow-identical LANCZOS-3 resize).
+  // Encode visual conditioning via Video VAE (Pillow-identical LANCZOS-3 resize + deterministic posterior mode()).
   if (req.mode == TaskMode::FL2VA) {
     ensure_video_vae();
     if (!job.first_frame.empty()) {
       const auto& img = get_image_rgb_cached(job.first_frame);
       auto resized = resize_lanczos_rgb(img.rgb.data(), img.width, img.height, req.width, req.height);
-      auto lat = video_vae_.encode_image(resized.data(), req.height, req.width, req.seed, blas_, arena_, stream_);
+      auto lat = video_vae_.encode_image(resized.data(), req.height, req.width, /*seed=*/-1, blas_, arena_, stream_);
       req.visual_conds.push_back(RenderRequest::VisualCond{std::move(lat), 1, req.height / 16, req.width / 16, 0});
     }
     if (!job.last_frame.empty()) {
       const auto& img = get_image_rgb_cached(job.last_frame);
       auto resized = resize_lanczos_rgb(img.rgb.data(), img.width, img.height, req.width, req.height);
-      auto lat = video_vae_.encode_image(resized.data(), req.height, req.width, req.seed + 1, blas_, arena_, stream_);
+      auto lat = video_vae_.encode_image(resized.data(), req.height, req.width, /*seed=*/-1, blas_, arena_, stream_);
       req.visual_conds.push_back(RenderRequest::VisualCond{std::move(lat), 1, req.height / 16, req.width / 16, -1});
     }
   } else if (req.mode == TaskMode::Ref2VA && !ref_image_paths.empty()) {
     ensure_video_vae();
-    int idx = 0;
     for (const auto& rp : ref_image_paths) {
       const auto& img = get_image_rgb_cached(rp);
       auto [rw, rh] = fit_ref_dimensions_32(img.width, img.height, req.width, req.height);
       auto resized = resize_lanczos_rgb(img.rgb.data(), img.width, img.height, rw, rh);
-      auto lat = video_vae_.encode_image(resized.data(), rh, rw, req.seed + idx, blas_, arena_, stream_);
+      auto lat = video_vae_.encode_image(resized.data(), rh, rw, /*seed=*/-1, blas_, arena_, stream_);
       req.visual_conds.push_back(RenderRequest::VisualCond{std::move(lat), 1, rh / 16, rw / 16, 0});
-      ++idx;
     }
   }
 

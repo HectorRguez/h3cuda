@@ -20,9 +20,9 @@ def test_server_command_fl2va():
     assert "/models/dit_fl2va_fp8.safetensors" in cmd
     assert cmd[cmd.index("--partition") + 1] == "fl2va"
     assert cmd[cmd.index("--attention") + 1] == "spark"
-    assert cmd[cmd.index("--spark-warmup") + 1] == "0.25"
-    assert cmd[cmd.index("--spark-topk") + 1] == "0.2"
-    assert cmd[cmd.index("--spark-reuse-mask") + 1] == "on"
+    assert cmd[cmd.index("--spark-warmup") + 1] == "0.125"
+    assert cmd[cmd.index("--spark-topk") + 1] == "0.25"
+    assert "--spark-reuse-mask" not in cmd
     assert cmd[cmd.index("--step-skips") + 1] == "2"
     assert "--attn-cache-skips" not in cmd
     assert cmd[cmd.index("--cuda-graph") + 1] == "on"
@@ -57,8 +57,9 @@ def test_server_render_seconds_and_frames():
     assert payload["frames"] == 243
     assert payload["out"] == "/outputs/clip.mp4"
     assert "attention=spark" in payload["options"]
-    assert "spark-warmup=0.25" in payload["options"]
-    assert "spark-topk=0.2" in payload["options"]
+    assert "spark-warmup=0.125" in payload["options"]
+    assert "spark-topk=0.25" in payload["options"]
+    assert all(not opt.startswith("spark-reuse-mask=") for opt in payload["options"])
     assert "step-skips=2" in payload["options"]
     assert all(not opt.startswith("attn-cache-skips=") for opt in payload["options"])
 
@@ -72,8 +73,9 @@ def test_cli_serve_dry_run_and_info(capsys):
     out = capsys.readouterr().out
     assert "/opt/h3cuda/bin/h3cuda serve" in out
     assert "--attention spark" in out
-    assert "--spark-warmup 0.25" in out
-    assert "--spark-topk 0.2" in out
+    assert "--spark-warmup 0.125" in out
+    assert "--spark-topk 0.25" in out
+    assert "--spark-reuse-mask" not in out
     assert "--step-skips 2" in out
     assert "--attn-cache-skips" not in out
 

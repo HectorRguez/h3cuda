@@ -154,8 +154,6 @@ SampleResult run_euler_flow_sampler(const RenderRequest& req, const PackedSequen
   std::vector<ScopedCudaEvent> ev_steps(static_cast<std::size_t>(sched.steps) + 1);
   H3CUDA_CUDA_CHECK(cudaEventRecord(ev_steps[0], stream));
 
-  bool first_spark_seen = false;
-
   for (int step = 0; step < sched.steps; ++step) {
     const float sigma_v_curr = sched.video_sigmas[static_cast<std::size_t>(step)];
     const float sigma_v_next = sched.video_sigmas[static_cast<std::size_t>(step + 1)];
@@ -169,10 +167,8 @@ SampleResult run_euler_flow_sampler(const RenderRequest& req, const PackedSequen
 
     if (!skip_this_step) {
       const bool use_spark = (req.attn_mode == AttnMode::Spark) && (step >= num_dense_warmup);
-      const bool compute_spark_mask = use_spark && (!req.spark_cfg.reuse_mask || !first_spark_seen);
-      if (use_spark) first_spark_seen = true;
 
-      const bool replayed = forward_step(step, t_video, t_audio, use_spark, compute_spark_mask);
+      const bool replayed = forward_step(step, t_video, t_audio, use_spark);
       if (replayed) {
         ++result.cuda_graph_replays;
       }

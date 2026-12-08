@@ -36,7 +36,7 @@ struct SamplerStepBuffers {
 // Callback executing one DiT forward pass into bufs.d_video_vel & bufs.d_audio_vel.
 // Returns true if a previously captured CUDA Graph was replayed.
 using DitForwardStepFn =
-    std::function<bool(int step_idx, float t_video, float t_audio, bool use_spark, bool compute_spark_mask)>;
+    std::function<bool(int step_idx, float t_video, float t_audio, bool use_spark)>;
 
 // Execute the coupled video/audio Euler flow-matching loop and extract final target latents.
 SampleResult run_euler_flow_sampler(const RenderRequest& req, const PackedSequence& packed,

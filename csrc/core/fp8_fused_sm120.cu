@@ -389,11 +389,11 @@ fp8_dual_swiglu_sm120_kernel(
 }
 
 // -----------------------------------------------------------------------------
-// Clean-Room Blackwell sm_120a TMA FP8 GEMM + Fused Gated / LayerScale Residual Add
+// Clean-Room Blackwell sm_120a TMA FP8 GEMM + Fused AdaLN-Gated Residual Add
 //   Tile: BM=128, BN=128, BK=64, 3-stage TMA (48 KiB SMEM -> 2 CTAs/SM, 0 spills!)
 //   Warps: 4 (2x2): wm in {0,1} -> 64 M-rows; wn in {0,1} -> 64 N-cols
 // -----------------------------------------------------------------------------
-template <bool IS_ADALN_GATE, bool HAS_BIAS>
+template <bool HAS_BIAS>
 __global__ void __launch_bounds__(kThreads, 2)
 fp8_gemm_residual_add_sm120_kernel(
     __grid_constant__ const CUtensorMap tma_A,
@@ -401,10 +401,9 @@ fp8_gemm_residual_add_sm120_kernel(
     const float* __restrict__ a_scale,
     const float* __restrict__ w_scale,
     const __nv_bfloat16* __restrict__ bias,          // [N] BF16 (optional)
-    const __nv_bfloat16* __restrict__ adaln_chunks,  // [M_t*3, 6*N] BF16 (when IS_ADALN_GATE)
-    const int32_t* __restrict__ combined_indices,    // [M] int32 (when IS_ADALN_GATE)
+    const __nv_bfloat16* __restrict__ adaln_chunks,  // [M_t*3, 6*N] BF16
+    const int32_t* __restrict__ combined_indices,    // [M] int32
     int gate_chunk_offset,
-    const float* __restrict__ layer_scale,           // [N] FP32 (when !IS_ADALN_GATE)
     __nv_bfloat16* __restrict__ h_inout,             // [M, N] BF16 (updated in place)
     int M, int N, int K, int grid_m, int grid_n) {
   int bm, bn;
@@ -544,15 +543,6 @@ fp8_gemm_residual_add_sm120_kernel(
   const int r_quarter = lane >> 3;     // 0..3 (4 rows/step x 4 steps = 16 rows)
   const int c_u4 = (lane & 7) * 8;     // 0, 8, ..., 56 bf16 (8 lanes x 8 bf16 = 64 cols!)
 
-  // Preload LayerScale weights for the 8 cols handled by this lane (when !IS_ADALN_GATE)
-  float ls_v[8];
-  if constexpr (!IS_ADALN_GATE) {
-    const float4 l0 = __ldg(reinterpret_cast<const float4*>(layer_scale + n_warp_base + c_u4));
-    const float4 l1 = __ldg(reinterpret_cast<const float4*>(layer_scale + n_warp_base + c_u4 + 4));
-    ls_v[0] = l0.x; ls_v[1] = l0.y; ls_v[2] = l0.z; ls_v[3] = l0.w;
-    ls_v[4] = l1.x; ls_v[5] = l1.y; ls_v[6] = l1.z; ls_v[7] = l1.w;
-  }
-
   #pragma unroll
   for (int mi = 0; mi < 4; ++mi) {
     #pragma unroll
@@ -586,27 +576,18 @@ fp8_gemm_residual_add_sm120_kernel(
         uint4 out_pack;
         __nv_bfloat162* ob = reinterpret_cast<__nv_bfloat162*>(&out_pack);
 
-        if constexpr (IS_ADALN_GATE) {
-          const int64_t gidx =
-              (combined_indices != nullptr) ? static_cast<int64_t>(__ldg(combined_indices + r_glob)) : 0;
-          const __nv_bfloat16* g_ptr =
-              adaln_chunks + (gidx * 6LL + static_cast<int64_t>(gate_chunk_offset)) * N + n_warp_base + c_u4;
-          const uint4 g_pack = __ldg(reinterpret_cast<const uint4*>(g_ptr));
-          const __nv_bfloat162* gb = reinterpret_cast<const __nv_bfloat162*>(&g_pack);
-          #pragma unroll
-          for (int k = 0; k < 4; ++k) {
-            const float2 yf = __bfloat1622float2(yb[k]);
-            const float2 hf = __bfloat1622float2(hb[k]);
-            const float2 gf = __bfloat1622float2(gb[k]);
-            ob[k] = __floats2bfloat162_rn(fmaf(yf.x, gf.x, hf.x), fmaf(yf.y, gf.y, hf.y));
-          }
-        } else {
-          #pragma unroll
-          for (int k = 0; k < 4; ++k) {
-            const float2 yf = __bfloat1622float2(yb[k]);
-            const float2 hf = __bfloat1622float2(hb[k]);
-            ob[k] = __floats2bfloat162_rn(fmaf(yf.x, ls_v[2 * k], hf.x), fmaf(yf.y, ls_v[2 * k + 1], hf.y));
-          }
+        const int64_t gidx =
+            (combined_indices != nullptr) ? static_cast<int64_t>(__ldg(combined_indices + r_glob)) : 0;
+        const __nv_bfloat16* g_ptr =
+            adaln_chunks + (gidx * 6LL + static_cast<int64_t>(gate_chunk_offset)) * N + n_warp_base + c_u4;
+        const uint4 g_pack = __ldg(reinterpret_cast<const uint4*>(g_ptr));
+        const __nv_bfloat162* gb = reinterpret_cast<const __nv_bfloat162*>(&g_pack);
+        #pragma unroll
+        for (int k = 0; k < 4; ++k) {
+          const float2 yf = __bfloat1622float2(yb[k]);
+          const float2 hf = __bfloat1622float2(hb[k]);
+          const float2 gf = __bfloat1622float2(gb[k]);
+          ob[k] = __floats2bfloat162_rn(fmaf(yf.x, gf.x, hf.x), fmaf(yf.y, gf.y, hf.y));
         }
         *h_ptr = out_pack;
       }
@@ -616,7 +597,7 @@ fp8_gemm_residual_add_sm120_kernel(
 #else
   (void)tma_A; (void)tma_W; (void)a_scale; (void)w_scale; (void)bias;
   (void)adaln_chunks; (void)combined_indices; (void)gate_chunk_offset;
-  (void)layer_scale; (void)h_inout; (void)M; (void)N; (void)K;
+  (void)h_inout; (void)M; (void)N; (void)K;
 #endif
 }
 
@@ -630,10 +611,8 @@ void ensure_fused_gemm_smem_attr() noexcept {
     set_attr(reinterpret_cast<const void*>(fp8_dual_swiglu_sm120_kernel<true, false>));
     set_attr(reinterpret_cast<const void*>(fp8_dual_swiglu_sm120_kernel<false, true>));
     set_attr(reinterpret_cast<const void*>(fp8_dual_swiglu_sm120_kernel<false, false>));
-    set_attr(reinterpret_cast<const void*>(fp8_gemm_residual_add_sm120_kernel<true, true>));
-    set_attr(reinterpret_cast<const void*>(fp8_gemm_residual_add_sm120_kernel<true, false>));
-    set_attr(reinterpret_cast<const void*>(fp8_gemm_residual_add_sm120_kernel<false, true>));
-    set_attr(reinterpret_cast<const void*>(fp8_gemm_residual_add_sm120_kernel<false, false>));
+    set_attr(reinterpret_cast<const void*>(fp8_gemm_residual_add_sm120_kernel<true>));
+    set_attr(reinterpret_cast<const void*>(fp8_gemm_residual_add_sm120_kernel<false>));
   });
 }
 
@@ -765,48 +744,13 @@ void fp8_gemm_adaln_gate_add_sm120(
   const int grid_n = N / 128;
   const dim3 grid(static_cast<unsigned int>(grid_m * grid_n));
   if (bias != nullptr) {
-    fp8_gemm_residual_add_sm120_kernel<true, true><<<grid, kThreads, kSmemBytes, stream>>>(
+    fp8_gemm_residual_add_sm120_kernel<true><<<grid, kThreads, kSmemBytes, stream>>>(
         tma_A, tma_W, a_scale, w_scale, bias, adaln_chunks, combined_indices, gate_chunk_offset,
-        nullptr, h_inout, M, N, K, grid_m, grid_n);
+        h_inout, M, N, K, grid_m, grid_n);
   } else {
-    fp8_gemm_residual_add_sm120_kernel<true, false><<<grid, kThreads, kSmemBytes, stream>>>(
+    fp8_gemm_residual_add_sm120_kernel<false><<<grid, kThreads, kSmemBytes, stream>>>(
         tma_A, tma_W, a_scale, w_scale, nullptr, adaln_chunks, combined_indices, gate_chunk_offset,
-        nullptr, h_inout, M, N, K, grid_m, grid_n);
-  }
-  H3CUDA_CUDA_CHECK(cudaGetLastError());
-}
-
-void fp8_gemm_layerscale_add_sm120(
-    int M, int N, int K,
-    const __nv_fp8_e4m3* A, const float* a_scale,
-    const __nv_fp8_e4m3* W, const float* w_scale,
-    const __nv_bfloat16* bias,
-    const float* layer_scale,
-    __nv_bfloat16* x_inout,
-    cudaStream_t stream) {
-  if (M <= 0 || N <= 0 || K <= 0) return;
-  if (!supports_fp8_gemm_fused_epilogue_sm120(M, N, K, A, W, x_inout)) {
-    throw std::invalid_argument("fp8_gemm_layerscale_add_sm120: unsupported shape or alignment");
-  }
-
-  alignas(64) CUtensorMap tma_A{};
-  alignas(64) CUtensorMap tma_W{};
-  make_tma_desc_2d(tma_A, const_cast<__nv_fp8_e4m3*>(A), static_cast<uint64_t>(K), static_cast<uint64_t>(M),
-                   static_cast<uint64_t>(K), kBK, kBM, CU_TENSOR_MAP_SWIZZLE_64B);
-  make_tma_desc_2d(tma_W, const_cast<__nv_fp8_e4m3*>(W), static_cast<uint64_t>(K), static_cast<uint64_t>(N),
-                   static_cast<uint64_t>(K), kBK, 128, CU_TENSOR_MAP_SWIZZLE_64B);
-
-  const int grid_m = (M + kBM - 1) / kBM;
-  const int grid_n = N / 128;
-  const dim3 grid(static_cast<unsigned int>(grid_m * grid_n));
-  if (bias != nullptr) {
-    fp8_gemm_residual_add_sm120_kernel<false, true><<<grid, kThreads, kSmemBytes, stream>>>(
-        tma_A, tma_W, a_scale, w_scale, bias, nullptr, nullptr, 0,
-        layer_scale, x_inout, M, N, K, grid_m, grid_n);
-  } else {
-    fp8_gemm_residual_add_sm120_kernel<false, false><<<grid, kThreads, kSmemBytes, stream>>>(
-        tma_A, tma_W, a_scale, w_scale, nullptr, nullptr, nullptr, 0,
-        layer_scale, x_inout, M, N, K, grid_m, grid_n);
+        h_inout, M, N, K, grid_m, grid_n);
   }
   H3CUDA_CUDA_CHECK(cudaGetLastError());
 }

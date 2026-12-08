@@ -1026,9 +1026,9 @@ void bake_qwen3vl(const std::filesystem::path& hf_dir, const std::filesystem::pa
 }
 
 // ---------------------------------------------------------------------------
-// Stage 4: Video VAE (FP32 Encoder/IO + FP8 36L ViT3D Decoder)
+// Stage 4: Video VAE (FP32 Encoder/IO + Native BF16 36L ViT3D Decoder — zero forced quantization)
 // ---------------------------------------------------------------------------
-bool is_video_vae_fp8_weight(const std::string& name, const TensorMeta& m) {
+bool is_video_vae_bf16_weight(const std::string& name, const TensorMeta& m) {
   if (m.shape.size() != 2) return false;
   int blk_idx = -1;
   std::string_view rest;
@@ -1045,7 +1045,7 @@ bool is_video_vae_fp32_required(const std::string& name) {
 }
 
 void bake_video_vae(const std::filesystem::path& hf_dir, const std::filesystem::path& out_models_dir,
-                    GpuBakerCtx& gpu) {
+                    GpuBakerCtx& /*gpu*/) {
   auto t0 = std::chrono::steady_clock::now();
   std::filesystem::path src_path = hf_dir / "FL2VA" / "video_vae" / "source" / "model.safetensors";
   if (!std::filesystem::exists(src_path)) {
@@ -1057,24 +1057,20 @@ void bake_video_vae(const std::filesystem::path& hf_dir, const std::filesystem::
       src_path = alt2;
     }
   }
-  const auto out_path = out_models_dir / "video_vae_fp8.safetensors";
-  std::fprintf(stderr, "[baker] Baking Video VAE FP8 from %s -> %s\n", src_path.c_str(), out_path.c_str());
+  const auto out_path = out_models_dir / "video_vae_bf16.safetensors";
+  std::fprintf(stderr, "[baker] Preparing native BF16 Video VAE from %s -> %s\n", src_path.c_str(), out_path.c_str());
 
   SafeTensorsReader reader;
   reader.open(src_path);
 
   TensorBag bag;
-  int fp8_count = 0;
+  int bf16_count = 0;
 
   for (const auto& name : reader.keys()) {
     const TensorMeta& m = reader.meta(name);
-    if (is_video_vae_fp8_weight(name, m)) {
-      std::vector<uint8_t> fp8_bytes;
-      float scale = 1.0f;
-      gpu.quantize_reader_tensor_to_fp8_host(reader, name, fp8_bytes, scale);
-      bag.add_owned(name, DType::FP8_E4M3, m.shape, std::move(fp8_bytes));
-      bag.add_f32_scalar(make_scale_key(name), scale);
-      ++fp8_count;
+    if (is_video_vae_bf16_weight(name, m)) {
+      bag.add_reader_as_bf16(reader, name);
+      ++bf16_count;
     } else if (is_video_vae_fp32_required(name)) {
       bag.add_reader_as_f32(reader, name);
     } else if (m.dtype == DType::FP32 || m.dtype == DType::BF16) {
@@ -1086,14 +1082,14 @@ void bake_video_vae(const std::filesystem::path& hf_dir, const std::filesystem::
   }
 
   std::unordered_map<std::string, std::string> meta = {
-      {"format", "h3cuda_fp8_v1"},
+      {"format", "h3cuda_bf16_v1"},
       {"model", "minimax_h3_video_vae"},
   };
   write_safetensors(out_path, bag.specs, meta);
 
   double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-  std::fprintf(stderr, "[baker] Wrote %s (%zu tensors, %d FP8) in %.1fs\n", out_path.c_str(), bag.specs.size(),
-               fp8_count, sec);
+  std::fprintf(stderr, "[baker] Wrote %s (%zu tensors, %d BF16) in %.1fs\n", out_path.c_str(), bag.specs.size(),
+               bf16_count, sec);
 }
 
 // ---------------------------------------------------------------------------

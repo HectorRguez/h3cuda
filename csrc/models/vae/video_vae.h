@@ -28,7 +28,7 @@ class VideoVAE {
   VideoVAE();
   ~VideoVAE();
 
-  // Loads baked FP8 ViT3D decoder + FP32/FP16 Causal 3D CNN encoder from video_vae_fp8.safetensors (or official FP32).
+  // Loads baked 100% BF16 ViT3D decoder + FP32 Causal 3D CNN encoder from video_vae_bf16.safetensors (or official FP32).
   void load(const std::filesystem::path& path, cudaStream_t stream);
   bool is_loaded() const noexcept { return loaded_; }
 

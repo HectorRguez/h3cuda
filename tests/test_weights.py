@@ -11,7 +11,7 @@ def test_weight_specs_reference_official_hf_and_turbo():
     assert "dit_fl2va_fp8.safetensors" in BAKED_ARTIFACTS
     assert "dit_ref2va_fp8.safetensors" in BAKED_ARTIFACTS
     assert "qwen3vl_50l_fp8.safetensors" in BAKED_ARTIFACTS
-    assert "video_vae_fp8.safetensors" in BAKED_ARTIFACTS
+    assert "video_vae_bf16.safetensors" in BAKED_ARTIFACTS
     assert "audio_vae_fp32.safetensors" in BAKED_ARTIFACTS
     assert "tokenizer.json" in BAKED_ARTIFACTS
 

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 296" width="896" height="296" role="img" aria-label="Comparison of GPU memory usage across official vLLM-Omni on B200, tela default INT8, naive FP8 without AdaLN precomputation, and h3cuda fitting both official FP8 models plus Qwen3-VL, BF16 VAEs, and live 10s workspace in 77.5 GB peak VRAM with 17.6 GB free.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 296" width="896" height="296" role="img" aria-label="Comparison of GPU memory usage across official vLLM-Omni on B200, tela default INT8, naive FP8 without AdaLN precomputation, and h3cuda fitting both official FP8 DiTs plus Qwen3-VL, 100% BF16 36L Video VAE, Audio VAE, and live 10s BF16 attention workspace in 79.9 GB peak VRAM with 15.1 GB free.">
   <title>Memory layout: how h3cuda fits both 33B MiniMax-H3 models inside 96 GB VRAM compared to vLLM-Omni and tela</title>
   <style>text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; }</style>
   <line x1="246.0" y1="24" x2="246.0" y2="268" stroke="#21262d" stroke-width="1" />
@@ -96,8 +96,8 @@
   <text x="771.8" y="171" font-size="11.5" font-weight="700" fill="#f85149">109 GB</text>
   <text x="771.8" y="186" font-size="10" fill="#f85149">Overflows 96 GB</text>
   <text x="38" y="227" font-size="13" font-weight="700" fill="#ffffff">RTX PRO 6000 · h3cuda</text>
-  <text x="38" y="243" font-size="10.5" fill="#7d8590">Official FP8 · Both DiTs resident</text>
-  <defs><clipPath id="clip-mem-dark-ours"><rect x="246.0" y="214" width="368.1" height="32" rx="6" /></clipPath></defs>
+  <text x="38" y="243" font-size="10.5" fill="#7d8590">FP8 DiTs + 100% BF16 VAE</text>
+  <defs><clipPath id="clip-mem-dark-ours"><rect x="246.0" y="214" width="379.5" height="32" rx="6" /></clipPath></defs>
   <g clip-path="url(#clip-mem-dark-ours)">
     <rect x="246.0" y="214" width="113.5" height="32" fill="#4f72a8" />
     <text x="302.5" y="234" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">Text 23.8</text>
@@ -107,10 +107,10 @@
     <rect x="452.6" y="214" width="94.1" height="32" fill="#3ec456" />
     <line x1="452.6" y1="214" x2="452.6" y2="246" stroke="#0d1117" stroke-width="1.8" />
     <text x="499.4" y="234" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">Ref2VA 19.7</text>
-    <rect x="546.2" y="214" width="68.4" height="32" fill="#2fb3a7" />
+    <rect x="546.2" y="214" width="79.8" height="32" fill="#2fb3a7" />
     <line x1="546.2" y1="214" x2="546.2" y2="246" stroke="#0d1117" stroke-width="1.8" />
-    <text x="580.2" y="234" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">VAE+Buf</text>
+    <text x="585.9" y="234" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">BF16 VAE+Buf</text>
   </g>
-  <text x="712.0" y="227" font-size="11.5" font-weight="700" fill="#ffffff">77.5 GB peak</text>
-  <text x="712.0" y="242" font-size="10.5" fill="#7d8590">17.6 GB free · &lt;1 ms swap</text>
+  <text x="712.0" y="227" font-size="11.5" font-weight="700" fill="#ffffff">79.9 GB peak</text>
+  <text x="712.0" y="242" font-size="10.5" fill="#7d8590">15.1 GB free · &lt;1 ms swap</text>
 </svg>
