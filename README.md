@@ -7,9 +7,9 @@ It keeps both 33B video models in VRAM, runs faster than `tela` on the same GPU 
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=31" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=31" />
-    <img alt="Per-task 768p MiniMax-H3 warm generation time comparing B200 vLLM-Omni, RTX PRO 6000 tela, and RTX PRO 6000 h3cuda across 10s Lip-Sync, 10s T2V, 5s I2V, and 5s Lip-Sync, all using the full 36-layer Video VAE." src="assets/gpu-benchmarks-light.svg?v=31" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=32" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=32" />
+    <img alt="Per-task 768p MiniMax-H3 warm generation time comparing B200 vLLM-Omni, RTX PRO 6000 tela, and RTX PRO 6000 h3cuda across 10s Lip-Sync, 10s T2V, 5s I2V, and 5s Lip-Sync, all using the full 36-layer Video VAE." src="assets/gpu-benchmarks-light.svg?v=32" width="100%" />
   </picture>
 </p>
 

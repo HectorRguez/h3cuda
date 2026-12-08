@@ -13,7 +13,6 @@
   <text x="733.5" y="432" font-size="11" fill="#7d8590" text-anchor="middle">100 s</text>
   <text x="0" y="432" font-size="10.5" fill="#7d8590" text-anchor="start">Lower is faster · Full 36L VAE</text>
   <text x="0" y="16" font-size="12.5" font-weight="700" fill="#ffffff">10 s Lip-Sync (Ref2VA · 243 frames)</text>
-  <text x="896" y="16" font-size="10.5" fill="#7d8590" text-anchor="end">Warm restart + 1st render: h3cuda 98.2 s · tela 119.1 s · B200 209.0 s</text>
   <rect x="0.0" y="26.5" width="18" height="18" rx="4.5" fill="#131922" stroke="#30363d" stroke-width="1" />
   <polygon points="3.4,32.5 7.8,32.5 7.8,41.0" fill="#fdb515" />
   <polygon points="10.2,32.1 14.6,29.8 11.6,41.0 7.8,41.0" fill="#30a2ff" />
@@ -71,7 +70,6 @@
   <text x="708.2" y="87.2" font-size="11.5"><tspan font-weight="700" fill="#3ec456">93.7 s</tspan><tspan font-size="10.5" fill="#7d8590">  ·  $0.0092/s</tspan></text>
   <line x1="0" y1="102" x2="896" y2="102" stroke="#30363d" stroke-opacity="0.55" stroke-width="1" />
   <text x="0" y="122" font-size="12.5" font-weight="700" fill="#ffffff">10 s Text-to-Video (T2V · 243 frames)</text>
-  <text x="896" y="122" font-size="10.5" fill="#7d8590" text-anchor="end">Official 33B FL2VA weights · BF16 DiT attn + BF16 36L VAE</text>
   <rect x="0.0" y="132.5" width="18" height="18" rx="4.5" fill="#131922" stroke="#30363d" stroke-width="1" />
   <polygon points="3.4,138.5 7.8,138.5 7.8,147.0" fill="#fdb515" />
   <polygon points="10.2,138.1 14.6,135.8 11.6,147.0 7.8,147.0" fill="#30a2ff" />
@@ -129,7 +127,6 @@
   <text x="673.2" y="193.2" font-size="11.5"><tspan font-weight="700" fill="#3ec456">87.1 s</tspan><tspan font-size="10.5" fill="#7d8590">  ·  $0.0085/s</tspan></text>
   <line x1="0" y1="208" x2="896" y2="208" stroke="#30363d" stroke-opacity="0.55" stroke-width="1" />
   <text x="0" y="228" font-size="12.5" font-weight="700" fill="#ffffff">5 s Image-to-Video (I2V · 124 frames)</text>
-  <text x="896" y="228" font-size="10.5" fill="#7d8590" text-anchor="end">First-frame locked · 2.7 s faster than warm tela · 1.7× cheaper than B200</text>
   <rect x="0.0" y="238.5" width="18" height="18" rx="4.5" fill="#131922" stroke="#30363d" stroke-width="1" />
   <polygon points="3.4,244.5 7.8,244.5 7.8,253.0" fill="#fdb515" />
   <polygon points="10.2,244.1 14.6,241.8 11.6,253.0 7.8,253.0" fill="#30a2ff" />
@@ -187,7 +184,6 @@
   <text x="404.2" y="299.2" font-size="11.5"><tspan font-weight="700" fill="#3ec456">36.3 s</tspan><tspan font-size="10.5" fill="#7d8590">  ·  $0.0071/s</tspan></text>
   <line x1="0" y1="314" x2="896" y2="314" stroke="#30363d" stroke-opacity="0.55" stroke-width="1" />
   <text x="0" y="334" font-size="12.5" font-weight="700" fill="#ffffff">5 s Lip-Sync (Ref2VA · 124 frames)</text>
-  <text x="896" y="334" font-size="10.5" fill="#7d8590" text-anchor="end">5 s Ref2VA (no lip-sync): B200 25.6 s · tela 53.0 s cold · h3cuda 36.9 s</text>
   <rect x="0.0" y="344.5" width="18" height="18" rx="4.5" fill="#131922" stroke="#30363d" stroke-width="1" />
   <polygon points="3.4,350.5 7.8,350.5 7.8,359.0" fill="#fdb515" />
   <polygon points="10.2,350.1 14.6,347.8 11.6,359.0 7.8,359.0" fill="#30a2ff" />
