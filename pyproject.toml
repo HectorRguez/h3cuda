@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "h3cuda"
 version = "0.2.0"
-description = "The cheapest way to self-host 8-step MiniMax-H3 (pure-MIT C++/CUDA engine for NVIDIA RTX Blackwell)"
+description = "Standalone C++/CUDA engine (MIT, no PyTorch) for serving 8-step MiniMax-H3 on a 96 GB RTX PRO 6000 Blackwell"
 readme = "README.md"
 license = {file = "LICENSE"}
 requires-python = ">=3.10"
