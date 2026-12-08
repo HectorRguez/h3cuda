@@ -2,8 +2,7 @@
 
 A standalone C++/CUDA engine (MIT, no PyTorch) that serves 8-step MiniMax-H3 on one 96 GB RTX PRO 6000 Blackwell.
 
-It keeps both 33B video models in VRAM, runs faster than `tela` on the same GPU across every task (`93.7 s` vs `96.1 s` on 10 s lip-sync, `87.1 s` vs `88.5 s` on 10 s T2V, `36.3 s` vs `39.0 s` on 5 s I2V, and `36.5 s` vs `46.3 s` on 5 s lip-sync), and costs `$0.0092` per second of video, against `$0.04` for hosted H3 Turbo on `fal.ai`. Weights are FP8; DiT attention and the video VAE run in BF16, which keeps small text sharp.
-
+It keeps both 33B video models in VRAM, runs slightly faster than `tela` on the same GPU across every task. Weights are FP8; DiT attention and the video VAE run in BF16, which keeps small details sharp.
 
 <p>
   <picture>
@@ -13,14 +12,13 @@ It keeps both 33B video models in VRAM, runs faster than `tela` on the same GPU 
   </picture>
 </p>
 
-<sub>Per-task 768p warm generation time (all using the full 36-layer Video VAE) across B200 <code>vLLM-Omni</code>, RTX PRO 6000 <code>tela</code>, and RTX PRO 6000 <code>h3cuda</code>. On 5 s image-only <code>Ref2VA</code> (no lip-sync), B200 runs in <code>25.6 s</code>, <code>h3cuda</code> in <code>36.9 s</code>, and <code>tela v0.5.1</code> in <code>53.0 s</code> cold.</sub>
+<sub>Per-task 768p warm generation time (all using the full 36-layer Video VAE) across B200 vLLM-Omni, RTX PRO 6000 tela, and RTX PRO 6000 h3cuda.
 
-> **Quick glossary:** **T2V** = Text-to-Video · **I2V** (`FL2VA`) = Image-to-Video (first/last frame) · **Ref2VA** = Reference-to-Video & Audio (identity-preserving video or lip-sync).
-
+> **Quick glossary:** **T2V** = Text-to-Video · **I2V** (FL2VA) = Image-to-Video (first/last frame) · **Ref2VA** = Reference-to-Video & Audio (identity-preserving video or lip-sync).
 
 ## Samples
 
-Some challenging samples to compare `h3cuda` with the fal.ai API and tela v0.5.1
+Some challenging samples to compare`h3cuda with the fal.ai API and tela v0.5.1
 
 ### T2V: Kyoto Rainy Alley
 
@@ -61,7 +59,7 @@ tela puts reference-audio tokens between the portrait and the video tokens, whic
 | B200 · vLLM-Omni | 66.4 s | $0.0155 |
 | Hosted MiniMax H3 Turbo (fal.ai) | — | $0.0400 |
 
-<sub>On-demand Modal rates (full 36-layer Video VAE everywhere): $3.52/hr RTX PRO 6000 (h3cuda), $3.64/hr with the host RAM tela needs, $8.38/hr B200. fal.ai is the cheapest published 768p hosted price.</sub>
+<sub>On-demand rates (full 36-layer Video VAE everywhere): $3.52/hr RTX PRO 6000 (h3cuda), $3.64/hr with the host RAM tela needs, $8.38/hr B200. fal.ai is the cheapest published 768p hosted price.</sub>
 
 ## How It Works
 
@@ -102,11 +100,11 @@ Holding the 32B text encoder, VAEs, and both 33B video models (T2V/I2V and Ref2V
 
 ### The denoising schedule
 
-MiniMax-H3 Turbo uses a shift = 6 rectified-flow schedule (σ = 1.000 → 0.977 → 0.947 → 0.909 → 0.857 → 0.783 → 0.667 → 0.462 → 0.000). h3cuda evaluates 6 of the 8 steps:
+MiniMax-H3 Turbo uses a shift = 6 rectified-flow schedule. h3cuda evaluates 6 of the 8 steps:
 
 - **Step 0 is dense:** full attention over every token sets composition, text, and motion.
 - **Steps 1, 2, 4, 6, and 7 are sparse (`spark`):** each step computes a new routing map, keeps every conditioning block (text, visual references, audio), and attends to the top 25% of video blocks. On fine text this is within 0.02 dB of dense attention at 2.1× the speed.
-- **Steps 3 and 5 are skipped:** they reuse the velocity from steps 2 and 4. Under shift = 6 most of the change in σ comes late: steps 6 and 7 carry 66.7% of it, steps 3 and 5 only 16.8%. No two skips are adjacent.
+- **Steps 3 and 5 are skipped:** they reuse the velocity from steps 2 and 4. Under shift = 6 most of the change in σ comes late: steps 6 and 7 carry 66.7% of it, steps 3 and 5 only 16.8%.
 
 <p>
   <picture>
