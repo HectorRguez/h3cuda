@@ -64,6 +64,9 @@ void k_qknorm_rope_to_bf16_chunk_d128_sm120(const __nv_bfloat16* k_chunk, const 
                                             const __nv_bfloat16* rope_table, int rot_dim, float eps,
                                             int m0, int chunk_m, const PreppedQkvBf16& out, cudaStream_t stream);
 
+void v_to_bf16_hsd_chunk_d128_sm120(const __nv_bfloat16* v_chunk, int m0, int chunk_m,
+                                    const PreppedQkvBf16& out, cudaStream_t stream);
+
 void v_to_bf16_hsd_d128_sm120(const __nv_bfloat16* v_buf, const PreppedQkvBf16& out, cudaStream_t stream);
 
 void attend_dense_bf16_prepped_sm120(const PreppedQkvBf16& qkv_bf16, __nv_bfloat16* O,

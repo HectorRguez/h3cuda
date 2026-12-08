@@ -77,6 +77,7 @@ constexpr int kChunkDecFrames = 20;   // 5 * 4
 constexpr int kTileSize = 256;
 constexpr int kTileOverlapMin = 64;
 constexpr int kMaxTileBatch = 14;
+constexpr int kVaeFfnChunkM = 4096;  // L2-hot ff.w1 + swiglu chunk (134 MB vs 824 MB full batch)
 
 constexpr int kNumLayers = 36;
 constexpr int kEmbedDim = 2048;
@@ -596,7 +597,7 @@ struct VideoVAE::Impl {
     add(static_cast<std::size_t>(max_m_pad) * (3 * kEmbedDim) * sizeof(__nv_bfloat16));
     add(static_cast<std::size_t>(max_m_pad) * kEmbedDim * sizeof(__nv_bfloat16));
     add(static_cast<std::size_t>(max_m_pad) * kEmbedDim * sizeof(__nv_bfloat16));
-    add(static_cast<std::size_t>(max_m_pad) * (2 * kFfnDim) * sizeof(__nv_bfloat16));
+    add(static_cast<std::size_t>(std::min(max_m_pad, kVaeFfnChunkM)) * (2 * kFfnDim) * sizeof(__nv_bfloat16));
     add(static_cast<std::size_t>(max_patches) * 3072 * sizeof(__nv_bfloat16));
     add(static_cast<std::size_t>(max_patches) * 3072 * sizeof(__nv_bfloat16));
     add(attn_arena_target);
@@ -619,7 +620,8 @@ struct VideoVAE::Impl {
     ws.d_qkv_bf16 = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(max_m_pad) * (3 * kEmbedDim));
     ws.d_attn_out_bf16 = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(max_m_pad) * kEmbedDim);
     ws.d_proj_bf16 = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(max_m_pad) * kEmbedDim);
-    ws.d_ffn_up_bf16 = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(max_m_pad) * (2 * kFfnDim));
+    ws.d_ffn_up_bf16 =
+        arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(std::min(max_m_pad, kVaeFfnChunkM)) * (2 * kFfnDim));
     ws.d_tile_proj_bf16 = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(max_patches) * 3072);
     ws.d_tile_rgb_bf16 = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(max_patches) * 3072);
     ws.d_attn_scratch = arena.alloc<uint8_t>(attn_arena_target);
@@ -669,9 +671,13 @@ struct VideoVAE::Impl {
           ws.d_x_bf16, ws.d_proj_bf16, blk.scale1.data<float>(), blk.norm2_w.data<float>(),
           ws.d_attn_out_bf16, total_tokens, kEmbedDim, kVitEps, stream);
 
-      blas.gemm_bf16_tn(total_tokens, 2 * kFfnDim, kEmbedDim, ws.d_attn_out_bf16, blk.ff_w1_bf16.w,
-                        ws.d_ffn_up_bf16, blk.ff_w1_bf16.bias, stream);
-      swiglu_bf16(ws.d_ffn_up_bf16, ws.d_ffn_act_bf16, total_tokens, kFfnDim, stream);
+      for (int m0 = 0; m0 < total_tokens; m0 += kVaeFfnChunkM) {
+        const int cm = std::min(kVaeFfnChunkM, total_tokens - m0);
+        blas.gemm_bf16_tn(cm, 2 * kFfnDim, kEmbedDim,
+                          ws.d_attn_out_bf16 + static_cast<std::size_t>(m0) * kEmbedDim, blk.ff_w1_bf16.w,
+                          ws.d_ffn_up_bf16, blk.ff_w1_bf16.bias, stream);
+        swiglu_bf16(ws.d_ffn_up_bf16, ws.d_ffn_act_bf16 + static_cast<std::size_t>(m0) * kFfnDim, cm, kFfnDim, stream);
+      }
       blas.gemm_bf16_tn(total_tokens, kEmbedDim, kFfnDim, ws.d_ffn_act_bf16, blk.ff_w2_bf16.w,
                         ws.d_proj_bf16, blk.ff_w2_bf16.bias, stream);
 

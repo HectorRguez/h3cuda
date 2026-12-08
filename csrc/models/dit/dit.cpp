@@ -812,32 +812,32 @@ struct MiniMaxH3DiT::Impl {
               const __nv_bfloat16* b_v = b_q ? (b_q + 2 * dit_cfg::kInnerDim) : nullptr;
 
               {
-                Arena::Scope v_scope(arena);
-                auto* v_buf = arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(seq_len) * dit_cfg::kInnerDim);
-                blas.gemm_fp8_tn(seq_len, dit_cfg::kInnerDim, dit_cfg::kDim, act_fp8, qkv_scale_ptr, w_v,
-                                 blk.qkv_proj.fp8.scale, v_buf, b_v, stream);
-                v_to_bf16_hsd_d128_sm120(v_buf, prepped, stream);
-              }
-              {
-                Arena::Scope qk_scope(arena);
+                Arena::Scope qkv_chunk_scope(arena);
                 const int chunk_alloc = std::min(seq_len, kQkvChunkM);
-                auto* qk_chunk =
+                auto* qkv_chunk =
                     arena.alloc<__nv_bfloat16>(static_cast<std::size_t>(chunk_alloc) * dit_cfg::kInnerDim);
                 for (int m0 = 0; m0 < seq_len; m0 += kQkvChunkM) {
                   const int cm = std::min(kQkvChunkM, seq_len - m0);
                   blas.gemm_fp8_tn(cm, dit_cfg::kInnerDim, dit_cfg::kDim,
                                    act_fp8 + static_cast<std::size_t>(m0) * dit_cfg::kDim, qkv_scale_ptr, w_q,
-                                   blk.qkv_proj.fp8.scale, qk_chunk, b_q, stream);
-                  q_qknorm_rope_to_bf16_chunk_d128_sm120(qk_chunk, blk.q_norm_w, d_rope, dit_cfg::kRotDim,
+                                   blk.qkv_proj.fp8.scale, qkv_chunk, b_q, stream);
+                  q_qknorm_rope_to_bf16_chunk_d128_sm120(qkv_chunk, blk.q_norm_w, d_rope, dit_cfg::kRotDim,
                                                          dit_cfg::kNormEps, m0, cm, prepped, stream);
                 }
                 for (int m0 = 0; m0 < seq_len; m0 += kQkvChunkM) {
                   const int cm = std::min(kQkvChunkM, seq_len - m0);
                   blas.gemm_fp8_tn(cm, dit_cfg::kInnerDim, dit_cfg::kDim,
                                    act_fp8 + static_cast<std::size_t>(m0) * dit_cfg::kDim, qkv_scale_ptr, w_k,
-                                   blk.qkv_proj.fp8.scale, qk_chunk, b_k, stream);
-                  k_qknorm_rope_to_bf16_chunk_d128_sm120(qk_chunk, blk.k_norm_w, d_rope, dit_cfg::kRotDim,
+                                   blk.qkv_proj.fp8.scale, qkv_chunk, b_k, stream);
+                  k_qknorm_rope_to_bf16_chunk_d128_sm120(qkv_chunk, blk.k_norm_w, d_rope, dit_cfg::kRotDim,
                                                          dit_cfg::kNormEps, m0, cm, prepped, stream);
+                }
+                for (int m0 = 0; m0 < seq_len; m0 += kQkvChunkM) {
+                  const int cm = std::min(kQkvChunkM, seq_len - m0);
+                  blas.gemm_fp8_tn(cm, dit_cfg::kInnerDim, dit_cfg::kDim,
+                                   act_fp8 + static_cast<std::size_t>(m0) * dit_cfg::kDim, qkv_scale_ptr, w_v,
+                                   blk.qkv_proj.fp8.scale, qkv_chunk, b_v, stream);
+                  v_to_bf16_hsd_chunk_d128_sm120(qkv_chunk, m0, cm, prepped, stream);
                 }
               }
             } else {
@@ -1273,7 +1273,7 @@ struct MiniMaxH3DiT::Impl {
         ((g.seq_len & 63) == 0) &&
         supports_fp8_dual_swiglu_sm120(g.seq_len, dit_cfg::kFfnDim, dit_cfg::kDim, nullptr, blk0_check.fc1.fp8.data,
                                        nullptr);
-    const std::size_t bytes_per_tok = compact_arena_path ? 76000ULL : 128000ULL;
+    const std::size_t bytes_per_tok = compact_arena_path ? 70000ULL : 128000ULL;
     const std::size_t min_arena_bytes = align_up(
         std::max<std::size_t>(512ULL << 20, static_cast<std::size_t>(g.seq_len) * bytes_per_tok +
                                                 std::max(single_mask_bytes, spark_scores_bytes) + (128ULL << 20)),
@@ -1354,9 +1354,7 @@ struct MiniMaxH3DiT::Impl {
         ran_warmup = true;
       };
       if (split_qkv) {
-        // Split V [seq_len, 7168] + L2-hot Q/K chunks [min(seq_len, kQkvChunkM), 7168] (+ tail chunk if any).
-        tune_shape(g.seq_len, dit_cfg::kInnerDim, dit_cfg::kDim, blk0.qkv_proj.fp8.data, blk0.qkv_proj.fp8.scale,
-                   blk0.qkv_proj.bias);
+        // L2-hot Q/K/V chunks [min(seq_len, kQkvChunkM), 7168] (+ tail chunk if any).
         const int main_cm = std::min(g.seq_len, kQkvChunkM);
         tune_shape(main_cm, dit_cfg::kInnerDim, dit_cfg::kDim, blk0.qkv_proj.fp8.data, blk0.qkv_proj.fp8.scale,
                    blk0.qkv_proj.bias);

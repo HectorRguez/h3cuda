@@ -2,17 +2,19 @@
 
 A standalone C++/CUDA engine (MIT, no PyTorch) that serves 8-step MiniMax-H3 on one 96 GB RTX PRO 6000 Blackwell.
 
-It keeps both 33B video models in VRAM, boots in 9.1 s, and costs $0.0095 per second of video, against $0.04 for hosted H3 Turbo on fal.ai. Weights are FP8; attention and the video VAE run in BF16, which keeps small text sharp.
+It keeps both 33B video models in VRAM, runs faster than `tela` on the same GPU across every task (`93.7 s` vs `96.1 s` on 10 s lip-sync, `87.1 s` vs `88.5 s` on 10 s T2V, `36.3 s` vs `39.0 s` on 5 s I2V, and `36.5 s` vs `46.3 s` on 5 s lip-sync), and costs `$0.0092` per second of video, against `$0.04` for hosted H3 Turbo on `fal.ai`. Weights are FP8; attention and the video VAE run in BF16, which keeps small text sharp.
+
+> **Quick glossary:** **T2V** = Text-to-Video · **I2V** (`FL2VA`) = Image-to-Video (first/last frame) · **Ref2VA** = Reference-to-Video & Audio (identity-preserving video or lip-sync) · **DiT** = 33B Diffusion Transformer · **VAE** = 36-layer Video Decoder · **BF16 / FP8** = 16-bit vs 8-bit floating point.
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=28" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=28" />
-    <img alt="10 s 768p MiniMax-H3 generation time comparing B200 vLLM-Omni, L40S tela, RTX PRO 6000 tela, and RTX PRO 6000 h3cuda." src="assets/gpu-benchmarks-light.svg?v=28" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/gpu-benchmarks-dark.svg?v=31" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/gpu-benchmarks-light.svg?v=31" />
+    <img alt="Per-task 768p MiniMax-H3 warm generation time comparing B200 vLLM-Omni, RTX PRO 6000 tela, and RTX PRO 6000 h3cuda across 10s Lip-Sync, 10s T2V, 5s I2V, and 5s Lip-Sync, all using the full 36-layer Video VAE." src="assets/gpu-benchmarks-light.svg?v=31" width="100%" />
   </picture>
 </p>
 
-<sub>10 s 768p lip-sync clip: warm render, and cold boot plus first render with a mounted <code>/cache</code>.</sub>
+<sub>Per-task 768p warm generation time and Modal compute cost (all using the full 36-layer Video VAE) across B200 <code>vLLM-Omni</code>, RTX PRO 6000 <code>tela</code>, and RTX PRO 6000 <code>h3cuda</code>. On 5 s image-only <code>Ref2VA</code> (no lip-sync), B200 runs in <code>25.6 s</code> (<code>$0.0119/s</code>), <code>h3cuda</code> in <code>36.9 s</code> (<code>$0.0072/s</code>), and <code>tela v0.5.1</code> in <code>53.0 s</code> cold.</sub>
 
 ## Samples
 
@@ -32,7 +34,7 @@ tela draws a cyan streak from the spacecraft that corrupts "0.965" in the final 
 
 ### Ref2VA: Watchmaker Bench
 
-![3-way comparison of Ref2VA without driving audio across fal.ai H3 Turbo, RTX PRO 6000 tela, and RTX PRO 6000 h3cuda](assets/samples/watchmaker_ref2va_5s_3way_preview.webp?v=3)
+![3-way comparison of Ref2VA without driving audio across fal.ai H3 Turbo, RTX PRO 6000 tela, and RTX PRO 6000 h3cuda](assets/samples/watchmaker_ref2va_5s_3way_preview.webp?v=5)
 
 fal.ai and h3cuda keep the watchmaker's identity and the workshop background; tela darkens the background and smears a reflection across the bench.
 
@@ -52,13 +54,12 @@ tela puts reference-audio tokens between the portrait and the video tokens, whic
 
 | Setup (768p, 10 s lip-sync clip, default) | 10 s Time | $/sec of video |
 |---|---:|---:|
-| **RTX PRO 6000 · h3cuda** | 97.2 s | **$0.0095** |
+| **RTX PRO 6000 · h3cuda** | **93.7 s** | **$0.0092** |
 | RTX PRO 6000 · tela | 96.1 s | $0.0097 |
-| L40S · tela | 174.8 s | $0.0108 |
-| B200 · vLLM-Omni | 68.8 s | $0.0160 |
+| B200 · vLLM-Omni | 66.4 s | $0.0155 |
 | Hosted MiniMax H3 Turbo (fal.ai) | — | $0.0400 |
 
-<sub>On-demand Modal rates: $3.52/hr RTX PRO 6000 (h3cuda), $3.64/hr with the host RAM tela needs, $2.23/hr L40S, $8.38/hr B200. fal.ai is the cheapest published 768p hosted price.</sub>
+<sub>On-demand Modal rates (full 36-layer Video VAE everywhere): $3.52/hr RTX PRO 6000 (h3cuda), $3.64/hr with the host RAM tela needs, $8.38/hr B200. fal.ai is the cheapest published 768p hosted price.</sub>
 
 ## How It Works
 
@@ -85,17 +86,17 @@ MiniMax-H3 pairs a 32B text/vision encoder (Qwen3-VL) with two 33B video diffusi
 Holding the 32B text encoder, VAEs, and both 33B video models (T2V/I2V and Ref2VA) in naive FP8 takes 109 GB, overflowing a 96 GB RTX PRO 6000.
 
 - **AdaLN precomputation:** inside each of the 50 transformer blocks sits an AdaLN conditioning projection whose only input is the denoising step number. During `prepare-weights`, h3cuda evaluates those projections in FP32 at the 8 fixed steps and stores the outputs in a ~0.3 GB lookup table instead of the full projection weights, bringing each 33B DiT down to 19.7 GB in VRAM.
-- **79.9 GB peak with both models loaded:** the figure gives the breakdown. Nothing is reloaded to switch between the two models, so switching takes under 1 ms.
+- **79.5 GB peak with both models loaded:** the figure gives the breakdown. Nothing is reloaded to switch between the two models, so switching takes under 1 ms.
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/memory-layout-dark.svg?v=12" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/memory-layout-light.svg?v=12" />
-    <img alt="GPU memory layout comparing vLLM-Omni, tela default INT8, naive FP8 without AdaLN precomputation, and h3cuda fitting both FP8 DiTs plus Qwen3-VL, BF16 Video VAE, Audio VAE, and live 10 s workspace in 79.9 GB peak VRAM." src="assets/memory-layout-light.svg?v=12" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/memory-layout-dark.svg?v=13" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/memory-layout-light.svg?v=13" />
+    <img alt="GPU memory layout comparing vLLM-Omni, tela default INT8, naive FP8 without AdaLN precomputation, and h3cuda fitting both FP8 DiTs plus Qwen3-VL, BF16 Video VAE, Audio VAE, and live 10 s workspace in 79.5 GB peak VRAM." src="assets/memory-layout-light.svg?v=13" width="100%" />
   </picture>
 </p>
 
-<sub>Naive FP8 needs 109 GB; AdaLN precomputation and buffer reuse bring the peak to 79.9 GB.</sub>
+<sub>Naive FP8 needs 109 GB; AdaLN precomputation and buffer reuse bring the peak to 79.5 GB.</sub>
 
 ### The denoising schedule
 
@@ -107,9 +108,9 @@ MiniMax-H3 Turbo uses a shift = 6 rectified-flow schedule (σ = 1.000 → 0.977 
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/schedule-timeline-dark.svg?v=8" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/schedule-timeline-light.svg?v=8" />
-    <img alt="8-step denoising timeline showing dense BF16 attention on step 0, sparse 25% BF16 Spark attention on steps 1, 2, 4, 6, and 7, and velocity-reuse skips on steps 3 and 5." src="assets/schedule-timeline-light.svg?v=8" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/schedule-timeline-dark.svg?v=9" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/schedule-timeline-light.svg?v=9" />
+    <img alt="8-step denoising timeline showing dense BF16 attention on step 0, sparse 25% BF16 Spark attention on steps 1, 2, 4, 6, and 7, and velocity-reuse skip arrows from step 2 to step 3 and step 4 to step 5." src="assets/schedule-timeline-light.svg?v=9" width="100%" />
   </picture>
 </p>
 

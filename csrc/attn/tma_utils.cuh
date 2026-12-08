@@ -145,13 +145,25 @@ __device__ __forceinline__ void ldmatrix_x4(
   ldmatrix_x4_u32(r0, r1, r2, r3, smem_u32(smem_ptr));
 }
 
+template <int IMM = 0>
+__device__ __forceinline__ void ldmatrix_x4_trans_u32(
+    uint32_t& r0, uint32_t& r1, uint32_t& r2, uint32_t& r3, uint32_t addr) {
+  if constexpr (IMM == 0) {
+    asm volatile(
+        "ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%0, %1, %2, %3}, [%4];\n"
+        : "=r"(r0), "=r"(r1), "=r"(r2), "=r"(r3)
+        : "r"(addr));
+  } else {
+    asm volatile(
+        "ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%0, %1, %2, %3}, [%4 + %5];\n"
+        : "=r"(r0), "=r"(r1), "=r"(r2), "=r"(r3)
+        : "r"(addr), "n"(IMM));
+  }
+}
+
 __device__ __forceinline__ void ldmatrix_x4_trans(
     uint32_t& r0, uint32_t& r1, uint32_t& r2, uint32_t& r3, const void* smem_ptr) {
-  const uint32_t addr = smem_u32(smem_ptr);
-  asm volatile(
-      "ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%0, %1, %2, %3}, [%4];\n"
-      : "=r"(r0), "=r"(r1), "=r"(r2), "=r"(r3)
-      : "r"(addr));
+  ldmatrix_x4_trans_u32(r0, r1, r2, r3, smem_u32(smem_ptr));
 }
 
 // 16-byte global -> shared async copy with L2 128B cache hint.
@@ -278,6 +290,24 @@ inline void make_kv_tma_descs(
   make_tma_desc_2d(tma_V, V_fp8_T,
                    static_cast<uint64_t>(BN), v_total_rows, static_cast<uint64_t>(BN),
                    static_cast<uint32_t>(BN), static_cast<uint32_t>(D), CU_TENSOR_MAP_SWIZZLE_64B);
+}
+
+template <int D, int BN = 64>
+inline void make_bf16_qkv_tma_descs(
+    CUtensorMap& tma_Q, CUtensorMap& tma_K, CUtensorMap& tma_V,
+    __nv_bfloat16* Q_bf16, __nv_bfloat16* K_bf16, __nv_bfloat16* V_bf16,
+    int B, int H, int S_pad) {
+  static_assert(D == 64 || D == 128, "Only D=64 and D=128 supported");
+  if (!device_supports_tma()) return;
+
+  const uint64_t row_bytes = static_cast<uint64_t>(D) * 2u;  // 256B for D=128 (2x128B boxes), 128B for D=64 (1x128B box)
+  const uint64_t total_rows = static_cast<uint64_t>(B) * static_cast<uint64_t>(H) * static_cast<uint64_t>(S_pad);
+  make_tma_desc_2d(tma_Q, Q_bf16, row_bytes, total_rows, row_bytes, 128u, static_cast<uint32_t>(BN),
+                   CU_TENSOR_MAP_SWIZZLE_128B);
+  make_tma_desc_2d(tma_K, K_bf16, row_bytes, total_rows, row_bytes, 128u, static_cast<uint32_t>(BN),
+                   CU_TENSOR_MAP_SWIZZLE_128B);
+  make_tma_desc_2d(tma_V, V_bf16, row_bytes, total_rows, row_bytes, 128u, static_cast<uint32_t>(BN),
+                   CU_TENSOR_MAP_SWIZZLE_128B);
 }
 
 // -----------------------------------------------------------------------------
