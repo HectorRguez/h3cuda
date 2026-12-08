@@ -30,7 +30,7 @@ All three render this baseline scene cleanly at matched scale: `h3cuda` tracks h
 
 ![3-way comparison of Hohmann orbital transfer fine text and motion across fal.ai H3 Turbo, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/orbital_5s_3way_preview.webp?v=10)
 
-With zero-quantization BF16 DiT attention, pinned conditioning blocks, and a 100% native BF16 36-layer Video VAE, `h3cuda` keeps every hairline formula and label—`"TRANSFER VEHICLE"`, `"v = 6.84 km/s · e = 0.965"`, and `"TOTAL dV = 3.94 km/s"`—razor-sharp through the final frame (`30.56 dB` / `18.73 dB` edge PSNR, beating both `fal.ai` and `tela` while running `3.8 s` faster than `tela`). `tela` shoots a thin cyan streak upward from the spacecraft that corrupts `"0.965"` in the final second.
+`h3cuda` keeps every label sharp, beating both `fal.ai` and `tela`. `tela` shoots a thin cyan streak upward from the spacecraft that corrupts `"0.965"` in the final second.
 
 ### Reference-to-Video: Watchmaker Bench (No Lip-Sync)
 
