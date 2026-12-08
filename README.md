@@ -20,7 +20,7 @@ It keeps both 33B video models in VRAM, runs faster than `tela` on the same GPU 
 
 ## Samples
 
-All samples use default settings and the same prompts, references, and seed 42. tela is v0.5.1; tela and h3cuda both run on an RTX PRO 6000.
+Some challenging samples to compare `h3cuda` with the fal.ai API and tela v0.5.1
 
 ### T2V: Kyoto Rainy Alley
 
