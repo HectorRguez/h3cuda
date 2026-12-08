@@ -4,7 +4,6 @@ A standalone C++/CUDA engine (MIT, no PyTorch) that serves 8-step MiniMax-H3 on 
 
 It keeps both 33B video models in VRAM, runs faster than `tela` on the same GPU across every task (`93.7 s` vs `96.1 s` on 10 s lip-sync, `87.1 s` vs `88.5 s` on 10 s T2V, `36.3 s` vs `39.0 s` on 5 s I2V, and `36.5 s` vs `46.3 s` on 5 s lip-sync), and costs `$0.0092` per second of video, against `$0.04` for hosted H3 Turbo on `fal.ai`. Weights are FP8; DiT attention and the video VAE run in BF16, which keeps small text sharp.
 
-> **Quick glossary:** **T2V** = Text-to-Video · **I2V** (`FL2VA`) = Image-to-Video (first/last frame) · **Ref2VA** = Reference-to-Video & Audio (identity-preserving video or lip-sync) · **DiT** = 33B Diffusion Transformer · **VAE** = 36-layer Video Decoder · **BF16 / FP8** = 16-bit vs 8-bit floating point.
 
 <p>
   <picture>
@@ -15,6 +14,9 @@ It keeps both 33B video models in VRAM, runs faster than `tela` on the same GPU 
 </p>
 
 <sub>Per-task 768p warm generation time and Modal compute cost (all using the full 36-layer Video VAE) across B200 <code>vLLM-Omni</code>, RTX PRO 6000 <code>tela</code>, and RTX PRO 6000 <code>h3cuda</code>. On 5 s image-only <code>Ref2VA</code> (no lip-sync), B200 runs in <code>25.6 s</code> (<code>$0.0119/s</code>), <code>h3cuda</code> in <code>36.9 s</code> (<code>$0.0072/s</code>), and <code>tela v0.5.1</code> in <code>53.0 s</code> cold.</sub>
+
+> **Quick glossary:** **T2V** = Text-to-Video · **I2V** (`FL2VA`) = Image-to-Video (first/last frame) · **Ref2VA** = Reference-to-Video & Audio (identity-preserving video or lip-sync).
+
 
 ## Samples
 
