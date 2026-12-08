@@ -68,7 +68,7 @@ MiniMax-H3 pairs a 32B text/vision encoder (Qwen3-VL) with two 33B video diffusi
 ### No PyTorch
 
 - **No PyTorch:** one C++/CUDA binary; the host needs 2 CPUs and 4 GB of RAM.
-- **FP8 weights, BF16 attention:** the DiT and Qwen3-VL linear weights are FP8 (E4M3), merged from the official weights and Turbo LoRAs in FP32. All 50 layers of DiT attention and the whole video VAE run in BF16, because FP8's 3-bit mantissa distorts small text.
+- **FP8 weights, BF16 attention:** the DiT and Qwen3-VL linear weights are FP8 (E4M3). All 50 layers of DiT attention and the whole video VAE run in BF16.
 - **CUDA graph replay:** every denoising step and VAE tile batch is captured once and replayed, so the host launches nothing during a render. Frames are converted to YUV420p on the GPU and piped to FFmpeg.
 
 <p>
