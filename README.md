@@ -36,7 +36,7 @@ All three render this baseline scene cleanly at matched scale: `h3cuda` tracks h
 
 ![3-way comparison of dynamic Ref2VA without driving audio across fal.ai H3 Turbo, RTX 6000 tela, and RTX 6000 h3cuda](assets/samples/watchmaker_ref2va_5s_3way_preview.webp?v=3)
 
-With only a single reference image and no driving audio (`mode="ref2va"`, `audio="generate"`), both `fal.ai` H3 Turbo and `h3cuda` place the watchmaker into a smooth push-in dolly shot while preserving his identity, brass spectacles, tweed vest, and bright antique workshop shelves from `<Picture 1>` (with `fal.ai` pushing closer onto the pocket watch gears). `tela` drops the workshop background into dark brown tones, softens facial identity, and produces a smeared orange reflection blob across the workbench.
+With only a single reference image and no driving audio (`mode="ref2va"`, `audio="generate"`), both `fal.ai` H3 Turbo and `h3cuda` place the watchmaker into a smooth shot while preserving his identity, brass spectacles, tweed vest, and bright antique workshop shelves from `<Picture 1>`. `tela` drops the workshop background and produces a smeared orange reflection blob across the workbench.
 
 ### Reference-to-video with audio
 
