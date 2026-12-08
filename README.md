@@ -83,10 +83,9 @@ MiniMax-H3 pairs a 32B text/vision encoder (Qwen3-VL) with two 33B video diffusi
 
 ### Both models in 96 GB
 
-Holding the 32B text encoder, VAEs, and both 33B video models (T2V/I2V and Ref2VA) in naive FP8 takes 109 GB, overflowing a 96 GB RTX PRO 6000.
+Holding the 32B text encoder, VAEs, and both 33B video models (T2V/I2V and Ref2VA) in FP8 takes 109 GB, overflowing a 96 GB RTX PRO 6000. However, inside each of the 50 transformer blocks sits an AdaLN conditioning projection whose only input is the denoising step number. During `prepare-weights`, h3cuda evaluates those projections in FP32 at the 8 fixed steps and stores the outputs in a ~0.3 GB lookup table instead of the full projection weights, bringing each 33B DiT down to 19.7 GB in VRAM.
 
-- **AdaLN precomputation:** inside each of the 50 transformer blocks sits an AdaLN conditioning projection whose only input is the denoising step number. During `prepare-weights`, h3cuda evaluates those projections in FP32 at the 8 fixed steps and stores the outputs in a ~0.3 GB lookup table instead of the full projection weights, bringing each 33B DiT down to 19.7 GB in VRAM.
-- **79.5 GB peak with both models loaded:** the figure gives the breakdown. Once loaded, both models stay in VRAM with nothing reloaded to switch between them, so switching takes under 1 ms.
+Once loaded, both models stay in VRAM with nothing reloaded to switch between them.
 
 <p>
   <picture>
@@ -96,7 +95,7 @@ Holding the 32B text encoder, VAEs, and both 33B video models (T2V/I2V and Ref2V
   </picture>
 </p>
 
-<sub>Naive FP8 needs 109 GB; AdaLN precomputation and buffer reuse bring the peak to 79.5 GB.</sub>
+<sub> FP8 needs 109 GB; AdaLN precomputation and buffer reuse bring the peak to 79.5 GB.</sub>
 
 ### The denoising schedule
 
