@@ -7,9 +7,10 @@ import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import httpx
+if TYPE_CHECKING:
+    import httpx
 
 from h3cuda.presets import (
     DEFAULT_CHECKPOINTS,
@@ -96,6 +97,8 @@ class H3Server:
         return f"http://{host_port}"
 
     def start(self, ready_timeout: float = 300.0) -> dict[str, Any]:
+        import httpx
+
         if self._proc is not None:
             raise RuntimeError("H3Server is already running")
         self.config.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -107,6 +110,8 @@ class H3Server:
         return self.wait_ready(timeout=ready_timeout)
 
     def wait_ready(self, timeout: float = 300.0) -> dict[str, Any]:
+        import httpx
+
         assert self._client is not None
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:

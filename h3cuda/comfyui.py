@@ -9,9 +9,11 @@ import json
 import os
 import subprocess
 import tempfile
+import urllib.error
 import urllib.request
+import uuid
 import wave
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from h3cuda.presets import DEFAULT_HEIGHT, DEFAULT_WIDTH, frame_count, render_options
@@ -23,15 +25,33 @@ def _post_render(server_url: str, payload: dict[str, Any], timeout: float = 900.
     url = server_url.rstrip("/") + "/render"
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"}, method="POST")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            result = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", errors="replace")
+        try:
+            detail = json.loads(body).get("error", body)
+        except json.JSONDecodeError:
+            detail = body or exc.reason
+        raise RuntimeError(f"h3cuda server error (HTTP {exc.code}): {detail}") from exc
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"Could not reach h3cuda server at {url}: {exc.reason}") from exc
+    if isinstance(result, dict) and result.get("ok") is False:
+        raise RuntimeError(f"h3cuda render failed: {result.get('error', result)}")
+    return result
 
 
 def _save_comfy_image_png(image_tensor: Any, dst: Path) -> None:
     """Save a ComfyUI IMAGE tensor [B, H, W, C] float32 in [0, 1] to PNG using ffmpeg (no PIL needed)."""
     import numpy as np
 
-    arr = image_tensor[0].detach().cpu().numpy() if hasattr(image_tensor, "detach") else np.asarray(image_tensor[0])
+    first = image_tensor[0]
+    arr = first.detach().float().cpu().numpy() if hasattr(first, "detach") else np.asarray(first, dtype=np.float32)
+    if arr.ndim == 2:
+        arr = np.repeat(arr[..., None], 3, axis=-1)
+    elif arr.shape[-1] == 1:
+        arr = np.repeat(arr, 3, axis=-1)
     rgb = np.clip(np.rint(arr[..., :3] * 255.0), 0, 255).astype(np.uint8)
     h, w, _ = rgb.shape
     subprocess.run(
@@ -39,7 +59,7 @@ def _save_comfy_image_png(image_tensor: Any, dst: Path) -> None:
             "ffmpeg", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
             "-s", f"{w}x{h}", "-i", "pipe:0", "-frames:v", "1", str(dst),
         ],
-        input=rgb.tobytes(),
+        input=np.ascontiguousarray(rgb).tobytes(),
         check=True,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -52,10 +72,11 @@ def _save_comfy_audio_wav(audio_dict: dict[str, Any], dst: Path) -> None:
 
     wf = audio_dict["waveform"]
     sr = int(audio_dict["sample_rate"])
-    arr = wf[0].detach().cpu().numpy() if hasattr(wf, "detach") else np.asarray(wf[0])
+    first = wf[0]
+    arr = first.detach().float().cpu().numpy() if hasattr(first, "detach") else np.asarray(first, dtype=np.float32)
     if arr.ndim == 1:
         arr = arr[None, :]
-    pcm = np.clip(np.rint(arr.T * 32767.0), -32768, 32767).astype("<i2")
+    pcm = np.ascontiguousarray(np.clip(np.rint(arr.T * 32767.0), -32768, 32767).astype("<i2"))
     with wave.open(str(dst), "wb") as w:
         w.setnchannels(arr.shape[0])
         w.setsampwidth(2)
@@ -68,6 +89,13 @@ def _decode_mp4_to_comfy_image(mp4_path: Path, width: int, height: int) -> Any:
     import numpy as np
     import torch
 
+    if not mp4_path.is_file():
+        raise FileNotFoundError(
+            f"Rendered MP4 not found at {mp4_path}. If h3cuda runs in Docker, mount a shared folder "
+            f"(e.g. -v <host_dir>:/outputs) and set H3CUDA_COMFY_SHARED_DIR=<host_dir> "
+            f"and H3CUDA_SERVER_SHARED_DIR=/outputs."
+        )
+
     proc = subprocess.run(
         [
             "ffmpeg", "-v", "error", "-i", str(mp4_path),
@@ -78,6 +106,8 @@ def _decode_mp4_to_comfy_image(mp4_path: Path, width: int, height: int) -> Any:
     )
     frame_bytes = width * height * 3
     n_frames = len(proc.stdout) // frame_bytes
+    if n_frames <= 0:
+        raise RuntimeError(f"Decoded 0 frames ({width}x{height}) from {mp4_path}")
     arr = np.frombuffer(proc.stdout[: n_frames * frame_bytes], dtype=np.uint8).reshape(n_frames, height, width, 3)
     return torch.from_numpy(arr.astype(np.float32) / 255.0)
 
@@ -105,7 +135,7 @@ def _decode_mp4_audio_to_comfy(mp4_path: Path, sample_rate: int = 32000) -> dict
 def build_comfy_payload(
     *,
     prompt: str,
-    out_path: Path,
+    out_path: Path | str,
     mode: str,
     seconds: float,
     width: int,
@@ -113,8 +143,9 @@ def build_comfy_payload(
     seed: int,
     attention: str,
     step_skips: int,
-    first_frame: Path | None = None,
-    refs: list[Path] | None = None,
+    first_frame: Path | str | None = None,
+    last_frame: Path | str | None = None,
+    refs: list[Path | str] | None = None,
     audio: str = "none",
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
@@ -131,6 +162,8 @@ def build_comfy_payload(
     }
     if first_frame is not None:
         payload["first_frame"] = str(first_frame)
+    if last_frame is not None:
+        payload["last_frame"] = str(last_frame)
     if refs:
         payload["refs"] = [str(p) for p in refs]
     return payload
@@ -149,10 +182,33 @@ def _common_inputs() -> dict[str, Any]:
     }
 
 
-def _output_mp4_path(prefix: str, seed: int) -> Path:
-    out_dir = Path(os.environ.get("H3CUDA_COMFY_OUTPUT_DIR", tempfile.gettempdir()))
+def _shared_host_dir() -> Path:
+    env_dir = os.environ.get("H3CUDA_COMFY_SHARED_DIR") or os.environ.get("H3CUDA_COMFY_OUTPUT_DIR")
+    if env_dir:
+        out_dir = Path(env_dir)
+    else:
+        try:
+            import folder_paths  # type: ignore[import-not-found]
+
+            out_dir = Path(folder_paths.get_output_directory())
+        except Exception:
+            out_dir = Path(tempfile.gettempdir())
     out_dir.mkdir(parents=True, exist_ok=True)
-    return out_dir / f"{prefix}_{seed}_{os.getpid()}.mp4"
+    return out_dir
+
+
+def _to_server_path(host_path: Path, host_root: Path) -> str:
+    server_root = os.environ.get("H3CUDA_SERVER_SHARED_DIR", "").strip()
+    if not server_root:
+        return str(host_path)
+    rel = host_path.resolve().relative_to(host_root.resolve())
+    return str(PurePosixPath(server_root) / rel.as_posix())
+
+
+def _output_mp4_path(prefix: str, seed: int, host_root: Path | None = None) -> Path:
+    out_dir = host_root if host_root is not None else _shared_host_dir()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    return out_dir / f"{prefix}_{seed}_{os.getpid()}_{uuid.uuid4().hex[:8]}.mp4"
 
 
 class MiniMaxH3BlackwellT2V:
@@ -178,18 +234,21 @@ class MiniMaxH3BlackwellT2V:
         step_skips: int,
         server_url: str,
     ) -> tuple[Any, str]:
-        out_mp4 = _output_mp4_path("h3cuda_t2v", seed)
+        shared_dir = _shared_host_dir()
+        out_mp4 = _output_mp4_path("h3cuda_t2v", seed, shared_dir)
         payload = build_comfy_payload(
-            prompt=prompt, out_path=out_mp4, mode="broll",
+            prompt=prompt, out_path=_to_server_path(out_mp4, shared_dir), mode="broll",
             seconds=seconds, width=width, height=height, seed=seed,
             attention=attention, step_skips=step_skips,
         )
-        _post_render(server_url, payload)
-        return (_decode_mp4_to_comfy_image(out_mp4, width, height), str(out_mp4))
+        resp = _post_render(server_url, payload)
+        out_w = int(resp.get("width", width))
+        out_h = int(resp.get("height", height))
+        return (_decode_mp4_to_comfy_image(out_mp4, out_w, out_h), str(out_mp4))
 
 
 class MiniMaxH3BlackwellI2V:
-    """First-Frame Image-to-Video (FL2VA) node backed by `h3cuda`."""
+    """First/Last-Frame Image-to-Video (FL2VA) node backed by `h3cuda`."""
 
     CATEGORY = "MiniMax-H3 Blackwell"
     RETURN_TYPES = ("IMAGE", "STRING")
@@ -200,7 +259,7 @@ class MiniMaxH3BlackwellI2V:
     def INPUT_TYPES(cls) -> dict[str, Any]:
         req = {"first_frame": ("IMAGE",)}
         req.update(_common_inputs())
-        return {"required": req}
+        return {"required": req, "optional": {"last_frame": ("IMAGE",)}}
 
     def generate(
         self,
@@ -213,18 +272,29 @@ class MiniMaxH3BlackwellI2V:
         attention: str,
         step_skips: int,
         server_url: str,
+        last_frame: Any = None,
     ) -> tuple[Any, str]:
-        out_mp4 = _output_mp4_path("h3cuda_i2v", seed)
-        with tempfile.TemporaryDirectory(prefix="h3cuda_comfy_") as tmp:
+        shared_dir = _shared_host_dir()
+        out_mp4 = _output_mp4_path("h3cuda_i2v", seed, shared_dir)
+        with tempfile.TemporaryDirectory(prefix=".h3cuda_tmp_", dir=str(shared_dir)) as tmp:
             ff_path = Path(tmp) / "first_frame.png"
             _save_comfy_image_png(first_frame, ff_path)
+            lf_server_path: str | None = None
+            if last_frame is not None:
+                lf_path = Path(tmp) / "last_frame.png"
+                _save_comfy_image_png(last_frame, lf_path)
+                lf_server_path = _to_server_path(lf_path, shared_dir)
             payload = build_comfy_payload(
-                prompt=prompt, out_path=out_mp4, mode="fl2va",
+                prompt=prompt, out_path=_to_server_path(out_mp4, shared_dir), mode="fl2va",
                 seconds=seconds, width=width, height=height, seed=seed,
-                attention=attention, step_skips=step_skips, first_frame=ff_path,
+                attention=attention, step_skips=step_skips,
+                first_frame=_to_server_path(ff_path, shared_dir),
+                last_frame=lf_server_path,
             )
-            _post_render(server_url, payload)
-        return (_decode_mp4_to_comfy_image(out_mp4, width, height), str(out_mp4))
+            resp = _post_render(server_url, payload)
+        out_w = int(resp.get("width", width))
+        out_h = int(resp.get("height", height))
+        return (_decode_mp4_to_comfy_image(out_mp4, out_w, out_h), str(out_mp4))
 
 
 class MiniMaxH3BlackwellRef2VA:
@@ -269,21 +339,22 @@ class MiniMaxH3BlackwellRef2VA:
             raise ValueError(
                 "audio_mode='forced' (lip-sync) requires ref_audio; use audio_mode='generate' or 'none' for Ref2VA without lip-sync"
             )
-        out_mp4 = _output_mp4_path("h3cuda_ref2va", seed)
-        with tempfile.TemporaryDirectory(prefix="h3cuda_comfy_") as tmp:
-            refs: list[Path] = []
+        shared_dir = _shared_host_dir()
+        out_mp4 = _output_mp4_path("h3cuda_ref2va", seed, shared_dir)
+        with tempfile.TemporaryDirectory(prefix=".h3cuda_tmp_", dir=str(shared_dir)) as tmp:
+            refs: list[Path | str] = []
             for idx, img in enumerate((ref_image, ref_image_2, ref_image_3), start=1):
                 if img is not None:
                     img_path = Path(tmp) / f"ref_image_{idx}.png"
                     _save_comfy_image_png(img, img_path)
-                    refs.append(img_path)
+                    refs.append(_to_server_path(img_path, shared_dir))
             if ref_audio is not None:
                 wav_path = Path(tmp) / "ref_audio.wav"
                 _save_comfy_audio_wav(ref_audio, wav_path)
-                refs.append(wav_path)
+                refs.append(_to_server_path(wav_path, shared_dir))
             payload = build_comfy_payload(
                 prompt=prompt,
-                out_path=out_mp4,
+                out_path=_to_server_path(out_mp4, shared_dir),
                 mode="presenter" if audio_mode == "forced" else "ref2va",
                 seconds=seconds,
                 width=width,
@@ -294,9 +365,11 @@ class MiniMaxH3BlackwellRef2VA:
                 refs=refs,
                 audio=audio_mode,
             )
-            _post_render(server_url, payload)
+            resp = _post_render(server_url, payload)
+        out_w = int(resp.get("width", width))
+        out_h = int(resp.get("height", height))
         return (
-            _decode_mp4_to_comfy_image(out_mp4, width, height),
+            _decode_mp4_to_comfy_image(out_mp4, out_w, out_h),
             _decode_mp4_audio_to_comfy(out_mp4),
             str(out_mp4),
         )

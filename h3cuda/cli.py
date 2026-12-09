@@ -76,6 +76,8 @@ def _cmd_prepare_weights(args: argparse.Namespace) -> int:
         engine_bin=Path(args.engine_bin),
         hf_dir=Path(args.hf_dir) if args.hf_dir else None,
         bake_fp8=args.bake_fp8,
+        partitions=args.partitions,
+        low_disk=args.low_disk,
     )
     print(json.dumps(res, indent=2))
     return 0
@@ -166,6 +168,17 @@ def build_parser() -> argparse.ArgumentParser:
     add_common(p_prep)
     p_prep.add_argument("--hf-dir", default=None, help="Optional existing local MiniMaxAI/MiniMax-H3 snapshot path")
     p_prep.add_argument("--bake-fp8", action=argparse.BooleanOptionalAction, default=True)
+    p_prep.add_argument(
+        "--partitions",
+        choices=("both", "fl2va", "ref2va"),
+        default="both",
+        help="Which DiT partitions to prepare ('fl2va' for T2V/I2V, 'ref2va' for Ref2VA/lip-sync, or 'both')",
+    )
+    p_prep.add_argument(
+        "--low-disk",
+        action="store_true",
+        help="Download, bake, and delete one component at a time (~147 GB peak disk for both models; ideal for Colab)",
+    )
     p_prep.set_defaults(func=_cmd_prepare_weights)
 
     p_info = sub.add_parser("info", help="Show default preset configuration")

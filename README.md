@@ -2,7 +2,7 @@
 
 A standalone C++/CUDA engine (MIT, no PyTorch) that serves 8-step MiniMax-H3 on one 96 GB RTX PRO 6000 Blackwell.
 
-It keeps both 33B video models in VRAM, runs slightly faster than `tela` on the same GPU across every task. Weights are FP8; DiT attention and the video VAE run in BF16, which keeps small details sharp.
+It keeps both 33B video models in VRAM and runs slightly faster than `tela` on the same GPU across every task. Weights are FP8; DiT attention and the video VAE run in BF16, which keeps small details sharp.
 
 <p>
   <picture>
@@ -12,13 +12,13 @@ It keeps both 33B video models in VRAM, runs slightly faster than `tela` on the 
   </picture>
 </p>
 
-<sub>Per-task 768p warm generation time (all using the full 36-layer Video VAE) across B200 vLLM-Omni, RTX PRO 6000 tela, and RTX PRO 6000 h3cuda.
+<sub>Per-task 768p warm generation time (all using the full 36-layer Video VAE) across B200 vLLM-Omni, RTX PRO 6000 tela, and RTX PRO 6000 h3cuda.</sub>
 
 > **Quick glossary:** **T2V** = Text-to-Video · **I2V** (FL2VA) = Image-to-Video (first/last frame) · **Ref2VA** = Reference-to-Video & Audio (identity-preserving video or lip-sync).
 
 ## Samples
 
-Some challenging samples to compare`h3cuda with the fal.ai API and tela v0.5.1
+Some challenging samples to compare `h3cuda` with the fal.ai API and tela v0.5.1
 
 ### T2V: Kyoto Rainy Alley
 
@@ -163,13 +163,25 @@ with H3Server(ServerConfig(
     )
 ```
 
+### Google Colab (RTX PRO 6000)
+
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/HectorRguez/h3cuda/blob/main/notebooks/h3cuda_colab.ipynb)
+
+Colab does not run Docker, so [notebooks/h3cuda_colab.ipynb](notebooks/h3cuda_colab.ipynb) pulls the prebuilt `sm_120a` binary directly from GHCR (falling back to a source build if the runtime glibc differs) and prepares weights with `--low-disk` so they fit inside Colab's local disk (~126 GB peak for one partition, ~147 GB for both).
+
 ### ComfyUI Nodes
 
-Clone into the ComfyUI `custom_nodes` directory and restart ComfyUI:
+Clone into the ComfyUI `custom_nodes` directory and restart ComfyUI (no extra pip dependencies needed):
 
 ```bash
 cd ComfyUI/custom_nodes
 git clone https://github.com/HectorRguez/h3cuda.git
 ```
 
-This adds three nodes under MiniMax-H3 Blackwell for T2V, I2V, and Ref2VA (lip-sync). Point each node's `server_url` (default `http://127.0.0.1:8765`) at the running `h3cuda` server.
+This adds three nodes under **MiniMax-H3 Blackwell** for T2V, I2V (first/last frame), and Ref2VA (lip-sync). Point each node's `server_url` (default `http://127.0.0.1:8765`) at the running `h3cuda` server.
+
+If `h3cuda` runs inside Docker (as in the Quickstart above), set these two env vars when launching ComfyUI so both sides share the mounted `/outputs` volume for rendered clips and reference images/audio:
+
+```bash
+H3CUDA_COMFY_SHARED_DIR="$(pwd)/outputs" H3CUDA_SERVER_SHARED_DIR="/outputs" python main.py
+```
