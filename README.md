@@ -14,7 +14,7 @@ It keeps both 33B video models in VRAM and runs slightly faster than `tela` on t
 
 <sub>Per-task 768p warm generation time (all using the full 36-layer Video VAE) across B200 vLLM-Omni, RTX PRO 6000 tela, and RTX PRO 6000 h3cuda.</sub>
 
-> **Quick glossary:** **T2V** = Text-to-Video · **I2V** (FL2VA) = Image-to-Video (first/last frame) · **Ref2VA** = Reference-to-Video & Audio (identity-preserving video or lip-sync).
+> **T2V** = Text-to-Video · **I2V** (FL2VA) = Image-to-Video (first/last frame) · **Ref2VA** = Reference-to-Video & Audio (identity-preserving video or lip-sync).
 
 ## Samples
 
