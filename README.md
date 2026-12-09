@@ -167,7 +167,7 @@ with H3Server(ServerConfig(
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/HectorRguez/h3cuda/blob/main/notebooks/h3cuda_colab.ipynb)
 
-Colab does not run Docker, so [notebooks/h3cuda_colab.ipynb](notebooks/h3cuda_colab.ipynb) pulls the prebuilt `sm_120a` binary directly from GHCR (falling back to a source build if the runtime glibc differs) and prepares weights with `--low-disk` so they fit inside Colab's local disk (~126 GB peak for one partition, ~147 GB for both).
+[notebooks/h3cuda_colab.ipynb](notebooks/h3cuda_colab.ipynb) pulls the prebuilt `sm_120a` binary directly from GHCR and prepares weights with `--low-disk` so they fit inside Colab's local disk (~147 GB).
 
 ### ComfyUI Nodes
 
